@@ -19,6 +19,12 @@ import {
 import type { PlannedBlock, Reminder, RunningSession } from '../shared/reminders.ts';
 import { devices, facts, rows } from './notebookSchema.ts';
 
+/** Kept on each sync socket, so it survives hibernation. */
+interface SocketState {
+  /** Its hello has been answered, so it may receive live updates. */
+  caughtUp: boolean;
+}
+
 /** A device that asked for reminders, as its browser describes it. */
 export type PushDevice = typeof devices.$inferSelect;
 
@@ -198,6 +204,7 @@ export class Notebook extends DurableObject<Env> {
 
     if (message.t === 'hello') {
       this.sendSince(socket, message.cursor);
+      socket.serializeAttachment({ caughtUp: true } satisfies SocketState);
     } else if (message.t === 'push') {
       this.acceptPush(socket, message.id, message.rows);
       if (message.rows.some((row) => REMINDING.has(row.c))) this.ctx.waitUntil(this.planAlarm());
@@ -268,9 +275,12 @@ export class Notebook extends DurableObject<Env> {
     });
 
     if (!last) return;
+    // A device takes the cursor of a live update as its own. Before its catch-up it lacks rows
+    // below that cursor, and would skip them for good after a reconnect.
     const update: ServerMessage = { t: 'rows', rows: accepted, cursor: last.s, more: false };
     for (const socket of this.ctx.getWebSockets()) {
-      if (socket !== sender) this.send(socket, update);
+      const state = socket.deserializeAttachment() as SocketState | null;
+      if (socket !== sender && state?.caughtUp) this.send(socket, update);
     }
   }
 }
