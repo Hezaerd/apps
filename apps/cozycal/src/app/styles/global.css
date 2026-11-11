@@ -2059,3 +2059,42 @@ button.decor-item[aria-pressed='true'] {
     -webkit-backdrop-filter: none;
   }
 }
+
+/* ---------- Swipe between pages ---------- */
+
+/* A page sliding off the side must not make the document scroll sideways. */
+.shell {
+  overflow-x: clip;
+}
+
+.paper-swipe {
+  flex: none;
+}
+
+/*
+ * Sideways drags turn the page; vertical scrolling and pinch zoom stay with the browser. A scroll
+ * container ignores what its ancestors allow, so each one inside a page repeats the rule.
+ */
+.paper-swipe,
+.quick,
+.todo-list,
+.week-summary,
+.note-input {
+  touch-action: pan-y pinch-zoom;
+}
+
+[data-swipe='settling'],
+[data-swipe='leaving'] {
+  transition: transform 200ms var(--ease-out);
+}
+
+[data-swipe='entering'] {
+  transition: transform 450ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-swipe='leaving'],
+  [data-swipe='entering'] {
+    transition: opacity 150ms var(--ease-out);
+  }
+}

@@ -1,5 +1,5 @@
 import { and, gte, lte, useLiveQuery } from '@tanstack/react-db';
-import { Link } from '@tanstack/react-router';
+import { Link, linkOptions } from '@tanstack/react-router';
 import type { CSSProperties } from 'react';
 
 import { blockLabel } from '../day/blockLabel.ts';
@@ -31,6 +31,8 @@ export function WeekPage({ monday }: { monday: IsoDate }) {
   const days = weekDays(monday);
   const now = today();
   const anchor = days.includes(now) ? now : monday;
+  const prev = linkOptions({ to: '/week/$week', params: { week: weekId(addDays(monday, -7)) } });
+  const next = linkOptions({ to: '/week/$week', params: { week: weekId(addDays(monday, 7)) } });
   const prefs = usePrefs();
   const dayLength = prefs.dayEnd - prefs.dayStart;
   /** Logical pixels per minute. */
@@ -61,7 +63,7 @@ export function WeekPage({ monday }: { monday: IsoDate }) {
   const blocksByDay = Map.groupBy(weekBlocks, (block) => block.date);
 
   return (
-    <Paper pageId={`week:${weekId(monday)}`}>
+    <Paper pageId={`week:${weekId(monday)}`} prev={prev} next={next}>
       {(compact) => (
         <main className={compact ? 'page page-compact' : 'page'}>
           <PageHead
@@ -70,22 +72,12 @@ export function WeekPage({ monday }: { monday: IsoDate }) {
             kicker={`Semaine ${isoWeek(monday)}`}
             title={formatWeekRange(monday)}
             prev={
-              <Link
-                className="nav-arrow"
-                to="/week/$week"
-                params={{ week: weekId(addDays(monday, -7)) }}
-                aria-label="Semaine précédente"
-              >
+              <Link className="nav-arrow" {...prev} aria-label="Semaine précédente">
                 <span aria-hidden="true">‹</span>
               </Link>
             }
             next={
-              <Link
-                className="nav-arrow"
-                to="/week/$week"
-                params={{ week: weekId(addDays(monday, 7)) }}
-                aria-label="Semaine suivante"
-              >
+              <Link className="nav-arrow" {...next} aria-label="Semaine suivante">
                 <span aria-hidden="true">›</span>
               </Link>
             }

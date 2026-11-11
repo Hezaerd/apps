@@ -1,5 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { eq, useLiveQuery } from '@tanstack/react-db';
+import type { NavigateOptions } from '@tanstack/react-router';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -10,6 +11,7 @@ import type { TrayTab } from '../decor/DecorTray.tsx';
 import { DoodleLayer } from '../decor/DoodleLayer.tsx';
 import { PAGE_WIDTH } from '../decor/geometry.ts';
 import { DEFAULT_PEN } from '../decor/ink.ts';
+import { usePageSwipe } from './usePageSwipe.ts';
 
 const MAX_SCALE = 1.4;
 const COMPACT_BELOW = 640;
@@ -18,6 +20,9 @@ const PICTURE_ZOOM = 2.2;
 interface PaperProps {
   /** Names the page for its decorations, such as `day:2026-11-10`. */
   pageId: string;
+  /** The previous and next page of the same kind, where a sideways swipe leads. */
+  prev: NavigateOptions;
+  next: NavigateOptions;
   /** `compact` is true on phone-sized screens, where the page reflows into a quick view. */
   children: (compact: boolean) => ReactNode;
 }
@@ -26,7 +31,7 @@ interface PaperProps {
  * The page is designed at one size and scaled as a whole, so decorations keep their place.
  * Phones get a reflowed quick view instead, plus a picture of the decorated page to look at.
  */
-export function Paper({ pageId, children }: PaperProps) {
+export function Paper({ pageId, prev, next, children }: PaperProps) {
   const fit = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   const [decorating, setDecorating] = useState(false);
@@ -37,6 +42,7 @@ export function Paper({ pageId, children }: PaperProps) {
   const [drawn, setDrawn] = useState<{ page: string; id: string }[]>([]);
   const [picture, setPicture] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const swipeSurface = usePageSwipe({ pageId, prev, next, enabled: !decorating });
 
   const { data: pageDecorations } = useLiveQuery({
     query: (q) => q.from({ item: decorations }).where(({ item }) => eq(item.page, pageId)),
@@ -67,7 +73,7 @@ export function Paper({ pageId, children }: PaperProps) {
   let content: ReactNode = null;
   if (width !== null && width < COMPACT_BELOW) {
     content = (
-      <div className="quick">
+      <div ref={swipeSurface} className="quick">
         {children(true)}
         {pageDecorations.length + pageStrokes.length > 0 && (
           <button
@@ -118,26 +124,29 @@ export function Paper({ pageId, children }: PaperProps) {
   } else if (width !== null) {
     content = (
       <>
-        <div
-          className="paper"
-          data-decorating={decorating || undefined}
-          style={{ zoom: Math.min(width / PAGE_WIDTH, MAX_SCALE) }}
-        >
-          <div className="paper-coil" aria-hidden="true" />
-          <div className="paper-page" inert={decorating}>
-            {children(false)}
+        {/* The page slides in this wrapper: transforming `.paper` would scale the slide by its zoom. */}
+        <div ref={swipeSurface} className="paper-swipe">
+          <div
+            className="paper"
+            data-decorating={decorating || undefined}
+            style={{ zoom: Math.min(width / PAGE_WIDTH, MAX_SCALE) }}
+          >
+            <div className="paper-coil" aria-hidden="true" />
+            <div className="paper-page" inert={decorating}>
+              {children(false)}
+            </div>
+            <DecorLayer
+              pageId={pageId}
+              editing={decorating}
+              selectedId={selectedId}
+              onSelect={select}
+            />
+            <DoodleLayer
+              pageId={pageId}
+              pen={decorating && tab === 'draw' ? pen : null}
+              onStroke={(id) => setDrawn([...drawn, { page: pageId, id }])}
+            />
           </div>
-          <DecorLayer
-            pageId={pageId}
-            editing={decorating}
-            selectedId={selectedId}
-            onSelect={select}
-          />
-          <DoodleLayer
-            pageId={pageId}
-            pen={decorating && tab === 'draw' ? pen : null}
-            onStroke={(id) => setDrawn([...drawn, { page: pageId, id }])}
-          />
         </div>
         {decorating ? (
           <DecorTray
@@ -150,9 +159,9 @@ export function Paper({ pageId, children }: PaperProps) {
               setDrawn([]);
             }}
             tab={tab}
-            onTab={(next) => {
-              setTab(next);
-              if (next === 'draw') setSelection(null);
+            onTab={(chosen) => {
+              setTab(chosen);
+              if (chosen === 'draw') setSelection(null);
             }}
             pen={pen}
             onPen={setPen}

@@ -1,5 +1,5 @@
 import { and, gte, lte, useLiveQuery } from '@tanstack/react-db';
-import { Link } from '@tanstack/react-router';
+import { Link, linkOptions } from '@tanstack/react-router';
 
 import { blockLabel } from '../day/blockLabel.ts';
 import { blocks, dayNotes, subjects } from '../data/db.ts';
@@ -26,6 +26,8 @@ export function MonthPage({ month }: { month: MonthId }) {
   const last = days.at(-1) ?? first;
   const now = today();
   const anchor = monthId(now) === month ? now : `${month}-01`;
+  const prev = linkOptions({ to: '/month/$month', params: { month: addMonths(month, -1) } });
+  const next = linkOptions({ to: '/month/$month', params: { month: addMonths(month, 1) } });
 
   const { data: monthBlocks } = useLiveQuery({
     query: (q) =>
@@ -49,7 +51,7 @@ export function MonthPage({ month }: { month: MonthId }) {
   const moodByDay = new Map(monthNotes.map((note) => [note.date, note.mood]));
 
   return (
-    <Paper pageId={`month:${month}`}>
+    <Paper pageId={`month:${month}`} prev={prev} next={next}>
       {(compact) => (
         <main className={compact ? 'page page-compact' : 'page'}>
           <PageHead
@@ -58,22 +60,12 @@ export function MonthPage({ month }: { month: MonthId }) {
             kicker={month.slice(0, 4)}
             title={formatMonth(month).replace(/ \d{4}$/, '')}
             prev={
-              <Link
-                className="nav-arrow"
-                to="/month/$month"
-                params={{ month: addMonths(month, -1) }}
-                aria-label="Mois précédent"
-              >
+              <Link className="nav-arrow" {...prev} aria-label="Mois précédent">
                 <span aria-hidden="true">‹</span>
               </Link>
             }
             next={
-              <Link
-                className="nav-arrow"
-                to="/month/$month"
-                params={{ month: addMonths(month, 1) }}
-                aria-label="Mois suivant"
-              >
+              <Link className="nav-arrow" {...next} aria-label="Mois suivant">
                 <span aria-hidden="true">›</span>
               </Link>
             }

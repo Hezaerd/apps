@@ -1,5 +1,5 @@
 import { eq, useLiveQuery } from '@tanstack/react-db';
-import { Link } from '@tanstack/react-router';
+import { Link, linkOptions } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { blocks, dayNotes, sessions, subjects, tasks } from '../data/db.ts';
@@ -23,6 +23,8 @@ import { Priorities, TodoList } from './Tasks.tsx';
 export function DayPage({ date }: { date: IsoDate }) {
   const [editing, setEditing] = useState<EditorTarget | null>(null);
   const isToday = date === today();
+  const prev = linkOptions({ to: '/day/$date', params: { date: addDays(date, -1) } });
+  const next = linkOptions({ to: '/day/$date', params: { date: addDays(date, 1) } });
 
   const { data: dayBlocks } = useLiveQuery({
     query: (q) =>
@@ -83,7 +85,7 @@ export function DayPage({ date }: { date: IsoDate }) {
 
   return (
     <>
-      <Paper pageId={`day:${date}`}>
+      <Paper pageId={`day:${date}`} prev={prev} next={next}>
         {(compact) => (
           <main className={compact ? 'page page-compact' : 'page'}>
             <PageHead
@@ -104,22 +106,12 @@ export function DayPage({ date }: { date: IsoDate }) {
               }
               title={formatLongDay(date)}
               prev={
-                <Link
-                  className="nav-arrow"
-                  to="/day/$date"
-                  params={{ date: addDays(date, -1) }}
-                  aria-label="Jour précédent"
-                >
+                <Link className="nav-arrow" {...prev} aria-label="Jour précédent">
                   <span aria-hidden="true">‹</span>
                 </Link>
               }
               next={
-                <Link
-                  className="nav-arrow"
-                  to="/day/$date"
-                  params={{ date: addDays(date, 1) }}
-                  aria-label="Jour suivant"
-                >
+                <Link className="nav-arrow" {...next} aria-label="Jour suivant">
                   <span aria-hidden="true">›</span>
                 </Link>
               }
