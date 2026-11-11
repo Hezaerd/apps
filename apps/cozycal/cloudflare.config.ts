@@ -7,6 +7,7 @@ export default defineConfig({
     compatibilityDate: '2026-11-04',
     compatibilityFlags: ['nodejs_compat'],
     entrypoint,
+    observability: { enabled: true },
     assets: {
       notFoundHandling: 'single-page-application',
       runWorkerFirst: ['/api/*'],
