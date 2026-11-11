@@ -1,6 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { useLiveQuery } from '@tanstack/react-db';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { SUBJECT_COLORS, blocks, subjects } from '../data/db.ts';
@@ -30,6 +30,10 @@ interface BlockEditorProps {
 }
 
 export function BlockEditor({ target, hours, onClose }: BlockEditorProps) {
+  const popup = useRef<HTMLDivElement>(null);
+  const [lastTarget, setLastTarget] = useState(target);
+  if (target !== null && target !== lastTarget) setLastTarget(target);
+  const formTarget = target ?? lastTarget;
   return (
     <Dialog.Root
       open={target !== null}
@@ -39,11 +43,17 @@ export function BlockEditor({ target, hours, onClose }: BlockEditorProps) {
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="dialog-backdrop" />
-        <Dialog.Popup className="dialog">
-          {target && (
+        <Dialog.Popup
+          ref={popup}
+          className="dialog"
+          initialFocus={() =>
+            target?.kind === 'edit' ? popup.current : popup.current?.querySelector('input')
+          }
+        >
+          {formTarget && (
             <BlockForm
-              key={target.kind === 'edit' ? target.block.id : `new-${target.start}`}
-              target={target}
+              key={formTarget.kind === 'edit' ? formTarget.block.id : `new-${formTarget.start}`}
+              target={formTarget}
               hours={hours}
               onClose={onClose}
             />
@@ -124,6 +134,8 @@ function BlockForm({
           className="input"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
+          enterKeyHint="done"
+          autoCapitalize="sentences"
           placeholder="Chapitre 4, fiches, pause…"
         />
       </label>
@@ -168,6 +180,8 @@ function BlockForm({
             <input
               className="input"
               value={newSubject.name}
+              enterKeyHint="done"
+              autoCapitalize="sentences"
               onChange={(event) => setNewSubject({ ...newSubject, name: event.target.value })}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter') return;

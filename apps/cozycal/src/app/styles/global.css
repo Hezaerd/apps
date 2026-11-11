@@ -37,6 +37,10 @@
   --fs-small: 14px;
   --tap: 44px;
   --radius: 14px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --press: 120ms;
+  --press-motion: 1;
+  --press-opacity: 1;
 
   color-scheme: light;
   font-family: var(--font-read);
@@ -53,16 +57,37 @@
   background: var(--desk);
 }
 
+/* Too short to see. Its transitionend tells theme.ts the page colour changed, whatever changed it. */
+:root {
+  transition: background-color 1ms;
+}
+
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
+/* No scrollbars, as in an app. A classic one also leaves an empty strip beside an open dialog. */
+* {
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
-  overscroll-behavior-y: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 button,
@@ -74,8 +99,56 @@ textarea {
   color: inherit;
 }
 
-button {
-  cursor: pointer;
+a,
+button,
+label,
+summary {
+  cursor: default;
+}
+
+a,
+img {
+  -webkit-user-drag: none;
+}
+
+a,
+button,
+[role='button'],
+label,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+input,
+textarea,
+[contenteditable],
+.account-text,
+.account-status,
+.account-message,
+.summary-totals,
+.summary-name,
+.summary-value,
+.tray-message {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.todo-list,
+.week-summary,
+.dialog,
+.picture-scroll,
+.tray-tabs {
+  overscroll-behavior: contain;
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
 }
 
 :focus-visible {
@@ -220,7 +293,8 @@ button {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);
-  padding: 0 16px;
+  /* Tighter on the narrowest phones, where the four tabs would not fit on one line. */
+  padding: 0 min(16px, 4vw);
   border-radius: 999px;
   background: var(--wash);
   color: var(--ink);
@@ -446,6 +520,45 @@ button {
   color: var(--ink-soft);
 }
 
+.paper :is(.view-tab, .link-button, .mood, .task-remove, .task-move) {
+  position: relative;
+}
+
+.paper .link-button::after,
+.paper .priority :is(.task-remove, .task-move)::after {
+  position: absolute;
+  inset: -3px 0;
+  content: '';
+}
+
+.paper .view-tab::after {
+  position: absolute;
+  inset: -6px 0;
+  content: '';
+}
+
+.paper .mood::after {
+  position: absolute;
+  inset: -3px;
+  content: '';
+}
+
+.paper .priority .task-remove::after {
+  right: -6px;
+}
+
+.chip,
+.swatch {
+  position: relative;
+}
+
+.chip::after,
+.swatch::after {
+  position: absolute;
+  inset: -2px;
+  content: '';
+}
+
 /* ---------- Mood and journal ---------- */
 
 .moods,
@@ -537,7 +650,6 @@ button {
     linear-gradient(var(--line) 1px, transparent 1px) 0 calc(var(--hour) - 1px) / 100% var(--hour),
     linear-gradient(var(--line-faint) 1px, transparent 1px) 0 calc(var(--hour) / 2 - 1px) / 100%
       var(--hour);
-  cursor: copy;
 }
 
 .sched-block {
@@ -555,8 +667,6 @@ button {
   text-align: left;
   line-height: 1.25;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .sched-block.is-dragging {
@@ -752,6 +862,8 @@ button {
 
 .week-list {
   display: grid;
+  /* An auto column grows to fit a long one-line title and pushes the page sideways. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0 0 16px;
   padding: 0;
@@ -1170,7 +1282,7 @@ a.button {
   background: var(--paper);
   box-shadow: 0 16px 48px rgb(74 53 64 / 28%);
   overflow-y: auto;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
 }
 
 .dialog-title {
@@ -1489,9 +1601,6 @@ a.button {
   border: 0;
   background: none;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
 }
 
 button.decor-item {
@@ -1562,7 +1671,7 @@ button.decor-item[aria-pressed='true'] {
   background: var(--accent);
   box-shadow: 0 2px 6px rgb(74 53 64 / 30%);
   translate: 0 -50%;
-  cursor: alias;
+  cursor: grab;
 }
 
 /* A bigger invisible target around the handle, for a fingertip. */
@@ -1593,7 +1702,9 @@ button.decor-item[aria-pressed='true'] {
   padding: 10px calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 10px)
     calc(env(safe-area-inset-left) + 14px);
   border-radius: 22px 22px 0 0;
-  background: var(--paper);
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   box-shadow: 0 -8px 28px rgb(74 53 64 / 16%);
 }
 
@@ -1812,16 +1923,139 @@ button.decor-item[aria-pressed='true'] {
   overflow: auto;
 }
 
+:is(.plan-item, .week-row, .month-day, .week-day, .tray-item) {
+  --press-depth: 0.015;
+}
+
+:is(
+    .button,
+    .view-tab,
+    .nav-arrow,
+    .chip,
+    .swatch,
+    .mood,
+    .tray-tab,
+    .tray-action,
+    .task-box,
+    .link-button,
+    .task-remove,
+    .task-move,
+    .focus-back,
+    .plan-item,
+    .week-row,
+    .month-day,
+    .week-day,
+    .tray-item
+  ):not(:disabled):active {
+  scale: calc(1 - var(--press-depth, 0.03) * var(--press-motion));
+  opacity: var(--press-opacity);
+}
+
+.dialog-backdrop,
+.dialog,
+.picture {
+  transition: opacity 200ms var(--ease-out);
+}
+
+:is(.dialog-backdrop, .dialog, .picture):is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+
+@media (max-width: 639px) {
+  .dialog {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    border-radius: 22px 22px 0 0;
+    translate: none;
+  }
+
+  /* The three actions are wider than a phone sheet, which made the whole form scroll sideways. */
+  .dialog .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dialog .form-actions {
+    flex-wrap: wrap;
+  }
+
+  .dialog .form-actions .button:not(.button-quiet) {
+    padding-inline: 10px;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .dialog {
+    transition:
+      opacity 200ms var(--ease-out),
+      transform 200ms var(--ease-out);
+  }
+
+  @media (min-width: 640px) {
+    .dialog:is([data-starting-style], [data-ending-style]) {
+      transform: scale(0.96);
+    }
+  }
+
+  @media (max-width: 639px) {
+    .dialog,
+    .dialog-backdrop {
+      transition:
+        opacity 500ms cubic-bezier(0.32, 0.72, 0, 1),
+        transform 500ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    .dialog:is([data-starting-style], [data-ending-style]) {
+      transform: translateY(100%);
+    }
+  }
+
   .ring-fill {
     transition: stroke-dashoffset 1s linear;
   }
 
-  .task-box,
-  .mood,
-  .chip {
+  :is(
+    .button,
+    .view-tab,
+    .nav-arrow,
+    .chip,
+    .swatch,
+    .mood,
+    .tray-tab,
+    .tray-action,
+    .task-box,
+    .link-button,
+    .task-remove,
+    .task-move,
+    .focus-back,
+    .plan-item,
+    .week-row,
+    .month-day,
+    .week-day,
+    .tray-item
+  ) {
     transition:
       background-color 120ms ease-out,
-      border-color 120ms ease-out;
+      border-color 120ms ease-out,
+      scale var(--press) var(--ease-out);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --press-motion: 0;
+    --press-opacity: 0.7;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tray {
+    background: var(--paper);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }

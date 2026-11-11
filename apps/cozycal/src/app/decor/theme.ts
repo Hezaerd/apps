@@ -17,6 +17,21 @@ type Look = Pick<Prefs, 'theme' | 'font' | 'handTitles'>;
 // A copy outside the database, so the right look is there before the first paint.
 const LOOK_KEY = 'cozycal.look';
 
+function syncThemeColor(): void {
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', getComputedStyle(document.documentElement).backgroundColor);
+}
+
+/** Keeps the status bar the colour of the page behind it. Call once at startup. */
+export function followPageColor(): void {
+  const root = document.documentElement;
+  root.addEventListener('transitionend', (event) => {
+    if (event.target === root && event.propertyName === 'background-color') syncThemeColor();
+  });
+  syncThemeColor();
+}
+
 function show(look: Look): void {
   const root = document.documentElement;
   root.dataset.theme = look.theme;

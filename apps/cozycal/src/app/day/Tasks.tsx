@@ -97,6 +97,7 @@ function TaskInput({
         placeholder={placeholder}
         aria-label={label}
         enterKeyHint="done"
+        autoCapitalize="sentences"
       />
     </form>
   );

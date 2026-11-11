@@ -49,6 +49,8 @@ export function Journal({ date, note }: { date: IsoDate; note: DayNote | undefin
           <textarea
             key={`${date}-${field}`}
             className="note-input"
+            autoCapitalize="sentences"
+            enterKeyHint="enter"
             defaultValue={note?.[field] ?? ''}
             onBlur={(event) => {
               const value = event.target.value;

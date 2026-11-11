@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { refreshAccount } from './account/session.ts';
-import { showRememberedLook } from './decor/theme.ts';
+import { followPageColor, showRememberedLook } from './decor/theme.ts';
 import { routeTree } from './routeTree.gen.ts';
 import './styles/global.css';
 
@@ -21,6 +21,7 @@ void navigator.storage?.persist?.();
 
 void refreshAccount();
 showRememberedLook();
+followPageColor();
 
 const root = document.querySelector('#root');
 if (!root) throw new Error('Missing #root element');
