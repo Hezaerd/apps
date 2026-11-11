@@ -1,0 +1,3 @@
+interface:
+  display_name: 'verify-sync'
+  short_description: 'Model-check a sync change against the TLA+ model of devices and the Notebook'
