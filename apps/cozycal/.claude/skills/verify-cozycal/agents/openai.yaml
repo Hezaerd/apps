@@ -1,0 +1,3 @@
+interface:
+  display_name: Verify Cozycal
+  short_description: Launch an isolated Cozycal dev instance and prove a feature in the real web app, with screenshots and IndexedDB evidence.
