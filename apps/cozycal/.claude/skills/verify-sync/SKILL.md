@@ -41,10 +41,10 @@ The model describes the code at the sync commit. Covered code:
 | `src/worker/notebook.ts` `acceptPush`                                             | `ServerHandlesPush`                                                   |
 | `src/shared/protocol.ts` `ClientMessage`, `ServerMessage`, `SyncRow`, `ServerRow` | the message records in every action                                   |
 
-Sync commit: `df1d5e5009ba0d7bbdb0efd74f2c36c049b2a514`. To see what changed in covered code since then:
+Sync commit: `1ea9448512d9203d9610b34faf615a06c6225dcd`. To see what changed in covered code since then:
 
 ```sh
-git diff df1d5e5009ba0d7bbdb0efd74f2c36c049b2a514 -- src/app/sync/engine.ts src/app/sync/rows.ts src/shared/protocol.ts src/worker/notebook.ts
+git diff 1ea9448512d9203d9610b34faf615a06c6225dcd -- src/app/sync/engine.ts src/app/sync/rows.ts src/shared/protocol.ts src/worker/notebook.ts
 ```
 
 A change counts when it alters what one of the functions above does to sync state or messages. Changes to reminders, `calendar`, `ping` and the `REMINDING` alarm in `notebook.ts`, to `metaStore.ts`, or to `status.ts` do not count. Neither do `hashRow` and `plainRow`, which the model takes to be a perfect fingerprint.
