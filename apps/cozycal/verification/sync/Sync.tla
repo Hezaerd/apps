@@ -214,7 +214,8 @@ ServerHandlesHello(d) ==
     /\ caughtUp' = [caughtUp EXCEPT ![d] = TRUE]
     /\ UNCHANGED <<dev, store, now, drops, latest>>
 
-(* notebook.ts acceptPush(sender, id, rows), in one transactionSync: a   *)
+(* notebook.ts acceptPush(sender, id, incoming), in one db.transaction  *)
+(* (Drizzle runs it as ctx.storage.transactionSync): a                   *)
 (* row is refused when the stored one has a larger u; every other row    *)
 (* gets the next seq. Then the ack to the sender, and the accepted rows  *)
 (* to every other socket in ctx.getWebSockets() that is caughtUp.        *)

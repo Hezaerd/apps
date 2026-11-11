@@ -12,6 +12,7 @@ Workers.
 | `pnpm deploy`           | Deploy to Cloudflare                                          |
 | `pnpm check`            | Lint, format check and typecheck                              |
 | `pnpm smoke`            | End-to-end check of the Worker against the running dev server |
+| `pnpm verify:sync`      | Model-check the sync protocol with TLA+ (needs Java 11+)      |
 | `pnpm db:generate`      | Generate migrations after editing a schema                    |
 | `pnpm db:migrate`       | Apply pending D1 migrations to production                     |
 | `pnpm db:migrate:local` | Apply pending D1 migrations to local dev state                |

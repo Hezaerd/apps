@@ -170,13 +170,12 @@ async function check(
     java,
     [
       '-XX:+UseParallelGC',
+      // TLC 1.7.4's default fingerprint set (MSBDiskFPSet) sometimes ends a finished run with
+      // "Division by zero" while it estimates the collision odds. The off-heap set does not.
+      '-Dtlc2.tool.fp.FPSet.impl=tlc2.tool.fp.OffHeapDiskFPSet',
       '-cp',
       jar,
       'tlc2.TLC',
-      // A fixed fingerprint polynomial makes runs repeatable. TLC 1.7.4 picks one at random, and
-      // some (such as 42) end a finished run on this model with a division by zero.
-      '-fp',
-      '66',
       '-workers',
       'auto',
       '-metadir',
