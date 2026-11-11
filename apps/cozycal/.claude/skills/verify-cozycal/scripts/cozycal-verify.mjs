@@ -199,7 +199,18 @@ async function up() {
   const cf = join(REPO, 'node_modules', 'cf', 'bin', 'cf');
   execFileSync(
     process.execPath,
-    [cf, 'd1', 'migrations', 'apply', D1_ID, '--local', '--persist-to', p.state],
+    [
+      cf,
+      'd1',
+      'migrations',
+      'apply',
+      D1_ID,
+      '--dir',
+      'migrations/d1',
+      '--local',
+      '--persist-to',
+      p.state,
+    ],
     { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } },
   );
 

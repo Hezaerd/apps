@@ -26,7 +26,7 @@ node .claude/skills/verify-cozycal/scripts/cozycal-verify.mjs up --run <id>     
 `up` does, in order:
 
 1. Creates `.cloudflare/verify/<id>/` with an empty `state/` and an `evidence/` folder.
-2. Applies `migrations/` to `state/` with `cf d1 migrations apply … --local --persist-to`.
+2. Applies `migrations/d1/` to `state/` with `cf d1 migrations apply … --local --persist-to`.
 3. Generates a random `SETUP_CODE` (sign-up invitation code) and a real VAPID key pair, passed as environment variables. It never reads or writes `.dev.vars`.
 4. Starts Vite detached with [`scripts/verify.vite.config.ts`](scripts/verify.vite.config.ts): the project's `vite.config.ts` with the Cloudflare plugin's state moved to `state/`. A free port is picked unless you pass `--port`.
 5. Waits until every doctor check passes. Ready means usable: the Worker answers `/api/health`, the app shell and `src/app/main.tsx` compile, and D1 has the `users`, `credentials`, `auth_sessions`, `challenges` and `feeds` tables.
