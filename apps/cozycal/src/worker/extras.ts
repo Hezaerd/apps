@@ -1,4 +1,8 @@
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+
 import type { Notebook, PushDevice } from './notebook.ts';
+import { feeds } from './schema.ts';
 
 /** Reminders are only ever sent to the push services of real browsers. */
 const PUSH_HOSTS = [
@@ -74,10 +78,13 @@ const feedAddress = (request: Request, token: string) =>
 
 /** Creating, showing and removing the secret address of them calendar feed. */
 export async function handleFeed(request: Request, env: Env, userId: string): Promise<Response> {
+  const db = drizzle(env.DB);
   if (request.method === 'GET') {
-    const row = await env.DB.prepare('SELECT token FROM feeds WHERE user_id = ?')
-      .bind(userId)
-      .first<{ token: string }>();
+    const row = await db
+      .select({ token: feeds.token })
+      .from(feeds)
+      .where(eq(feeds.userId, userId))
+      .get();
     return Response.json({ url: row ? feedAddress(request, row.token) : null });
   }
 
@@ -86,14 +93,15 @@ export async function handleFeed(request: Request, env: Env, userId: string): Pr
     const token = [...crypto.getRandomValues(new Uint8Array(24))]
       .map((byte) => byte.toString(16).padStart(2, '0'))
       .join('');
-    await env.DB.prepare('INSERT OR REPLACE INTO feeds (user_id, token) VALUES (?, ?)')
-      .bind(userId, token)
-      .run();
+    await db
+      .insert(feeds)
+      .values({ userId, token })
+      .onConflictDoUpdate({ target: feeds.userId, set: { token } });
     return Response.json({ url: feedAddress(request, token) });
   }
 
   if (request.method === 'DELETE') {
-    await env.DB.prepare('DELETE FROM feeds WHERE user_id = ?').bind(userId).run();
+    await db.delete(feeds).where(eq(feeds.userId, userId));
     return Response.json({ url: null });
   }
 
@@ -104,8 +112,10 @@ export async function handleFeed(request: Request, env: Env, userId: string): Pr
 export async function findFeedOwner(env: Env, pathname: string): Promise<string | null> {
   const token = /^\/api\/calendar\/([0-9a-f]{48})\.ics$/.exec(pathname)?.[1];
   if (!token) return null;
-  const row = await env.DB.prepare('SELECT user_id FROM feeds WHERE token = ?')
-    .bind(token)
-    .first<{ user_id: string }>();
-  return row?.user_id ?? null;
+  const row = await drizzle(env.DB)
+    .select({ userId: feeds.userId })
+    .from(feeds)
+    .where(eq(feeds.token, token))
+    .get();
+  return row?.userId ?? null;
 }

@@ -4,35 +4,21 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
-import type {
-  AuthenticationResponseJSON,
-  AuthenticatorTransport,
-  RegistrationResponseJSON,
-} from '@simplewebauthn/server';
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
+import { and, eq, gt, lt } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import type { DrizzleD1Database } from 'drizzle-orm/d1';
+
+import { authSessions, challenges, credentials, users } from './schema.ts';
 
 const SESSION_COOKIE = 'cz_session';
 const CHALLENGE_COOKIE = 'cz_challenge';
 const SESSION_SECONDS = 365 * 24 * 60 * 60;
 const CHALLENGE_SECONDS = 5 * 60;
 
-type Purpose = 'signup' | 'recover' | 'login';
-
-interface ChallengeRow {
-  id: string;
-  challenge: string;
-  purpose: Purpose;
-  user_id: string | null;
-  expires_at: number;
-}
-
-interface CredentialRow {
-  id: string;
-  user_id: string;
-  public_key: string;
-  counter: number;
-  transports: string | null;
-}
+type Database = DrizzleD1Database;
+type Challenge = typeof challenges.$inferSelect;
 
 class HttpError extends Error {
   constructor(
@@ -47,20 +33,21 @@ class HttpError extends Error {
 export async function handleAuth(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const route = `${request.method} ${url.pathname.slice('/api/auth'.length)}`;
+  const db = drizzle(env.DB);
   try {
     switch (route) {
       case 'GET /me':
         return Response.json({ userId: await currentUser(request, env) });
       case 'POST /register/options':
-        return await registerOptions(request, env, url);
+        return await registerOptions(request, env, db, url);
       case 'POST /register/verify':
-        return await registerVerify(request, env, url);
+        return await registerVerify(request, db, url);
       case 'POST /login/options':
-        return await loginOptions(env, url);
+        return await loginOptions(db, url);
       case 'POST /login/verify':
-        return await loginVerify(request, env, url);
+        return await loginVerify(request, db, url);
       case 'POST /logout':
-        return await logout(request, env, url);
+        return await logout(request, db, url);
       default:
         throw new HttpError(404, 'not_found');
     }
@@ -76,23 +63,32 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
 export async function currentUser(request: Request, env: Env): Promise<string | null> {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
-  const row = await env.DB.prepare(
-    'SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?',
-  )
-    .bind(await sha256(token), Date.now())
-    .first<{ user_id: string }>();
-  return row?.user_id ?? null;
+  const row = await drizzle(env.DB)
+    .select({ userId: authSessions.userId })
+    .from(authSessions)
+    .where(
+      and(eq(authSessions.tokenHash, await sha256(token)), gt(authSessions.expiresAt, Date.now())),
+    )
+    .get();
+  return row?.userId ?? null;
 }
 
-async function registerOptions(request: Request, env: Env, url: URL): Promise<Response> {
+async function registerOptions(
+  request: Request,
+  env: Env,
+  db: Database,
+  url: URL,
+): Promise<Response> {
   const body = await readJson<{ setupCode?: string; recoveryCode?: string }>(request);
 
   let userId: string;
-  let purpose: Purpose;
+  let purpose: Challenge['purpose'];
   if (body.recoveryCode) {
-    const user = await env.DB.prepare('SELECT id FROM users WHERE recovery_hash = ?')
-      .bind(await sha256(normalizeCode(body.recoveryCode)))
-      .first<{ id: string }>();
+    const user = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.recoveryHash, await sha256(normalizeCode(body.recoveryCode))))
+      .get();
     if (!user) throw new HttpError(403, 'wrong_code');
     userId = user.id;
     purpose = 'recover';
@@ -114,14 +110,14 @@ async function registerOptions(request: Request, env: Env, url: URL): Promise<Re
     authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
   });
 
-  return withChallenge(env, url, options, options.challenge, purpose, userId);
+  return withChallenge(db, url, options, options.challenge, purpose, userId);
 }
 
-async function registerVerify(request: Request, env: Env, url: URL): Promise<Response> {
+async function registerVerify(request: Request, db: Database, url: URL): Promise<Response> {
   const { response } = await readJson<{ response: RegistrationResponseJSON }>(request);
-  const challenge = await takeChallenge(request, env);
-  if (!challenge.user_id || challenge.purpose === 'login')
-    throw new HttpError(400, 'bad_challenge');
+  const challenge = await takeChallenge(request, db);
+  const { userId } = challenge;
+  if (!userId || challenge.purpose === 'login') throw new HttpError(400, 'bad_challenge');
 
   const verification = await verifyRegistrationResponse({
     response,
@@ -141,51 +137,38 @@ async function registerVerify(request: Request, env: Env, url: URL): Promise<Res
   // A recovery code works once: using it, like signing up, issues a fresh one.
   const saveUser =
     challenge.purpose === 'signup'
-      ? env.DB.prepare('INSERT INTO users (id, recovery_hash, created_at) VALUES (?, ?, ?)').bind(
-          challenge.user_id,
-          recoveryHash,
-          now,
-        )
-      : env.DB.prepare('UPDATE users SET recovery_hash = ? WHERE id = ?').bind(
-          recoveryHash,
-          challenge.user_id,
-        );
+      ? db.insert(users).values({ id: userId, recoveryHash, createdAt: now })
+      : db.update(users).set({ recoveryHash }).where(eq(users.id, userId));
 
-  await env.DB.batch([
+  await db.batch([
     saveUser,
-    env.DB.prepare(
-      'INSERT INTO credentials (id, user_id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).bind(
-      credential.id,
-      challenge.user_id,
-      isoBase64URL.fromBuffer(credential.publicKey),
-      credential.counter,
-      JSON.stringify(credential.transports ?? []),
-      now,
-    ),
+    db.insert(credentials).values({
+      id: credential.id,
+      userId,
+      publicKey: isoBase64URL.fromBuffer(credential.publicKey),
+      counter: credential.counter,
+      transports: credential.transports ?? [],
+      createdAt: now,
+    }),
   ]);
 
-  return withSession(env, url, challenge.user_id, { recoveryCode });
+  return withSession(db, url, userId, { recoveryCode });
 }
 
-async function loginOptions(env: Env, url: URL): Promise<Response> {
+async function loginOptions(db: Database, url: URL): Promise<Response> {
   const options = await generateAuthenticationOptions({
     rpID: url.hostname,
     userVerification: 'preferred',
   });
-  return withChallenge(env, url, options, options.challenge, 'login', null);
+  return withChallenge(db, url, options, options.challenge, 'login', null);
 }
 
-async function loginVerify(request: Request, env: Env, url: URL): Promise<Response> {
+async function loginVerify(request: Request, db: Database, url: URL): Promise<Response> {
   const { response } = await readJson<{ response: AuthenticationResponseJSON }>(request);
-  const challenge = await takeChallenge(request, env);
+  const challenge = await takeChallenge(request, db);
   if (challenge.purpose !== 'login') throw new HttpError(400, 'bad_challenge');
 
-  const stored = await env.DB.prepare(
-    'SELECT id, user_id, public_key, counter, transports FROM credentials WHERE id = ?',
-  )
-    .bind(response.id)
-    .first<CredentialRow>();
+  const stored = await db.select().from(credentials).where(eq(credentials.id, response.id)).get();
   if (!stored) throw new HttpError(403, 'unknown_passkey');
 
   const verification = await verifyAuthenticationResponse({
@@ -195,45 +178,44 @@ async function loginVerify(request: Request, env: Env, url: URL): Promise<Respon
     expectedRPID: url.hostname,
     credential: {
       id: stored.id,
-      publicKey: isoBase64URL.toBuffer(stored.public_key),
+      publicKey: isoBase64URL.toBuffer(stored.publicKey),
       counter: stored.counter,
-      transports: JSON.parse(stored.transports ?? '[]') as AuthenticatorTransport[],
+      transports: stored.transports ?? [],
     },
   }).catch(() => null);
   if (!verification?.verified) throw new HttpError(403, 'not_verified');
 
-  await env.DB.prepare('UPDATE credentials SET counter = ? WHERE id = ?')
-    .bind(verification.authenticationInfo.newCounter, stored.id)
-    .run();
+  await db
+    .update(credentials)
+    .set({ counter: verification.authenticationInfo.newCounter })
+    .where(eq(credentials.id, stored.id));
 
-  return withSession(env, url, stored.user_id, {});
+  return withSession(db, url, stored.userId, {});
 }
 
-async function logout(request: Request, env: Env, url: URL): Promise<Response> {
+async function logout(request: Request, db: Database, url: URL): Promise<Response> {
   const token = readCookie(request, SESSION_COOKIE);
   if (token) {
-    await env.DB.prepare('DELETE FROM auth_sessions WHERE token_hash = ?')
-      .bind(await sha256(token))
-      .run();
+    await db.delete(authSessions).where(eq(authSessions.tokenHash, await sha256(token)));
   }
   return Response.json({}, { headers: { 'Set-Cookie': cookie(url, SESSION_COOKIE, '', 0) } });
 }
 
 async function withChallenge(
-  env: Env,
+  db: Database,
   url: URL,
   options: unknown,
   challenge: string,
-  purpose: Purpose,
+  purpose: Challenge['purpose'],
   userId: string | null,
 ): Promise<Response> {
   const id = crypto.randomUUID();
   const now = Date.now();
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM challenges WHERE expires_at < ?').bind(now),
-    env.DB.prepare(
-      'INSERT INTO challenges (id, challenge, purpose, user_id, expires_at) VALUES (?, ?, ?, ?, ?)',
-    ).bind(id, challenge, purpose, userId, now + CHALLENGE_SECONDS * 1000),
+  await db.batch([
+    db.delete(challenges).where(lt(challenges.expiresAt, now)),
+    db
+      .insert(challenges)
+      .values({ id, challenge, purpose, userId, expiresAt: now + CHALLENGE_SECONDS * 1000 }),
   ]);
   return Response.json(options, {
     headers: { 'Set-Cookie': cookie(url, CHALLENGE_COOKIE, id, CHALLENGE_SECONDS) },
@@ -241,26 +223,33 @@ async function withChallenge(
 }
 
 /** Reads the pending challenge and deletes it, so it can be answered only once. */
-async function takeChallenge(request: Request, env: Env): Promise<ChallengeRow> {
+async function takeChallenge(request: Request, db: Database): Promise<Challenge> {
   const id = readCookie(request, CHALLENGE_COOKIE);
   if (!id) throw new HttpError(400, 'bad_challenge');
-  const row = await env.DB.prepare(
-    'DELETE FROM challenges WHERE id = ? AND expires_at > ? RETURNING *',
-  )
-    .bind(id, Date.now())
-    .first<ChallengeRow>();
+  const row = await db
+    .delete(challenges)
+    .where(and(eq(challenges.id, id), gt(challenges.expiresAt, Date.now())))
+    .returning()
+    .get();
   if (!row) throw new HttpError(400, 'bad_challenge');
   return row;
 }
 
-async function withSession(env: Env, url: URL, userId: string, body: object): Promise<Response> {
+async function withSession(
+  db: Database,
+  url: URL,
+  userId: string,
+  body: object,
+): Promise<Response> {
   const token = isoBase64URL.fromBuffer(crypto.getRandomValues(new Uint8Array(32)));
   const now = Date.now();
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM auth_sessions WHERE expires_at < ?').bind(now),
-    env.DB.prepare(
-      'INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
-    ).bind(await sha256(token), userId, now + SESSION_SECONDS * 1000),
+  await db.batch([
+    db.delete(authSessions).where(lt(authSessions.expiresAt, now)),
+    db.insert(authSessions).values({
+      tokenHash: await sha256(token),
+      userId,
+      expiresAt: now + SESSION_SECONDS * 1000,
+    }),
   ]);
   const headers = new Headers();
   headers.append('Set-Cookie', cookie(url, SESSION_COOKIE, token, SESSION_SECONDS));

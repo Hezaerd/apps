@@ -1,7 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { buildPushPayload } from '@block65/webcrypto-web-push';
+import { and, eq, gt, isNotNull, max } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/durable-sqlite';
+import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
+import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 
+import migrations from '../../migrations/notebook/migrations.js';
 import { buildCalendar } from '../shared/calendar.ts';
 import { PULL_PAGE } from '../shared/protocol.ts';
 import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
@@ -12,17 +17,10 @@ import {
   sessionReminder,
 } from '../shared/reminders.ts';
 import type { PlannedBlock, Reminder, RunningSession } from '../shared/reminders.ts';
-
-type StoredRow = { c: string; k: string; v: string | null; u: number; s: number };
+import { devices, facts, rows } from './notebookSchema.ts';
 
 /** A device that asked for reminders, as its browser describes it. */
-export interface PushDevice {
-  endpoint: string;
-  p256dh: string;
-  auth: string;
-}
-
-type StoredDevice = PushDevice & Record<string, SqlStorageValue>;
+export type PushDevice = typeof devices.$inferSelect;
 
 /** Collections whose changes can move a reminder. */
 const REMINDING = new Set(['blocks', 'sessions', 'subjects']);
@@ -35,37 +33,26 @@ const SENDER = 'https://cozycal.hezaerd.com';
  * Rows are opaque JSON; the notebook only orders changes and keeps the newest version of each row.
  */
 export class Notebook extends DurableObject<Env> {
+  private readonly db: DrizzleSqliteDODatabase;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS rows (
-        c TEXT NOT NULL,
-        k TEXT NOT NULL,
-        v TEXT,
-        u INTEGER NOT NULL,
-        s INTEGER NOT NULL,
-        PRIMARY KEY (c, k)
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS rows_by_seq ON rows (s);
-      CREATE TABLE IF NOT EXISTS devices (
-        endpoint TEXT PRIMARY KEY,
-        p256dh TEXT NOT NULL,
-        auth TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS facts (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-    `);
+    this.db = drizzle(ctx.storage);
+    void ctx.blockConcurrencyWhile(() => migrate(this.db, migrations));
   }
 
   // ---------- Reminders ----------
 
   /** Registers a device for reminders and greets it, which also proves that sending works. */
   async addDevice(device: PushDevice, timeZone: string): Promise<void> {
-    this.ctx.storage.sql.exec(
-      'INSERT OR REPLACE INTO devices (endpoint, p256dh, auth) VALUES (?, ?, ?)',
-      device.endpoint,
-      device.p256dh,
-      device.auth,
-    );
+    this.db
+      .insert(devices)
+      .values(device)
+      .onConflictDoUpdate({
+        target: devices.endpoint,
+        set: { p256dh: device.p256dh, auth: device.auth },
+      })
+      .run();
     this.setFact('timeZone', timeZone);
     if (this.fact('lastSent') === null) this.setFact('lastSent', String(Date.now()));
     await this.deliver(device, {
@@ -78,7 +65,7 @@ export class Notebook extends DurableObject<Env> {
   }
 
   async removeDevice(endpoint: string): Promise<void> {
-    this.ctx.storage.sql.exec('DELETE FROM devices WHERE endpoint = ?', endpoint);
+    this.db.delete(devices).where(eq(devices.endpoint, endpoint)).run();
     await this.planAlarm();
   }
 
@@ -91,36 +78,37 @@ export class Notebook extends DurableObject<Env> {
     const now = Date.now();
     const due = dueReminders(this.reminders(), Number(this.fact('lastSent') ?? now), now);
     this.setFact('lastSent', String(now));
-    const devices = this.devices();
+    const targets = this.devices();
     await Promise.all(
-      due.flatMap((reminder) => devices.map((device) => this.deliver(device, reminder))),
+      due.flatMap((reminder) => targets.map((device) => this.deliver(device, reminder))),
     );
     await this.planAlarm();
   }
 
   private fact(key: string): string | null {
-    const row = this.ctx.storage.sql
-      .exec<{ v: string }>('SELECT v FROM facts WHERE k = ?', key)
-      .toArray()[0];
-    return row?.v ?? null;
+    return this.db.select().from(facts).where(eq(facts.k, key)).get()?.v ?? null;
   }
 
   private setFact(key: string, value: string): void {
-    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO facts (k, v) VALUES (?, ?)', key, value);
+    this.db
+      .insert(facts)
+      .values({ k: key, v: value })
+      .onConflictDoUpdate({ target: facts.k, set: { v: value } })
+      .run();
   }
 
   private devices(): PushDevice[] {
-    return this.ctx.storage.sql
-      .exec<StoredDevice>('SELECT endpoint, p256dh, auth FROM devices')
-      .toArray();
+    return this.db.select().from(devices).all();
   }
 
   /** The live rows of one collection. */
   private stored<T>(collection: string): T[] {
-    return this.ctx.storage.sql
-      .exec<{ v: string }>('SELECT v FROM rows WHERE c = ? AND v IS NOT NULL', collection)
-      .toArray()
-      .map((row) => JSON.parse(row.v) as T);
+    return this.db
+      .select({ v: rows.v })
+      .from(rows)
+      .where(and(eq(rows.c, collection), isNotNull(rows.v)))
+      .all()
+      .map((row) => row.v as T);
   }
 
   private subjectNames(): Map<string, string> {
@@ -174,7 +162,7 @@ export class Notebook extends DurableObject<Env> {
       const response = await fetch(device.endpoint, payload);
       // The browser has dropped this subscription: stop sending to it.
       if (response.status === 404 || response.status === 410) {
-        this.ctx.storage.sql.exec('DELETE FROM devices WHERE endpoint = ?', device.endpoint);
+        this.db.delete(devices).where(eq(devices.endpoint, device.endpoint)).run();
       } else if (!response.ok) {
         console.error('push refused', response.status, await response.text());
       }
@@ -227,45 +215,45 @@ export class Notebook extends DurableObject<Env> {
   private sendSince(socket: WebSocket, cursor: number): void {
     let from = cursor;
     for (;;) {
-      const page = this.ctx.storage.sql
-        .exec<StoredRow>(
-          'SELECT c, k, v, u, s FROM rows WHERE s > ? ORDER BY s LIMIT ?',
-          from,
-          PULL_PAGE,
-        )
-        .toArray();
+      const page = this.db
+        .select()
+        .from(rows)
+        .where(gt(rows.s, from))
+        .orderBy(rows.s)
+        .limit(PULL_PAGE)
+        .all();
       const more = page.length === PULL_PAGE;
       from = page.at(-1)?.s ?? from;
-      this.send(socket, { t: 'rows', rows: page.map(toServerRow), cursor: from, more });
+      this.send(socket, { t: 'rows', rows: page, cursor: from, more });
       if (!more) return;
     }
   }
 
-  private acceptPush(sender: WebSocket, id: number, rows: SyncRow[]): void {
-    const sql = this.ctx.storage.sql;
+  private acceptPush(sender: WebSocket, id: number, incoming: SyncRow[]): void {
     const accepted: ServerRow[] = [];
     const newer: ServerRow[] = [];
 
-    this.ctx.storage.transactionSync(() => {
-      let seq = sql.exec<{ s: number }>('SELECT COALESCE(MAX(s), 0) AS s FROM rows').one().s;
-      for (const row of rows) {
-        const stored = sql
-          .exec<StoredRow>('SELECT c, k, v, u, s FROM rows WHERE c = ? AND k = ?', row.c, row.k)
-          .toArray()[0];
+    this.db.transaction((tx) => {
+      let seq =
+        tx
+          .select({ s: max(rows.s) })
+          .from(rows)
+          .get()?.s ?? 0;
+      for (const row of incoming) {
+        const stored = tx
+          .select()
+          .from(rows)
+          .where(and(eq(rows.c, row.c), eq(rows.k, row.k)))
+          .get();
         if (stored && stored.u > row.u) {
-          newer.push(toServerRow(stored));
+          newer.push(stored);
           continue;
         }
         seq += 1;
-        const value = row.v === null ? null : JSON.stringify(row.v);
-        sql.exec(
-          'INSERT OR REPLACE INTO rows (c, k, v, u, s) VALUES (?, ?, ?, ?, ?)',
-          row.c,
-          row.k,
-          value,
-          row.u,
-          seq,
-        );
+        tx.insert(rows)
+          .values({ ...row, s: seq })
+          .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u: row.u, s: seq } })
+          .run();
         accepted.push({ ...row, s: seq });
       }
     });
@@ -285,14 +273,4 @@ export class Notebook extends DurableObject<Env> {
       if (socket !== sender) this.send(socket, update);
     }
   }
-}
-
-function toServerRow(stored: StoredRow): ServerRow {
-  return {
-    c: stored.c,
-    k: stored.k,
-    v: stored.v === null ? null : (JSON.parse(stored.v) as Record<string, unknown>),
-    u: stored.u,
-    s: stored.s,
-  };
 }

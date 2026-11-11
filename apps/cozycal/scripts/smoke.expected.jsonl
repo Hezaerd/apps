@@ -1,0 +1,43 @@
+{"step":"me.signed-out","body":{"userId":null},"status":200}
+{"step":"register.wrong-code","body":{"error":"wrong_code"},"status":403}
+{"step":"register.options","body":{"attestation":"none","authenticatorSelection":{"requireResidentKey":true,"residentKey":"required","userVerification":"preferred"},"challenge":"<register.options.challenge>","excludeCredentials":[],"extensions":{"credProps":true},"hints":[],"pubKeyCredParams":[{"alg":-8,"type":"public-key"},{"alg":-7,"type":"public-key"},{"alg":-257,"type":"public-key"}],"rp":{"id":"localhost","name":"Cozycal"},"timeout":60000,"user":{"displayName":"","id":"<encoded-user-id>","name":"Cozycal"}},"status":200}
+{"step":"register.verify","body":{"recoveryCode":"<register.verify.recovery-code>"},"status":200}
+{"step":"me.registered","body":{"userId":"<user-id>"},"status":200}
+{"step":"register.replay","body":{"error":"bad_challenge"},"status":400}
+{"step":"logout","body":{},"status":200}
+{"step":"me.logged-out","body":{"userId":null},"status":200}
+{"step":"login.options","body":{"challenge":"<login.options.challenge>","rpId":"localhost","timeout":60000,"userVerification":"preferred"},"status":200}
+{"step":"login.verify","body":{},"status":200}
+{"step":"me.logged-in","body":{"userId":"<user-id>"},"status":200}
+{"step":"login.unknown.options","body":{"challenge":"<login.unknown.options.challenge>","rpId":"localhost","timeout":60000,"userVerification":"preferred"},"status":200}
+{"step":"login.unknown.verify","body":{"error":"unknown_passkey"},"status":403}
+{"step":"recover.options","body":{"attestation":"none","authenticatorSelection":{"requireResidentKey":true,"residentKey":"required","userVerification":"preferred"},"challenge":"<recover.options.challenge>","excludeCredentials":[],"extensions":{"credProps":true},"hints":[],"pubKeyCredParams":[{"alg":-8,"type":"public-key"},{"alg":-7,"type":"public-key"},{"alg":-257,"type":"public-key"}],"rp":{"id":"localhost","name":"Cozycal"},"timeout":60000,"user":{"displayName":"","id":"<encoded-user-id>","name":"Cozycal"}},"status":200}
+{"step":"recover.verify","body":{"recoveryCode":"<recover.verify.recovery-code>"},"status":200}
+{"step":"recover.reuse","body":{"error":"wrong_code"},"status":403}
+{"step":"me.recovered","body":{"userId":"<user-id>"},"status":200}
+{"step":"feed.empty","body":{"url":null},"status":200}
+{"step":"feed.create","body":{"url":"<feed.create.feed-url>"},"status":200}
+{"step":"feed.read","body":{"url":"<feed.create.feed-url>"},"status":200}
+{"step":"feed.calendar.empty","body":"BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Cozycal//Agenda//FR\nCALSCALE:GREGORIAN\nMETHOD:PUBLISH\nX-WR-CALNAME:Cozycal\nREFRESH-INTERVAL;VALUE=DURATION:PT1H\nX-PUBLISHED-TTL:PT1H\nEND:VCALENDAR\n","contentType":"text/calendar; charset=utf-8","status":200}
+{"step":"feed.rotate","body":{"url":"<feed.rotate.feed-url>"},"status":200}
+{"step":"feed.old-calendar","body":{"error":"not_found"},"status":404}
+{"step":"feed.delete","body":{"url":null},"status":200}
+{"step":"feed.deleted","body":{"url":null},"status":200}
+{"step":"feed.deleted-calendar","body":{"error":"not_found"},"status":404}
+{"step":"sync.connect.a","status":101}
+{"step":"sync.hello.a","body":{"cursor":0,"more":false,"rows":[],"t":"rows"}}
+{"step":"sync.connect.b","status":101}
+{"step":"sync.hello.b","body":{"cursor":0,"more":false,"rows":[],"t":"rows"}}
+{"step":"sync.push.ack","body":{"id":1,"newer":[],"range":{"from":1,"to":3},"t":"ack"}}
+{"step":"sync.push.broadcast","body":{"cursor":3,"more":false,"rows":[{"c":"subjects","k":"smoke-subject","s":1,"u":2000,"v":{"id":"smoke-subject","name":"Smoke Mathematics"}},{"c":"blocks","k":"smoke-block","s":2,"u":2000,"v":{"date":"2030-01-15","end":660,"id":"smoke-block","start":600,"subjectId":"smoke-subject","title":"Practice, proofs; review"}},{"c":"subjects","k":"smoke-deleted","s":3,"u":1000,"v":{"id":"smoke-deleted","name":"Deleted"}}],"t":"rows"}}
+{"step":"sync.stale-and-tombstone.ack","body":{"id":2,"newer":[{"c":"subjects","k":"smoke-subject","s":1,"u":2000,"v":{"id":"smoke-subject","name":"Smoke Mathematics"}}],"range":{"from":4,"to":4},"t":"ack"}}
+{"step":"sync.tombstone.broadcast","body":{"cursor":4,"more":false,"rows":[{"c":"subjects","k":"smoke-deleted","s":4,"u":3000,"v":null}],"t":"rows"}}
+{"step":"sync.reconnect","status":101}
+{"step":"sync.pull","body":{"cursor":4,"more":false,"rows":[{"c":"subjects","k":"smoke-subject","s":1,"u":2000,"v":{"id":"smoke-subject","name":"Smoke Mathematics"}},{"c":"blocks","k":"smoke-block","s":2,"u":2000,"v":{"date":"2030-01-15","end":660,"id":"smoke-block","start":600,"subjectId":"smoke-subject","title":"Practice, proofs; review"}},{"c":"subjects","k":"smoke-deleted","s":4,"u":3000,"v":null}],"t":"rows"}}
+{"step":"sync.pull.up-to-date","body":{"cursor":4,"more":false,"rows":[],"t":"rows"}}
+{"step":"feed.populated.create","body":{"url":"<feed.populated.create.feed-url>"},"status":200}
+{"step":"feed.calendar.populated","body":"BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Cozycal//Agenda//FR\nCALSCALE:GREGORIAN\nMETHOD:PUBLISH\nX-WR-CALNAME:Cozycal\nREFRESH-INTERVAL;VALUE=DURATION:PT1H\nX-PUBLISHED-TTL:PT1H\nBEGIN:VEVENT\nUID:smoke-block@cozycal\nDTSTAMP:<timestamp>\nDTSTART:20300115T100000\nDTEND:20300115T110000\nSUMMARY:Smoke Mathematics · Practice\\, proofs\\; review\nEND:VEVENT\nEND:VCALENDAR\n","contentType":"text/calendar; charset=utf-8","status":200}
+{"step":"push.invalid","body":{"error":"bad_subscription"},"status":400}
+{"step":"push.unsubscribe","body":{"ok":true},"status":200}
+{"step":"feed.unauthenticated","body":{"error":"signed_out"},"status":401}
+{"step":"sync.unauthenticated","body":{"error":"signed_out"},"status":401}
