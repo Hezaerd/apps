@@ -17,15 +17,8 @@
 
 :root {
   --paper: #fffaf5;
-  --desk: #fbe9f0;
-  --frame: #f58fb8;
   --ink: #4a3540;
   --ink-soft: #7d6470;
-  --line: #f3dde6;
-  --line-faint: #f9ecf1;
-  --accent: #d9578c;
-  --accent-soft: #f58fb8;
-  --wash: #fdeaf1;
   --coil: #d9b46a;
 
   --c-none: #f4ece6;
@@ -1416,6 +1409,18 @@ a.button {
 }
 
 /* ---------- Colour themes ---------- */
+
+/* Rose is the default, and must come before the others so they override it. */
+:root,
+[data-theme='rose'] {
+  --desk: #fbe9f0;
+  --frame: #f58fb8;
+  --accent: #d9578c;
+  --accent-soft: #f58fb8;
+  --wash: #fdeaf1;
+  --line: #f3dde6;
+  --line-faint: #f9ecf1;
+}
 
 [data-theme='lavande'] {
   --desk: #efe8fb;
