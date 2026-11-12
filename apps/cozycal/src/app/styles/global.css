@@ -1961,31 +1961,75 @@ button.decor-item[aria-pressed='true'] {
   opacity: 0;
 }
 
-@media (max-width: 639px) {
-  .dialog {
-    top: auto;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
-    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-    border-radius: 22px 22px 0 0;
-    translate: none;
-  }
+.dialog-grabber {
+  display: none;
+}
 
-  /* The three actions are wider than a phone sheet, which made the whole form scroll sideways. */
-  .dialog .form {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.dialog[data-sheet] {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
+  padding-top: 0;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  border-radius: 22px 22px 0 0;
+  /* The sheet gives a little when pulled up. The first shadow is paper under it, so no gap opens. */
+  box-shadow:
+    0 48px 0 var(--paper),
+    0 16px 48px rgb(74 53 64 / 28%);
+  translate: none;
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  overscroll-behavior: contain;
+}
 
-  .dialog .form-actions {
-    flex-wrap: wrap;
-  }
+.dialog[data-sheet] .dialog-grabber {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  touch-action: pan-x;
+}
 
-  .dialog .form-actions .button:not(.button-quiet) {
-    padding-inline: 10px;
-  }
+.dialog-grabber span {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.25;
+}
+
+.dialog[data-sheet] .form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dialog[data-sheet] .form-actions {
+  flex-wrap: wrap;
+}
+
+.dialog[data-sheet] .form-actions .button:not(.button-quiet) {
+  padding-inline: 10px;
+}
+
+.dialog-backdrop[data-sheet] {
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+}
+
+.dialog-backdrop[data-sheet]:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+
+.dialog-backdrop[data-sheet][data-swiping] {
+  transition: none;
+}
+
+.dialog[data-sheet][data-swiping] {
+  opacity: 1;
+  transition: none;
+}
+
+:is(.dialog, .dialog-backdrop)[data-sheet][data-swipe-dismiss] {
+  transition-duration: calc(500ms * var(--drawer-swipe-strength, 1));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1995,23 +2039,19 @@ button.decor-item[aria-pressed='true'] {
       transform 200ms var(--ease-out);
   }
 
-  @media (min-width: 640px) {
-    .dialog:is([data-starting-style], [data-ending-style]) {
-      transform: scale(0.96);
-    }
+  .dialog:not([data-sheet]):is([data-starting-style], [data-ending-style]) {
+    transform: scale(0.96);
   }
 
-  @media (max-width: 639px) {
-    .dialog,
-    .dialog-backdrop {
-      transition:
-        opacity 500ms cubic-bezier(0.32, 0.72, 0, 1),
-        transform 500ms cubic-bezier(0.32, 0.72, 0, 1);
-    }
+  .dialog[data-sheet],
+  .dialog-backdrop[data-sheet] {
+    transition:
+      opacity 500ms cubic-bezier(0.32, 0.72, 0, 1),
+      transform 500ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
 
-    .dialog:is([data-starting-style], [data-ending-style]) {
-      transform: translateY(100%);
-    }
+  .dialog[data-sheet]:is([data-starting-style], [data-ending-style]) {
+    transform: translateY(100%);
   }
 
   .ring-fill {
@@ -2046,6 +2086,14 @@ button.decor-item[aria-pressed='true'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dialog[data-sheet]:not([data-swiping]) {
+    transform: none;
+  }
+
+  :is(.dialog, .dialog-backdrop)[data-sheet] {
+    transition: opacity 120ms ease-out;
+  }
+
   :root {
     --press-motion: 0;
     --press-opacity: 0.7;

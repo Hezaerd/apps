@@ -1,6 +1,6 @@
-import { Dialog } from '@base-ui/react/dialog';
+import { Drawer } from '@base-ui/react/drawer';
 import { useLiveQuery } from '@tanstack/react-db';
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { FormEvent } from 'react';
 
 import { SUBJECT_COLORS, blocks, subjects } from '../data/db.ts';
@@ -29,38 +29,52 @@ interface BlockEditorProps {
   onClose: () => void;
 }
 
+const phoneLayout = window.matchMedia('(width < 640px)');
+
+function subscribePhoneLayout(onChange: () => void) {
+  phoneLayout.addEventListener('change', onChange);
+  return () => phoneLayout.removeEventListener('change', onChange);
+}
+
 export function BlockEditor({ target, hours, onClose }: BlockEditorProps) {
+  const isSheet = useSyncExternalStore(subscribePhoneLayout, () => phoneLayout.matches);
   const popup = useRef<HTMLDivElement>(null);
   const [lastTarget, setLastTarget] = useState(target);
   if (target !== null && target !== lastTarget) setLastTarget(target);
   const formTarget = target ?? lastTarget;
   return (
-    <Dialog.Root
+    <Drawer.Root
       open={target !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="dialog-backdrop" />
-        <Dialog.Popup
-          ref={popup}
-          className="dialog"
-          initialFocus={() =>
-            target?.kind === 'edit' ? popup.current : popup.current?.querySelector('input')
-          }
-        >
-          {formTarget && (
-            <BlockForm
-              key={formTarget.kind === 'edit' ? formTarget.block.id : `new-${formTarget.start}`}
-              target={formTarget}
-              hours={hours}
-              onClose={onClose}
-            />
-          )}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+      <Drawer.Portal>
+        <Drawer.Backdrop className="dialog-backdrop" data-sheet={isSheet || undefined} />
+        <Drawer.Viewport data-base-ui-swipe-ignore={isSheet ? undefined : ''}>
+          <Drawer.Popup
+            ref={popup}
+            className="dialog"
+            data-sheet={isSheet || undefined}
+            initialFocus={() =>
+              target?.kind === 'edit' ? popup.current : popup.current?.querySelector('input')
+            }
+          >
+            <div className="dialog-grabber" aria-hidden="true">
+              <span />
+            </div>
+            {formTarget && (
+              <BlockForm
+                key={formTarget.kind === 'edit' ? formTarget.block.id : `new-${formTarget.start}`}
+                target={formTarget}
+                hours={hours}
+                onClose={onClose}
+              />
+            )}
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 }
 
@@ -124,9 +138,9 @@ function BlockForm({
 
   return (
     <form className="form" onSubmit={save}>
-      <Dialog.Title className="dialog-title">
+      <Drawer.Title className="dialog-title">
         {target.kind === 'edit' ? 'Modifier le créneau' : 'Nouveau créneau'}
-      </Dialog.Title>
+      </Drawer.Title>
 
       <label className="field">
         <span className="field-label">Quoi ?</span>
@@ -261,7 +275,7 @@ function BlockForm({
           </button>
         )}
         <span className="form-actions-gap" />
-        <Dialog.Close className="button button-soft">Annuler</Dialog.Close>
+        <Drawer.Close className="button button-soft">Annuler</Drawer.Close>
         <button type="submit" className="button">
           {target.kind === 'edit' ? 'Enregistrer' : 'Créer'}
         </button>
