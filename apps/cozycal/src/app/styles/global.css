@@ -2272,6 +2272,10 @@ button.decor-item[aria-pressed='true'] {
   flex: none;
 }
 
+.paper-swipe > .paper {
+  transform-origin: 0 0;
+}
+
 /*
  * Sideways drags turn the page; vertical scrolling and pinch zoom stay with the browser. A scroll
  * container ignores what its ancestors allow, so each one repeats the rule, popups included.

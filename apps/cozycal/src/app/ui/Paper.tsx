@@ -10,7 +10,7 @@ import { DecorLayer } from '../decor/DecorLayer.tsx';
 import { DecorTray } from '../decor/DecorTray.tsx';
 import type { TrayTab } from '../decor/DecorTray.tsx';
 import { DoodleLayer } from '../decor/DoodleLayer.tsx';
-import { PAGE_WIDTH } from '../decor/geometry.ts';
+import { PAGE_HEIGHT, PAGE_WIDTH } from '../decor/geometry.ts';
 import { DEFAULT_PEN } from '../decor/ink.ts';
 import { usePageSwipe } from './usePageSwipe.ts';
 
@@ -133,15 +133,23 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
       </div>
     );
   } else if (width !== null) {
+    const scale = Math.min(width / PAGE_WIDTH, MAX_SCALE);
     content = (
       <>
-        {/* The page slides in this wrapper: transforming `.paper` would scale the slide by its zoom. */}
-        <div ref={swipeSurface} className="paper-swipe">
+        {/*
+          `scale` rather than `zoom`: inside a zoomed element WebKit divides getBoundingClientRect
+          by the zoom while pointer clientX/clientY stay in screen pixels, so ink lands off the pen.
+        */}
+        <div
+          ref={swipeSurface}
+          className="paper-swipe"
+          style={{ width: PAGE_WIDTH * scale, height: PAGE_HEIGHT * scale }}
+        >
           <div
             ref={paper}
             className="paper"
             data-decorating={decorating || undefined}
-            style={{ zoom: Math.min(width / PAGE_WIDTH, MAX_SCALE) }}
+            style={{ scale: String(scale) }}
           >
             <div className="paper-coil" aria-hidden="true" />
             <div className="paper-page" inert={decorating}>
