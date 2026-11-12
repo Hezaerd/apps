@@ -42,6 +42,10 @@ account API token with Workers Scripts Edit, D1 Edit and Workers R2 Storage Edit
 - UI copy is French. Reading text uses Lexend; Caveat is for titles only.
 - `oxc-transform-react` (the native React Compiler) is pinned below 0.157 because
   `@vitejs/plugin-react` 6.3 requires that range.
+- "Inventer un autocollant" asks Claude for three drawings in the style of the starter set. It needs
+  the `ANTHROPIC_API_KEY` secret, in `.dev.vars` for local work. Without it the request fails with a
+  message and the rest of the app is unaffected. The instructions the model gets are in
+  `src/worker/stickerPrompt.ts`, and each account is limited to 30 requests a day.
 - `pnpm smoke` needs `pnpm dev` running with `SETUP_CODE=smoke-setup-code` in `.dev.vars`, or the
   same `SETUP_CODE` exported in the shell. It signs up with a software passkey, so it works on any
   local state. If a response changes on purpose, `pnpm smoke --update` rewrites

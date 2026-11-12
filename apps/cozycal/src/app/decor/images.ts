@@ -18,7 +18,7 @@ interface StoredImage {
 const STORE = 'blobs';
 /** Longest side, in pixels. Enough for a full-width photo on a sharp iPad screen. */
 const PHOTO_MAX = 2000;
-const STICKER_MAX = 900;
+export const STICKER_MAX = 900;
 const RETRY_MS = 20_000;
 
 let opening: Promise<IDBDatabase> | undefined;

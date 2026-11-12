@@ -177,6 +177,18 @@ export class Notebook extends DurableObject<Env> {
     }
   }
 
+  // ---------- Stickers ----------
+
+  /** Counts one sticker request against today's allowance. False once the day is used up. */
+  spendStickerRequest(limit: number): boolean {
+    const today = new Date().toISOString().slice(0, 10);
+    const [day, used] = (this.fact('stickerRequests') ?? '').split(' ');
+    const count = day === today ? Number(used) : 0;
+    if (count >= limit) return false;
+    this.setFact('stickerRequests', `${today} ${count + 1}`);
+    return true;
+  }
+
   // ---------- Sync ----------
 
   ping(): { ok: true; storageBytes: number } {

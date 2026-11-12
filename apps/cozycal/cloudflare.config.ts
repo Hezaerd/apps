@@ -18,6 +18,7 @@ export default defineConfig({
       SETUP_CODE: bindings.secret(),
       VAPID_PUBLIC_KEY: bindings.secret(),
       VAPID_PRIVATE_KEY: bindings.secret(),
+      ANTHROPIC_API_KEY: bindings.secret(),
     },
     exports: {
       Notebook: exports.durableObject({ storage: 'sqlite' }),

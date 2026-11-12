@@ -1934,6 +1934,42 @@ button.decor-item[aria-pressed='true'] {
   display: none;
 }
 
+/* Asking for a new sticker: their words, then the drawings to pick from. */
+.tray-make {
+  margin-top: 10px;
+}
+
+.tray-make-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tray-make-form .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.tray-make-wait {
+  display: block;
+  margin: 10px 0 0;
+  font-size: var(--fs-small);
+}
+
+.tray-make-choices {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.tray-make-choices .tray-item {
+  width: 96px;
+  height: 96px;
+}
+
 /* ---------- Doodles ---------- */
 
 .doodle-layer {

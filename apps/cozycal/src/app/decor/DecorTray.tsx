@@ -3,15 +3,18 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, ComponentProps, MouseEvent, PointerEvent, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useAccount } from '../account/session.ts';
 import { THEMES, assets, decorations } from '../data/db.ts';
 import type { Asset, Decoration } from '../data/db.ts';
 import { savePrefs, usePrefs } from '../data/prefs.ts';
+import { useOnline } from '../lib/useOnline.ts';
 import { DecorImage } from './DecorLayer.tsx';
 import { PAGE_WIDTH, clampToPage, contains, pagePointAt } from './geometry.ts';
 import type { Point } from './geometry.ts';
 import { importImage, useImageUrl } from './images.ts';
 import { ERASER_SIZES, INK_COLORS, INK_WIDTHS } from './ink.ts';
 import type { Pen } from './ink.ts';
+import { StickerMaker } from './StickerMaker.tsx';
 import { STARTER_STICKERS } from './stickers.ts';
 import { THEME_LABEL } from './theme.ts';
 import { WASHI } from './washi.ts';
@@ -82,6 +85,11 @@ export function DecorTray({
 }: DecorTrayProps) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [making, setMaking] = useState(false);
+  // Drawing a sticker is done by the server, for them account only.
+  const account = useAccount();
+  const online = useOnline();
+  const canMake = account === 'signed-in' && online;
   const { theme } = usePrefs();
   const tray = useRef<HTMLElement>(null);
   const drag = useRef<TrayDrag | null>(null);
@@ -271,6 +279,10 @@ export function DecorTray({
         </button>
       </div>
 
+      {tab === 'stickers' && making && (
+        <StickerMaker onKeep={(asset) => add(assetPick(asset))} onClose={() => setMaking(false)} />
+      )}
+
       <div className="tray-shelf">
         {tab === 'stickers' && (
           <>
@@ -279,6 +291,16 @@ export function DecorTray({
               busy={busy}
               onPicked={(event) => void onPicked(event, 'sticker')}
             />
+            {canMake && !making && (
+              <button
+                type="button"
+                className="tray-item tray-item-import"
+                onClick={() => setMaking(true)}
+              >
+                <span aria-hidden="true">✦</span>
+                Inventer un autocollant
+              </button>
+            )}
             {imported
               .filter((asset) => asset.kind === 'sticker')
               .map((asset) => (

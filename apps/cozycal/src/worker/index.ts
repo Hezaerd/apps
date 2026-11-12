@@ -1,6 +1,7 @@
 import { currentUser, handleAuth } from './auth.ts';
 import { findFeedOwner, handleFeed, handlePush } from './extras.ts';
 import { handleImage } from './images.ts';
+import { handleStickers } from './stickers.ts';
 
 export { Notebook } from './notebook.ts';
 
@@ -49,6 +50,10 @@ export default {
     if (pathname.startsWith('/api/push/')) {
       const route = `${request.method} ${pathname.slice('/api/push'.length)}`;
       return handlePush(request, env, notebookOf(userId), route);
+    }
+
+    if (pathname === '/api/stickers') {
+      return handleStickers(request, env, notebookOf(userId));
     }
 
     if (pathname === '/api/feed') {
