@@ -9,13 +9,20 @@ Workers.
 | ----------------------- | ------------------------------------------------------------- |
 | `pnpm dev`              | Local dev server (app and Worker) at `http://localhost:5173`  |
 | `pnpm build`            | Production build into `.cloudflare/output`                    |
-| `pnpm deploy`           | Deploy to Cloudflare                                          |
+| `pnpm run deploy`       | Deploy to Cloudflare by hand (CI does it on every merge)      |
 | `pnpm check`            | Lint, format check and typecheck                              |
 | `pnpm smoke`            | End-to-end check of the Worker against the running dev server |
 | `pnpm verify:sync`      | Model-check the sync protocol with TLA+ (needs Java 11+)      |
 | `pnpm db:generate`      | Generate migrations after editing a schema                    |
 | `pnpm db:migrate`       | Apply pending D1 migrations to production                     |
 | `pnpm db:migrate:local` | Apply pending D1 migrations to local dev state                |
+
+## Deploys
+
+`.github/workflows/ci.yml` runs `pnpm check`, builds, and validates the build with a dry-run deploy
+on every pull request. On a push to `master` it then applies pending D1 migrations and deploys that
+same build. It reads two repository secrets: `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`, an
+account API token with Workers Scripts Edit, D1 Edit and Workers R2 Storage Edit.
 
 ## Layout
 
