@@ -98,7 +98,7 @@ export interface Asset {
   createdAt: number;
 }
 
-/** One line drawn on a page. Strokes are only ever added or removed whole, never edited. */
+/** One line drawn on a page. Erasing replaces a row with its remaining pieces, never edits it. */
 export interface Stroke {
   id: string;
   page: string;

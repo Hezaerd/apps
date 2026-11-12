@@ -1851,7 +1851,14 @@ button.decor-item[aria-pressed='true'] {
 }
 
 .doodle-layer[data-drawing='eraser'] {
-  cursor: cell;
+  cursor: none;
+}
+
+.doodle-layer .doodle-eraser {
+  stroke: var(--ink);
+  stroke-width: 1;
+  opacity: 0.5;
+  pointer-events: none;
 }
 
 .tray-item-ink {
@@ -1871,6 +1878,12 @@ button.decor-item[aria-pressed='true'] {
   height: 28px;
   border-radius: 50%;
   background: var(--ink);
+}
+
+.eraser-ring {
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  opacity: 0.5;
 }
 
 .tray-item-tool {

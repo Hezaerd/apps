@@ -15,17 +15,28 @@ export const INK_WIDTHS = [
   { value: 8, label: 'Épais' },
 ] as const;
 
+export const ERASER_SIZES = [
+  { value: 6, label: 'Petite gomme' },
+  { value: 12, label: 'Gomme moyenne' },
+  { value: 24, label: 'Grande gomme' },
+] as const;
+
 export interface Pen {
   color: string;
   width: number;
   eraser: boolean;
+  eraserSize: number;
 }
 
-export const DEFAULT_PEN: Pen = { color: INK_COLORS[0].value, width: 4, eraser: false };
+export const DEFAULT_PEN: Pen = {
+  color: INK_COLORS[0].value,
+  width: 4,
+  eraser: false,
+  eraserSize: 12,
+};
 
 /** Points closer than this to the previous one add nothing visible and are skipped. */
 const MIN_STEP = 1.2;
-const ERASER_RADIUS = 12;
 
 const tidy = (value: number) => Math.round(value * 10) / 10;
 
@@ -64,13 +75,78 @@ export function strokePath(points: number[]): string {
   return `${path}L${points.at(-2)} ${points.at(-1)}`;
 }
 
-/** True when the eraser, held at `point`, touches the stroke. */
-export function eraserTouches(points: number[], width: number, point: Point): boolean {
-  const reach = ERASER_RADIUS + width / 2;
-  for (let index = 0; index < points.length; index += 2) {
-    const x = points[index] ?? 0;
-    const y = points[index + 1] ?? 0;
-    if (Math.hypot(point.x - x, point.y - y) <= reach) return true;
+/** What is left of a stroke after the eraser at `at`: null when it missed, `[]` when nothing is. */
+export function eraseStroke(
+  points: number[],
+  width: number,
+  at: Point,
+  radius: number,
+): number[][] | null {
+  const reach = radius + width / 2;
+  if (points.length === 2) {
+    return Math.hypot(points[0]! - at.x, points[1]! - at.y) <= reach ? [] : null;
   }
-  return false;
+
+  const pieces: number[][] = [];
+  let piece: number[] = [];
+  let length = 0;
+  let touched = false;
+
+  function finish() {
+    if (piece.length >= 4 && length >= 1) pieces.push(piece);
+    piece = [];
+    length = 0;
+  }
+
+  for (let index = 2; index < points.length; index += 2) {
+    const x = points[index - 2]!;
+    const y = points[index - 1]!;
+    const dx = points[index]! - x;
+    const dy = points[index + 1]! - y;
+    const a = dx * dx + dy * dy;
+    if (a === 0) {
+      if (Math.hypot(x - at.x, y - at.y) <= reach) {
+        touched = true;
+        finish();
+      }
+      continue;
+    }
+    const b = 2 * ((x - at.x) * dx + (y - at.y) * dy);
+    const c = (x - at.x) ** 2 + (y - at.y) ** 2 - reach * reach;
+    const discriminant = b * b - 4 * a * c;
+    const cuts = [0, 1];
+    if (discriminant > 0) {
+      const root = Math.sqrt(discriminant);
+      for (const t of [(-b - root) / (2 * a), (-b + root) / (2 * a)]) {
+        if (t > 0 && t < 1) cuts.push(t);
+      }
+    }
+    cuts.sort((left, right) => left - right);
+    for (let cut = 1; cut < cuts.length; cut++) {
+      const start = cuts[cut - 1]!;
+      const end = cuts[cut]!;
+      const middle = (start + end) / 2;
+      if (Math.hypot(x + dx * middle - at.x, y + dy * middle - at.y) < reach) {
+        touched = true;
+        finish();
+      } else {
+        if (piece.length === 0) piece.push(tidy(x + dx * start), tidy(y + dy * start));
+        const endX = tidy(x + dx * end);
+        const endY = tidy(y + dy * end);
+        length += Math.hypot(endX - piece.at(-2)!, endY - piece.at(-1)!);
+        piece.push(endX, endY);
+      }
+    }
+  }
+  finish();
+  return touched ? pieces : null;
+}
+
+export function eraserSweep(from: Point, to: Point, radius: number): Point[] {
+  const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (radius / 2));
+  return Array.from({ length: steps }, (_, index) => {
+    if (index === steps - 1) return to;
+    const t = (index + 1) / steps;
+    return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+  });
 }

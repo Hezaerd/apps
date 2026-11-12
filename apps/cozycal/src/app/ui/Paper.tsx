@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { decorations, strokes } from '../data/db.ts';
+import type { Stroke } from '../data/db.ts';
 import { DecorLayer } from '../decor/DecorLayer.tsx';
 import { DecorTray } from '../decor/DecorTray.tsx';
 import type { TrayTab } from '../decor/DecorTray.tsx';
@@ -16,6 +17,12 @@ import { usePageSwipe } from './usePageSwipe.ts';
 const MAX_SCALE = 1.4;
 const COMPACT_BELOW = 640;
 const PICTURE_ZOOM = 2.2;
+
+interface Edit {
+  page: string;
+  added: string[];
+  removed: Stroke[];
+}
 
 interface PaperProps {
   /** Names the page for its decorations, such as `day:2026-11-10`. */
@@ -38,8 +45,7 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
   const [selection, setSelection] = useState<{ page: string; id: string } | null>(null);
   const [tab, setTab] = useState<TrayTab>('stickers');
   const [pen, setPen] = useState(DEFAULT_PEN);
-  // Strokes drawn since decorating began, newest last, so each can be undone in turn.
-  const [drawn, setDrawn] = useState<{ page: string; id: string }[]>([]);
+  const [history, setHistory] = useState<Edit[]>([]);
   const [picture, setPicture] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const swipeSurface = usePageSwipe({ pageId, prev, next, enabled: !decorating });
@@ -63,11 +69,15 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
   const selectedId = selection?.page === pageId ? selection.id : null;
   const select = (id: string | null) => setSelection(id ? { page: pageId, id } : null);
 
-  const undoable = drawn.findLast((entry) => entry.page === pageId && strokes.has(entry.id));
+  const undoable = history.findLast(
+    (edit) => edit.page === pageId && edit.added.every((id) => strokes.has(id)),
+  );
   function undo() {
     if (!undoable) return;
-    strokes.delete(undoable.id);
-    setDrawn(drawn.filter((entry) => entry !== undoable));
+    if (undoable.added.length > 0) strokes.delete(undoable.added);
+    const missing = undoable.removed.filter((stroke) => !strokes.has(stroke.id));
+    if (missing.length > 0) strokes.insert(missing);
+    setHistory((edits) => edits.filter((edit) => edit !== undoable));
   }
 
   let content: ReactNode = null;
@@ -113,7 +123,7 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
                   <div className="paper-coil" aria-hidden="true" />
                   <div className="paper-page">{children(false)}</div>
                   <DecorLayer pageId={pageId} editing={false} selectedId={null} onSelect={select} />
-                  <DoodleLayer pageId={pageId} pen={null} onStroke={select} />
+                  <DoodleLayer pageId={pageId} pen={null} onEdit={() => {}} />
                 </div>
               </div>
             </Dialog.Popup>
@@ -144,7 +154,7 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
             <DoodleLayer
               pageId={pageId}
               pen={decorating && tab === 'draw' ? pen : null}
-              onStroke={(id) => setDrawn([...drawn, { page: pageId, id }])}
+              onEdit={(edit) => setHistory((edits) => [...edits, { ...edit, page: pageId }])}
             />
           </div>
         </div>
@@ -156,7 +166,7 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
             onDone={() => {
               setDecorating(false);
               setSelection(null);
-              setDrawn([]);
+              setHistory([]);
             }}
             tab={tab}
             onTab={(chosen) => {

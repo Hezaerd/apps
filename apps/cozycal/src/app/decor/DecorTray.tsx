@@ -7,7 +7,7 @@ import type { Asset, Decoration } from '../data/db.ts';
 import { savePrefs, usePrefs } from '../data/prefs.ts';
 import { PAGE_WIDTH } from './geometry.ts';
 import { importImage, useImageUrl } from './images.ts';
-import { INK_COLORS, INK_WIDTHS } from './ink.ts';
+import { ERASER_SIZES, INK_COLORS, INK_WIDTHS } from './ink.ts';
 import type { Pen } from './ink.ts';
 import { STARTER_STICKERS } from './stickers.ts';
 import { THEME_LABEL } from './theme.ts';
@@ -36,7 +36,7 @@ interface DecorTrayProps {
   onTab: (tab: TrayTab) => void;
   pen: Pen;
   onPen: (pen: Pen) => void;
-  /** Removes the last stroke drawn, or undefined when there is nothing to undo. */
+  /** Undoes the last drawing or erase gesture, or undefined when there is nothing to undo. */
   onUndo: (() => void) | undefined;
 }
 
@@ -248,13 +248,28 @@ export function DecorTray({
             >
               Gomme
             </button>
+            {ERASER_SIZES.map((size) => (
+              <button
+                key={size.value}
+                type="button"
+                className="tray-item tray-item-ink"
+                aria-label={size.label}
+                aria-pressed={pen.eraser && pen.eraserSize === size.value}
+                onClick={() => onPen({ ...pen, eraserSize: size.value, eraser: true })}
+              >
+                <span
+                  className="eraser-ring"
+                  style={{ width: size.value * 1.5, height: size.value * 1.5 }}
+                />
+              </button>
+            ))}
             <button
               type="button"
               className="tray-item tray-item-tool"
               disabled={!onUndo}
               onClick={onUndo}
             >
-              Annuler le trait
+              Annuler
             </button>
           </>
         )}

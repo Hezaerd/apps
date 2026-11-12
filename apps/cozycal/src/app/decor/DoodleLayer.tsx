@@ -3,20 +3,20 @@ import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 
 import { strokes } from '../data/db.ts';
+import type { Stroke } from '../data/db.ts';
 import { PAGE_HEIGHT, PAGE_WIDTH } from './geometry.ts';
 import type { Point } from './geometry.ts';
-import { eraserTouches, extendStroke, strokePath } from './ink.ts';
+import { eraserSweep, eraseStroke, extendStroke, strokePath } from './ink.ts';
 import type { Pen } from './ink.ts';
 
 interface DoodleLayerProps {
   pageId: string;
   /** The pen in hand, or null when the page is not being drawn on. */
   pen: Pen | null;
-  /** Called with the id of each finished stroke, so it can be undone. */
-  onStroke: (id: string) => void;
+  onEdit: (edit: { added: string[]; removed: Stroke[] }) => void;
 }
 
-export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
+export function DoodleLayer({ pageId, pen, onEdit }: DoodleLayerProps) {
   const { data: pageStrokes } = useLiveQuery({
     query: (q) =>
       q
@@ -31,6 +31,10 @@ export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
   // The stroke being drawn lives in a ref, which is always current; the state only redraws it.
   const stroke = useRef<number[]>([]);
   const [live, setLive] = useState<number[] | null>(null);
+  const erased = useRef(new Map<string, number[][]>());
+  const [remaining, setRemaining] = useState(new Map<string, number[][]>());
+  const previousEraser = useRef<Point | null>(null);
+  const [eraserPosition, setEraserPosition] = useState<Point | null>(null);
 
   if (pageStrokes.length === 0 && !pen) return null;
 
@@ -44,9 +48,25 @@ export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
   }
 
   function erase(point: Point) {
-    for (const drawn of pageStrokes) {
-      if (eraserTouches(drawn.points, drawn.width, point)) strokes.delete(drawn.id);
+    if (!pen) return;
+    const centres = previousEraser.current
+      ? eraserSweep(previousEraser.current, point, pen.eraserSize)
+      : [point];
+    for (const centre of centres) {
+      for (const drawn of pageStrokes) {
+        const pieces = erased.current.get(drawn.id) ?? [drawn.points];
+        let changed = false;
+        const next = pieces.flatMap((piece) => {
+          const clipped = eraseStroke(piece, drawn.width, centre, pen.eraserSize);
+          if (clipped === null) return [piece];
+          changed = true;
+          return clipped;
+        });
+        if (changed) erased.current.set(drawn.id, next);
+      }
     }
+    previousEraser.current = point;
+    setRemaining(new Map(erased.current));
   }
 
   function onPointerDown(event: PointerEvent<SVGSVGElement>) {
@@ -55,6 +75,7 @@ export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
     drawing.current = event.pointerId;
     const point = toPage(event);
     if (pen.eraser) {
+      setEraserPosition(point);
       erase(point);
       return;
     }
@@ -63,7 +84,10 @@ export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
   }
 
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
-    if (!pen || drawing.current !== event.pointerId) return;
+    if (!pen) return;
+    if (drawing.current !== null && drawing.current !== event.pointerId) return;
+    if (pen.eraser) setEraserPosition(toPage(event));
+    if (drawing.current !== event.pointerId) return;
     // The browser groups fast movements; reading them all keeps quick strokes round.
     const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
     const points = (samples.length > 0 ? samples : [event.nativeEvent]).map(toPage);
@@ -78,7 +102,27 @@ export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
   function onPointerEnd(event: PointerEvent<SVGSVGElement>) {
     if (drawing.current !== event.pointerId) return;
     drawing.current = null;
-    if (pen && !pen.eraser && stroke.current.length >= 2) {
+    if (previousEraser.current) {
+      const originals = pageStrokes.filter((drawn) => erased.current.has(drawn.id));
+      const replacements = originals.flatMap((drawn) =>
+        erased.current.get(drawn.id)!.map((points) => ({
+          id: crypto.randomUUID(),
+          page: drawn.page,
+          points,
+          color: drawn.color,
+          width: drawn.width,
+          createdAt: drawn.createdAt,
+        })),
+      );
+      if (originals.length > 0) strokes.delete(originals.map((drawn) => drawn.id));
+      if (replacements.length > 0) strokes.insert(replacements);
+      if (originals.length > 0) {
+        onEdit({ added: replacements.map((piece) => piece.id), removed: originals });
+      }
+      erased.current = new Map();
+      setRemaining(erased.current);
+      previousEraser.current = null;
+    } else if (pen && !pen.eraser && stroke.current.length >= 2) {
       const id = crypto.randomUUID();
       strokes.insert({
         id,
@@ -88,7 +132,7 @@ export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
         width: pen.width,
         createdAt: Date.now(),
       });
-      onStroke(id);
+      onEdit({ added: [id], removed: [] });
     }
     setLive(null);
   }
@@ -104,16 +148,27 @@ export function DoodleLayer({ pageId, pen, onStroke }: DoodleLayerProps) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerEnd}
       onPointerCancel={onPointerEnd}
+      onPointerLeave={() => setEraserPosition(null)}
     >
-      {pageStrokes.map((drawn) => (
-        <path
-          key={drawn.id}
-          d={strokePath(drawn.points)}
-          stroke={drawn.color}
-          strokeWidth={drawn.width}
-        />
-      ))}
+      {pageStrokes.flatMap((drawn) =>
+        (remaining.get(drawn.id) ?? [drawn.points]).map((points) => (
+          <path
+            key={`${drawn.id}@${points[0]},${points[1]}`}
+            d={strokePath(points)}
+            stroke={drawn.color}
+            strokeWidth={drawn.width}
+          />
+        )),
+      )}
       {live && pen && <path d={strokePath(live)} stroke={pen.color} strokeWidth={pen.width} />}
+      {pen?.eraser && eraserPosition && (
+        <circle
+          className="doodle-eraser"
+          cx={eraserPosition.x}
+          cy={eraserPosition.y}
+          r={pen.eraserSize}
+        />
+      )}
     </svg>
   );
 }
