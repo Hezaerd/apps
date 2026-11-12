@@ -205,6 +205,8 @@ textarea,
   border-radius: 28px;
   background: var(--frame);
   position: relative;
+  /* Decorations stack with z-index; this keeps them, and the page, under dialogs and the tray. */
+  isolation: isolate;
   box-shadow: 0 12px 32px rgb(74 53 64 / 18%);
   font-size: var(--fs);
 }
