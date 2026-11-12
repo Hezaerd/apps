@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { handleDragged, moved, pinched } from './geometry.ts';
+import { handleDragged, moved, pagePointAt, pinched } from './geometry.ts';
 
 const sticker = { x: 400, y: 500, width: 100, height: 80, rotation: 0 };
 
@@ -50,4 +50,20 @@ test('spreading two fingers doubles the size, turning them rotates', () => {
   assert.equal(next.width, 200);
   assert.equal(next.rotation, 90);
   assert.deepEqual([next.x, next.y], [400, 500]);
+});
+
+// The page drawn at half size, 100px from the left and 50px from the top of the screen.
+const halfPage = { left: 100, top: 50, width: 410, height: 590 };
+
+test('a point on the screen lands at the same spot on the page, whatever its scale', () => {
+  assert.deepEqual(pagePointAt(halfPage, { x: 100, y: 50 }), { x: 0, y: 0 });
+  assert.deepEqual(pagePointAt(halfPage, { x: 305, y: 345 }), { x: 410, y: 590 });
+  assert.deepEqual(pagePointAt(halfPage, { x: 510, y: 640 }), { x: 820, y: 1180 });
+});
+
+test('a point beside the page lands nowhere', () => {
+  assert.equal(pagePointAt(halfPage, { x: 99, y: 300 }), null);
+  assert.equal(pagePointAt(halfPage, { x: 511, y: 300 }), null);
+  assert.equal(pagePointAt(halfPage, { x: 300, y: 49 }), null);
+  assert.equal(pagePointAt(halfPage, { x: 300, y: 641 }), null);
 });

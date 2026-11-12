@@ -1,11 +1,14 @@
 import { eq, useLiveQuery } from '@tanstack/react-db';
 import { useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, ComponentProps, MouseEvent, PointerEvent, RefObject } from 'react';
+import { createPortal } from 'react-dom';
 
 import { THEMES, assets, decorations } from '../data/db.ts';
 import type { Asset, Decoration } from '../data/db.ts';
 import { savePrefs, usePrefs } from '../data/prefs.ts';
-import { PAGE_WIDTH } from './geometry.ts';
+import { DecorImage } from './DecorLayer.tsx';
+import { PAGE_WIDTH, clampToPage, contains, pagePointAt } from './geometry.ts';
+import type { Point } from './geometry.ts';
 import { importImage, useImageUrl } from './images.ts';
 import { ERASER_SIZES, INK_COLORS, INK_WIDTHS } from './ink.ts';
 import type { Pen } from './ink.ts';
@@ -26,9 +29,34 @@ const TABS: { id: TrayTab; label: string }[] = [
 const STICKER_SIZE = 110;
 const PHOTO_WIDTH = 260;
 const WASHI_SIZE = { width: 260, height: 34 };
+const LIFT_DISTANCE = 8;
+
+/** What a shelf item puts on the page, before it has a place there. */
+type TrayPick = Pick<Decoration, 'kind' | 'source' | 'width' | 'height'>;
+
+/** `grab` is where the item was held, as a fraction of its width and height. */
+type TrayDrag =
+  | { phase: 'pressed'; pointer: number; pick: TrayPick; from: Point; grab: Point }
+  | { phase: 'dragging'; pointer: number; pick: TrayPick; grab: Point; at: Point; scale: number };
+
+type Dragging = Extract<TrayDrag, { phase: 'dragging' }>;
+
+const tiltOf = (kind: Decoration['kind']) => (kind === 'washi' ? -4 : 0);
+
+function assetPick(asset: Asset): TrayPick {
+  const width = asset.kind === 'photo' ? PHOTO_WIDTH : STICKER_SIZE;
+  return {
+    kind: asset.kind,
+    source: asset.id,
+    width,
+    height: (width * asset.height) / asset.width,
+  };
+}
 
 interface DecorTrayProps {
   pageId: string;
+  /** The `.paper` element, where an item dragged out of the tray can land. */
+  paper: RefObject<HTMLDivElement | null>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onDone: () => void;
@@ -42,6 +70,7 @@ interface DecorTrayProps {
 
 export function DecorTray({
   pageId,
+  paper,
   selectedId,
   onSelect,
   onDone,
@@ -54,6 +83,11 @@ export function DecorTray({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const { theme } = usePrefs();
+  const tray = useRef<HTMLElement>(null);
+  const drag = useRef<TrayDrag | null>(null);
+  const [ghost, setGhost] = useState<Dragging | null>(null);
+  // Set when a drag starts, so the click that ends it does not add the item a second time.
+  const dragged = useRef(false);
 
   const { data: items } = useLiveQuery({
     query: (q) => q.from({ item: decorations }).where(({ item }) => eq(item.page, pageId)),
@@ -66,28 +100,111 @@ export function DecorTray({
   const top = Math.max(0, ...items.map((item) => item.z));
   const bottom = Math.min(0, ...items.map((item) => item.z));
 
-  function add(kind: Decoration['kind'], source: string, width: number, height: number) {
+  function add(pick: TrayPick, centre?: Point) {
     const id = crypto.randomUUID();
     // Each new one lands a little lower than the last, so they never hide each other exactly.
     const shift = (items.length % 6) * 16;
+    const { x, y } = centre ?? { x: PAGE_WIDTH / 2 + shift, y: 360 + shift };
     decorations.insert({
       id,
       page: pageId,
-      kind,
-      source,
-      x: PAGE_WIDTH / 2 + shift,
-      y: 360 + shift,
-      width,
-      height,
-      rotation: kind === 'washi' ? -4 : 0,
+      kind: pick.kind,
+      source: pick.source,
+      x,
+      y,
+      width: pick.width,
+      height: pick.height,
+      rotation: tiltOf(pick.kind),
       z: top + 1,
     });
     onSelect(id);
   }
 
-  function addAsset(asset: Asset) {
-    const width = asset.kind === 'photo' ? PHOTO_WIDTH : STICKER_SIZE;
-    add(asset.kind, asset.id, width, (width * asset.height) / asset.width);
+  function track(next: TrayDrag | null) {
+    drag.current = next;
+    setGhost(next?.phase === 'dragging' ? next : null);
+  }
+
+  function press(event: PointerEvent<HTMLButtonElement>, pick: TrayPick) {
+    if (event.button !== 0 || drag.current) return;
+    dragged.current = false;
+    const rect = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    track({
+      phase: 'pressed',
+      pointer: event.pointerId,
+      pick,
+      from: { x: event.clientX, y: event.clientY },
+      grab: {
+        x: (event.clientX - rect.left) / rect.width,
+        y: (event.clientY - rect.top) / rect.height,
+      },
+    });
+  }
+
+  function move(event: PointerEvent) {
+    const active = drag.current;
+    if (active?.pointer !== event.pointerId) return;
+    const at = { x: event.clientX, y: event.clientY };
+    if (active.phase === 'dragging') {
+      track({ ...active, at });
+      return;
+    }
+    const page = paper.current?.getBoundingClientRect();
+    if (!page || Math.hypot(at.x - active.from.x, at.y - active.from.y) < LIFT_DISTANCE) return;
+    dragged.current = true;
+    track({
+      phase: 'dragging',
+      pointer: active.pointer,
+      pick: active.pick,
+      grab: active.grab,
+      at,
+      scale: page.width / PAGE_WIDTH,
+    });
+  }
+
+  function release(event: PointerEvent) {
+    const active = drag.current;
+    if (active?.pointer !== event.pointerId) return;
+    track(null);
+    if (active.phase !== 'dragging') return;
+
+    const at = { x: event.clientX, y: event.clientY };
+    const page = paper.current?.getBoundingClientRect();
+    const shelf = tray.current?.getBoundingClientRect();
+    if (!page || !shelf || contains(shelf, at)) return;
+    const point = pagePointAt(page, at);
+    if (!point) return;
+    const { pick, grab } = active;
+    add(
+      pick,
+      clampToPage({
+        x: point.x + (0.5 - grab.x) * pick.width,
+        y: point.y + (0.5 - grab.y) * pick.height,
+      }),
+    );
+  }
+
+  function pickable(pick: TrayPick) {
+    const lifted = ghost?.pick.kind === pick.kind && ghost.pick.source === pick.source;
+    return {
+      'data-pick': '',
+      'data-dragging': lifted || undefined,
+      onPointerDown: (event: PointerEvent<HTMLButtonElement>) => press(event, pick),
+      onPointerMove: move,
+      onPointerUp: release,
+      onPointerCancel: (event: PointerEvent) => {
+        if (drag.current?.pointer === event.pointerId) track(null);
+      },
+      onClick: (event: MouseEvent) => {
+        // A keyboard press has no `detail`, so it always adds.
+        if (dragged.current && event.detail > 0) {
+          dragged.current = false;
+          return;
+        }
+        add(pick);
+      },
+    };
   }
 
   async function onPicked(event: ChangeEvent<HTMLInputElement>, kind: Asset['kind']) {
@@ -97,7 +214,7 @@ export function DecorTray({
     setBusy(true);
     setFailed(false);
     try {
-      addAsset(await importImage(file, kind));
+      add(assetPick(await importImage(file, kind)));
     } catch {
       setFailed(true);
     } finally {
@@ -113,7 +230,7 @@ export function DecorTray({
   }
 
   return (
-    <section className="tray" aria-label="Décorer la page">
+    <section ref={tray} className="tray" aria-label="Décorer la page">
       <div className="tray-bar">
         <div className="tray-tabs" role="tablist" aria-label="Quoi ajouter">
           {TABS.map((entry) => (
@@ -165,7 +282,7 @@ export function DecorTray({
             {imported
               .filter((asset) => asset.kind === 'sticker')
               .map((asset) => (
-                <AssetButton key={asset.id} asset={asset} onAdd={addAsset} />
+                <AssetButton key={asset.id} asset={asset} pickable={pickable(assetPick(asset))} />
               ))}
             {STARTER_STICKERS.map((sticker) => (
               <button
@@ -173,7 +290,12 @@ export function DecorTray({
                 type="button"
                 className="tray-item"
                 aria-label={sticker.label}
-                onClick={() => add('sticker', sticker.source, STICKER_SIZE, STICKER_SIZE)}
+                {...pickable({
+                  kind: 'sticker',
+                  source: sticker.source,
+                  width: STICKER_SIZE,
+                  height: STICKER_SIZE,
+                })}
               >
                 <img src={sticker.url} alt="" draggable={false} />
               </button>
@@ -188,7 +310,7 @@ export function DecorTray({
               type="button"
               className="tray-item tray-item-washi"
               aria-label={tape.label}
-              onClick={() => add('washi', tape.name, WASHI_SIZE.width, WASHI_SIZE.height)}
+              {...pickable({ kind: 'washi', source: tape.name, ...WASHI_SIZE })}
             >
               <span className="decor-washi" style={{ background: tape.background }} />
             </button>
@@ -204,7 +326,7 @@ export function DecorTray({
             {imported
               .filter((asset) => asset.kind === 'photo')
               .map((asset) => (
-                <AssetButton key={asset.id} asset={asset} onAdd={addAsset} />
+                <AssetButton key={asset.id} asset={asset} pickable={pickable(assetPick(asset))} />
               ))}
           </>
         )}
@@ -293,6 +415,7 @@ export function DecorTray({
       <p className="tray-message" role="alert">
         {failed ? "Cette image n'a pas pu être ajoutée. Essaie avec une autre." : ''}
       </p>
+      {ghost && <TrayGhost drag={ghost} />}
     </section>
   );
 }
@@ -323,7 +446,7 @@ function ImportButton({
   );
 }
 
-function AssetButton({ asset, onAdd }: { asset: Asset; onAdd: (asset: Asset) => void }) {
+function AssetButton({ asset, pickable }: { asset: Asset; pickable: ComponentProps<'button'> }) {
   const url = useImageUrl(asset.id);
   return (
     <button
@@ -331,9 +454,33 @@ function AssetButton({ asset, onAdd }: { asset: Asset; onAdd: (asset: Asset) => 
       className="tray-item"
       data-kind={asset.kind}
       aria-label={asset.kind === 'photo' ? 'Ma photo' : 'Mon autocollant'}
-      onClick={() => onAdd(asset)}
+      {...pickable}
     >
       {url ? <img src={url} alt="" draggable={false} /> : <span className="decor-waiting" />}
     </button>
+  );
+}
+
+/** What a dragged item will look like on the page, at the size it will land, under the finger. */
+function TrayGhost({ drag }: { drag: Dragging }) {
+  const width = drag.pick.width * drag.scale;
+  const height = drag.pick.height * drag.scale;
+  // Rendered in the body: the tray's backdrop-filter would pin a fixed child to the tray.
+  return createPortal(
+    <div
+      className="decor-item tray-ghost"
+      data-kind={drag.pick.kind}
+      aria-hidden="true"
+      style={{
+        left: drag.at.x - drag.grab.x * width,
+        top: drag.at.y - drag.grab.y * height,
+        width,
+        height,
+        rotate: `${tiltOf(drag.pick.kind)}deg`,
+      }}
+    >
+      <DecorImage item={drag.pick} />
+    </div>,
+    document.body,
   );
 }

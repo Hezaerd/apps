@@ -227,7 +227,7 @@ export function DecorLayer({ pageId, editing, selectedId, onSelect }: DecorLayer
   );
 }
 
-function DecorImage({ item }: { item: Decoration }) {
+export function DecorImage({ item }: { item: Pick<Decoration, 'kind' | 'source'> }) {
   const starter = item.kind !== 'washi' && isStarter(item.source);
   const imported = useImageUrl(item.kind === 'washi' || starter ? undefined : item.source);
 

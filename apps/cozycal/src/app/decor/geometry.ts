@@ -25,13 +25,37 @@ export const placementOf = (item: Decoration): Placement => ({
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 const angle = (a: Point, b: Point) => (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
 
+/** A box on the screen, in CSS pixels, such as a `DOMRect`. */
+export interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export const contains = (rect: Rect, point: Point) =>
+  point.x >= rect.left &&
+  point.x <= rect.left + rect.width &&
+  point.y >= rect.top &&
+  point.y <= rect.top + rect.height;
+
+/** Where a point on the screen falls on the page drawn in `rect`, or null when it misses the page. */
+export function pagePointAt(rect: Rect, client: Point): Point | null {
+  if (!contains(rect, client)) return null;
+  return {
+    x: ((client.x - rect.left) * PAGE_WIDTH) / rect.width,
+    y: ((client.y - rect.top) * PAGE_HEIGHT) / rect.height,
+  };
+}
+
+export const clampToPage = (point: Point): Point => ({
+  x: Math.min(PAGE_WIDTH, Math.max(0, point.x)),
+  y: Math.min(PAGE_HEIGHT, Math.max(0, point.y)),
+});
+
 /** Keeps the centre on the page, so a decoration can hang over an edge but never be lost. */
 function keepOnPage(placement: Placement): Placement {
-  return {
-    ...placement,
-    x: Math.min(PAGE_WIDTH, Math.max(0, placement.x)),
-    y: Math.min(PAGE_HEIGHT, Math.max(0, placement.y)),
-  };
+  return { ...placement, ...clampToPage(placement) };
 }
 
 /**

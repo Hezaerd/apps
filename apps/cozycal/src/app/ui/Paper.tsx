@@ -40,6 +40,7 @@ interface PaperProps {
  */
 export function Paper({ pageId, prev, next, children }: PaperProps) {
   const fit = useRef<HTMLDivElement>(null);
+  const paper = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   const [decorating, setDecorating] = useState(false);
   const [selection, setSelection] = useState<{ page: string; id: string } | null>(null);
@@ -137,6 +138,7 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
         {/* The page slides in this wrapper: transforming `.paper` would scale the slide by its zoom. */}
         <div ref={swipeSurface} className="paper-swipe">
           <div
+            ref={paper}
             className="paper"
             data-decorating={decorating || undefined}
             style={{ zoom: Math.min(width / PAGE_WIDTH, MAX_SCALE) }}
@@ -161,6 +163,7 @@ export function Paper({ pageId, prev, next, children }: PaperProps) {
         {decorating ? (
           <DecorTray
             pageId={pageId}
+            paper={paper}
             selectedId={selectedId}
             onSelect={select}
             onDone={() => {
