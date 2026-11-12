@@ -121,7 +121,7 @@ try {
 
 - iPhone is `{ width: 390, height: 844, touch: true }`. iPad with a mouse is `{ width: 820, height: 1180, touch: false }`; use `click` there, not `tap`.
 - Act with `tap`, `click`, `type`, `press`, `drag` and `mouseDrag`. They send real input events. `evaluate` is for reading state, never for clicking.
-- `tap` and `click` take a CSS selector and an optional exact text, or an `[x, y]` point from `point(selector, text)`. They wait up to 3 s for the element to stop moving, and throw if it ends up off screen.
+- `tap` and `click` take a CSS selector and an optional exact text, or an `[x, y]` point from `point(selector, text)`. They wait up to about 4 s for the element to stop moving, and throw if it ends up off screen.
 - `drag(from, to, { sample })` reads `sample` after each move while the finger is down. Use it to prove an element follows the finger. It returns the real duration as `tookMs`; pass `durationMs: 0` for a flick.
 - Read motion by calling `evaluate` a few times after the input and comparing the values.
 - Each launch starts with an empty profile, and its data is gone after `close`. Create the data a journey needs in the same file.

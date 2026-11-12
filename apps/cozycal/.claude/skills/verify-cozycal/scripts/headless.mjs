@@ -250,7 +250,7 @@ export async function launch({ width = 390, height = 844, touch = true } = {}) {
   /**
    * Centre of the first element matching `selector`, or the first whose trimmed text is `text`.
    * It waits for the element to stop moving, so a tap on a sheet that is still sliding in lands
-   * where the sheet ends up. An element that never rests is taken where it is after 3 s. It throws
+   * where the sheet ends up. An element that never rests is taken where it is after about 4 s. It throws
    * when the centre is off screen, where no input would land.
    */
   async function point(selector, text) {
