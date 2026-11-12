@@ -100,10 +100,17 @@ function listenerOf(port) {
       }
       return null;
     }
-    const out = execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
-      encoding: 'utf8',
-    });
-    return Number(out.trim().split('\n')[0]) || null;
+    try {
+      const out = execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
+        encoding: 'utf8',
+      });
+      return Number(out.trim().split('\n')[0]) || null;
+    } catch (error) {
+      if (error.code !== 'ENOENT') return null;
+    }
+    // Minimal Linux installs ship ss but not lsof.
+    const out = execFileSync('ss', ['-ltnpH', `sport = :${port}`], { encoding: 'utf8' });
+    return Number(out.match(/pid=(\d+)/)?.[1]) || null;
   } catch {
     return null;
   }
