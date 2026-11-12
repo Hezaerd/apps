@@ -14,7 +14,7 @@ export default defineConfig({
     }),
     react({ compiler: true }),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['apple-touch-icon.png'],
       manifest: {
         name: 'Cozycal',
