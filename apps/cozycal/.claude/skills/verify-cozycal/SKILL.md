@@ -1,6 +1,6 @@
 ---
 name: verify-cozycal
-description: Launch an isolated Cozycal dev instance (Vite + Cloudflare Worker, local D1) and drive the French study-agenda web app in the T3 Code preview browser to prove a feature works end to end, with screenshots and IndexedDB evidence. Use when asked to verify, check, demo or screenshot a Cozycal change in the real app rather than only in unit tests.
+description: Launch an isolated Cozycal dev instance (Vite + Cloudflare Worker, local D1) and drive the French study-agenda web app in the T3 Code preview browser to prove a feature works end to end, with screenshots and IndexedDB evidence. Use when asked to verify, check, demo or screenshot a Cozycal change in the real app rather than only in unit tests, or to check its pages and dialogs for sideways scrolling, clipped or off-screen content on phones.
 ---
 
 # Verify Cozycal
@@ -133,4 +133,5 @@ Run `down` after every failed attempt too, so no Vite or workerd process is left
 ## Helpers
 
 - [`scripts/cozycal-verify.mjs`](scripts/cozycal-verify.mjs): `up`, `doctor`, `down`, `list`, as shown above. Runs on the repo's Node (proven on Node 24, Windows), no extra dependencies. It finds the repo from its own location, so the working directory does not matter.
+- [`scripts/overflow-sweep.js`](scripts/overflow-sweep.js): browser-side sideways-overflow scan over every page and day-page dialog at phone and iPad widths. Paste it into `preview_evaluate`; [Layout overflow sweep](features/layout-overflow.md) is the recipe.
 - [`scripts/verify.vite.config.ts`](scripts/verify.vite.config.ts): verification scaffolding loaded only by `up`. It throws if `vite.config.ts` stops containing the Cloudflare plugin. Update it if the project's plugin setup changes.
