@@ -30,6 +30,9 @@
       if (c.display === 'none' || c.visibility === 'hidden') continue;
       const r = e.getBoundingClientRect();
       if (!r.width || !r.height) continue;
+      // A box of one pixel is hidden on purpose: screen-reader text, or a form value behind a
+      // custom control.
+      if (r.width <= 1 && r.height <= 1) continue;
       const el = label(e);
       if (r.right > vw + 0.5 || r.left < -0.5)
         found.push({

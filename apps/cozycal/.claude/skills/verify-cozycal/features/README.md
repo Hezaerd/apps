@@ -5,7 +5,7 @@ This folder is the maintained source for verifying what a Cozycal user can do. R
 ## Baseline preconditions
 
 - A run is up: `node .claude/skills/verify-cozycal/scripts/cozycal-verify.mjs up --run <id>` printed `ready: true`, and `doctor --run <id>` passes.
-- One preview tab is open on the run's port in the `incognito` profile and sized to the device the recipe names (`ipad-air` portrait or `iphone-12-pro`).
+- One preview tab is open on the run's port in the `incognito` profile and sized to the device the recipe names (`ipad-air` portrait or `iphone-12-pro`). If the tab cannot be shown, drive the same journey headless (SKILL.md › Drive headless).
 - IndexedDB `cozycal` holds no rows for the stores the recipe touches. Check with the reader in SKILL.md › Evidence. Fresh port plus incognito means empty.
 - "Today" is the machine's local date. Recipes say `<today>` for `YYYY-MM-DD` and `<week>` for its ISO week (`YYYY-Www`).
 - Never drive an instance this run did not start.

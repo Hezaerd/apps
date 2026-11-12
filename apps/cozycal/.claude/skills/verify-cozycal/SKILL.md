@@ -1,6 +1,6 @@
 ---
 name: verify-cozycal
-description: Launch an isolated Cozycal dev instance (Vite + Cloudflare Worker, local D1) and drive the French study-agenda web app in the T3 Code preview browser to prove a feature works end to end, with screenshots and IndexedDB evidence. Use when asked to verify, check, demo or screenshot a Cozycal change in the real app rather than only in unit tests, or to check its pages and dialogs for sideways scrolling, clipped or off-screen content on phones.
+description: Launch an isolated Cozycal dev instance (Vite + Cloudflare Worker, local D1) and drive the French study-agenda web app in the T3 Code preview browser, or in headless Chrome when the tab cannot be shown or the proof needs touch gestures or motion, to prove a feature works end to end, with screenshots and IndexedDB evidence. Use when asked to verify, check, demo or screenshot a Cozycal change in the real app rather than only in unit tests, or to check its pages and dialogs for sideways scrolling, clipped or off-screen content on phones.
 ---
 
 # Verify Cozycal
@@ -96,6 +96,39 @@ Use T3 Code's preview tools (load them with ToolSearch: `preview_open`, `preview
 
 Never drive a Cozycal tab or port that this run did not open, such as the user's `pnpm dev` on 5173.
 
+## Drive headless
+
+Use headless Chrome when the preview tab cannot be shown (`preview_open` returns `visible: false`), or when the proof needs touch or motion: a drag, a flick, an animation read mid-flight. A hidden tab renders no frames, so dialogs never finish opening and no transition runs.
+
+Write the journey as an `.mjs` file in the run folder, `.cloudflare/verify/<id>/`, and run it with `node`:
+
+```js
+import { launch } from '../../../.claude/skills/verify-cozycal/scripts/headless.mjs';
+
+const page = await launch({ width: 390, height: 844, touch: true });
+try {
+  await page.goto('http://localhost:<port>/');
+  await page.tap('button', '+ Ajouter un créneau');
+  await page.waitFor(`document.activeElement?.matches('[role=dialog] input')`);
+  await page.type('Chapitre 4');
+  await page.tap('[role=dialog] button', 'Créer');
+  await page.waitFor(`document.querySelector('.plan-item')`);
+  await page.screenshot(new URL('./evidence/day-plan-created.png', import.meta.url));
+} finally {
+  await page.close();
+}
+```
+
+- iPhone is `{ width: 390, height: 844, touch: true }`. iPad with a mouse is `{ width: 820, height: 1180, touch: false }`; use `click` there, not `tap`.
+- Act with `tap`, `click`, `type`, `press`, `drag` and `mouseDrag`. They send real input events. `evaluate` is for reading state, never for clicking.
+- `tap` and `click` take a CSS selector and an optional exact text, or an `[x, y]` point from `point(selector, text)`. They wait up to 3 s for the element to stop moving, and throw if it ends up off screen.
+- `drag(from, to, { sample })` reads `sample` after each move while the finger is down. Use it to prove an element follows the finger. It returns the real duration as `tookMs`; pass `durationMs: 0` for a flick.
+- Read motion by calling `evaluate` a few times after the input and comparing the values.
+- Each launch starts with an empty profile, and its data is gone after `close`. Create the data a journey needs in the same file.
+- It needs Chrome or Edge. Set `CHROME_PATH` if neither is in a standard place.
+
+The helpers are documented in [`scripts/headless.mjs`](scripts/headless.mjs).
+
 ## Evidence
 
 Each run stores proof in `.cloudflare/verify/<id>/evidence/`, which `down` keeps. Name files `<feature-id>-<what>.<ext>`.
@@ -151,5 +184,7 @@ Run `down` after every failed attempt too, so no Vite or workerd process is left
 ## Helpers
 
 - [`scripts/cozycal-verify.mjs`](scripts/cozycal-verify.mjs): `up`, `doctor`, `down`, `list`, as shown above. Runs on the repo's Node (proven on Node 24, Windows), no extra dependencies. It finds the repo from its own location, so the working directory does not matter.
+- [`scripts/headless.mjs`](scripts/headless.mjs): `launch()` for a headless Chrome page with real touch, mouse and key input. See Drive headless.
+- [`scripts/sweep.mjs`](scripts/sweep.mjs): seeds long content and runs the overflow sweep headless in one command.
 - [`scripts/overflow-sweep.js`](scripts/overflow-sweep.js): browser-side sideways-overflow scan over every page and day-page dialog at phone and iPad widths. Paste it into `preview_evaluate`; [Layout overflow sweep](features/layout-overflow.md) is the recipe.
 - [`scripts/verify.vite.config.ts`](scripts/verify.vite.config.ts): verification scaffolding loaded only by `up`. It throws if `vite.config.ts` stops containing the Cloudflare plugin. Update it if the project's plugin setup changes.
