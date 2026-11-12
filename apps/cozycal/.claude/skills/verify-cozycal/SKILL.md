@@ -61,7 +61,25 @@ Use T3 Code's preview tools (load them with ToolSearch: `preview_open`, `preview
 3. Confirm the page is empty before a journey that assumes it is (see Evidence for the IndexedDB reader). A reused port in a long-lived incognito session can still hold rows.
 4. Find elements by accessible name in `preview_snapshot`'s `accessibilityTree`, then act:
    - Prefer role locators, which need no snapshot: `locator: 'role=button[name="+ Ajouter un créneau"]'`, `locator: 'role=textbox[name="Quoi ?"]'`. `aria-ref=<ref>` from a fresh snapshot works too, and so does a simple CSS `selector` such as `button.link-button`. CSS with a descendant combinator (`[role=dialog] input`) was rejected as an invalid selector; use a role locator for that. Text fields: `action: "type"`, then `action: "press", key: "Enter"` where a recipe submits with Enter.
-   - Native `<select>` (block start and end): `action: "select"`, `selector: "[role=dialog] select >> nth=0"` (Début) or `nth=1` (Fin), `values: ["9 h"]`. Use labels in the `"9 h"` / `"10 h 30"` format.
+   - Time pickers (`combobox "Début"`, `"Fin"`, `"Ma journée commence à"`, `"Et finit à"`) are Base UI selects, not native `<select>`, so `action: "select"` does not apply. Coordinate-click the combobox, then read the target option's centre from the open popup and coordinate-click it. The open popup is the `.time-select-positioner` with `data-open`; closed ones stay mounted but `hidden`:
+     ```js
+     (() => {
+       const p = [...document.querySelectorAll('.time-select-positioner')].find((p) =>
+         p.hasAttribute('data-open'),
+       );
+       const o = [...p.querySelectorAll('[role=option]')].find(
+         (o) => o.textContent.replace('✓', '') === '9 h',
+       );
+       const list = o.closest('.time-select-popup');
+       list.scrollTop +=
+         o.getBoundingClientRect().top -
+         list.getBoundingClientRect().top -
+         (list.clientHeight - o.offsetHeight) / 2;
+       const r = o.getBoundingClientRect();
+       return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
+     })();
+     ```
+     It scrolls only the list. `scrollIntoView` would also scroll the page at phone width, and the anchored popup then moves after the centre is read, so the click lands a row off. Option text is the `"9 h"` / `"10 h 30"` label, followed by `✓` on the selected one. Read the chosen value back from the combobox's `textContent`.
    - **Buttons inside the block dialog** (`+ Nouvelle matière`, colour swatches, `Ajouter la matière`, `Créer`, `Enregistrer`, `Supprimer`, `Annuler`): ref, role and selector clicks all time out without clicking. This was seen on a Base UI dialog in this preview. Click by coordinates instead. Read the centre of the element by name with `preview_evaluate`, and recompute it after anything that changes the layout (adding a subject moves `Créer`):
      ```js
      (() => {

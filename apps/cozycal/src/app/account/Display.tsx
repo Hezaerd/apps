@@ -12,8 +12,8 @@ import {
   tasks,
 } from '../data/db.ts';
 import { savePrefs, usePrefs } from '../data/prefs.ts';
-import { formatTime } from '../lib/time.ts';
 import { plainRow } from '../sync/rows.ts';
+import { TimeSelect } from '../ui/TimeSelect.tsx';
 
 const STARTS = [5, 6, 7, 8, 9, 10].map((hour) => hour * 60);
 const ENDS = [18, 19, 20, 21, 22, 23, 24].map((hour) => hour * 60);
@@ -62,34 +62,18 @@ export function DisplayCard() {
       </label>
 
       <div className="field-row">
-        <label className="field">
-          <span className="field-label">Ma journée commence à</span>
-          <select
-            className="input"
-            value={prefs.dayStart}
-            onChange={(event) => savePrefs({ dayStart: Number(event.target.value) })}
-          >
-            {STARTS.map((minute) => (
-              <option key={minute} value={minute}>
-                {formatTime(minute)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span className="field-label">Et finit à</span>
-          <select
-            className="input"
-            value={prefs.dayEnd}
-            onChange={(event) => savePrefs({ dayEnd: Number(event.target.value) })}
-          >
-            {ENDS.map((minute) => (
-              <option key={minute} value={minute}>
-                {formatTime(minute)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <TimeSelect
+          label="Ma journée commence à"
+          value={prefs.dayStart}
+          options={STARTS}
+          onChange={(minute) => savePrefs({ dayStart: minute })}
+        />
+        <TimeSelect
+          label="Et finit à"
+          value={prefs.dayEnd}
+          options={ENDS}
+          onChange={(minute) => savePrefs({ dayEnd: minute })}
+        />
       </div>
     </section>
   );

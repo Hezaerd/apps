@@ -29,7 +29,7 @@ Preconditions:
 - **Open dialog (button).** `preview_act { action: "click", locator: 'role=button[name="+ Ajouter un créneau"]' }`. A `dialog "Nouveau créneau"` appears with focus in `textbox "Quoi ?"`. Default times are the next half hour for today, or 9 h on another day.
 - **Title.** `preview_act { action: "type", locator: 'role=textbox[name="Quoi ?"]', text: "Chapitre 4" }`.
 - **New subject.** Coordinate-click `+ Nouvelle matière`, type `Maths` into `role=textbox[name="Nom de la matière"]`, coordinate-click swatch `Menthe`, then `Ajouter la matière`. Chip `Maths` is now `aria-pressed="true"`.
-- **Times.** `preview_act { action: "select", selector: "[role=dialog] select >> nth=0", values: ["9 h"] }`, then `nth=1` with `["10 h 30"]`.
+- **Times.** Coordinate-click `combobox "Début"`, then coordinate-click option `9 h` in the open popup (see "Time pickers" in `SKILL.md`). Do the same on `combobox "Fin"` with `10 h 30`. The comboboxes now read `9 h` and `10 h 30`.
 - **Create.** Re-resolve the `Créer` centre (it moved when the subject row closed) and coordinate-click it. The dialog closes, and the grid shows a mint block `Chapitre 4` with `9 h – 10 h 30 · 1 h 30`.
 - **Persistence.** `preview_navigate` to `/day/<today>`, then `preview_wait_for { text: "9 h – 10 h 30" }`. IndexedDB `blocks` has one row `{ title: "Chapitre 4", start: 540, end: 630, date: "<today>", remind: false, subjectId: <Maths id> }`, and `subjects` has `{ name: "Maths", color: "mint" }`.
 - **Edit.** Click the block (`button` containing `Chapitre 4`). A `dialog "Modifier le créneau"` opens with the saved values. Change the title to `Chapitre 5`, coordinate-click `Enregistrer`, reload, and the grid and the `blocks` row both show `Chapitre 5`.

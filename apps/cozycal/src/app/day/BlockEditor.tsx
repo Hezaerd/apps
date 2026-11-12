@@ -6,8 +6,9 @@ import type { FormEvent } from 'react';
 import { SUBJECT_COLORS, blocks, subjects } from '../data/db.ts';
 import type { Block, SubjectColor } from '../data/db.ts';
 import type { IsoDate } from '../lib/dates.ts';
-import { MIN_BLOCK, formatTime, timeOptions } from '../lib/time.ts';
+import { MIN_BLOCK, timeOptions } from '../lib/time.ts';
 import type { Hours } from '../lib/time.ts';
+import { TimeSelect } from '../ui/TimeSelect.tsx';
 
 export type EditorTarget =
   | { kind: 'new'; date: IsoDate; start: number; end: number }
@@ -226,34 +227,18 @@ function BlockForm({
       </fieldset>
 
       <div className="field-row">
-        <label className="field">
-          <span className="field-label">Début</span>
-          <select
-            className="input"
-            value={start}
-            onChange={(event) => changeStart(Number(event.target.value))}
-          >
-            {timeOptions(first, last - MIN_BLOCK).map((minute) => (
-              <option key={minute} value={minute}>
-                {formatTime(minute)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span className="field-label">Fin</span>
-          <select
-            className="input"
-            value={end}
-            onChange={(event) => setEnd(Number(event.target.value))}
-          >
-            {timeOptions(start + MIN_BLOCK, last).map((minute) => (
-              <option key={minute} value={minute}>
-                {formatTime(minute)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <TimeSelect
+          label="Début"
+          value={start}
+          options={timeOptions(first, last - MIN_BLOCK)}
+          onChange={changeStart}
+        />
+        <TimeSelect
+          label="Fin"
+          value={end}
+          options={timeOptions(start + MIN_BLOCK, last)}
+          onChange={setEnd}
+        />
       </div>
 
       <label className="check-row">
