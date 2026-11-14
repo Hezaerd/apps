@@ -42,6 +42,8 @@ const KEYS = {
   Enter: { code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
   Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },
   Tab: { code: 'Tab', windowsVirtualKeyCode: 9 },
+  Backspace: { code: 'Backspace', windowsVirtualKeyCode: 8 },
+  End: { code: 'End', windowsVirtualKeyCode: 35 },
 };
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -312,7 +314,7 @@ export async function launch({ width = 390, height = 844, touch = true } = {}) {
   /** Types into the focused field. */
   const type = (text) => send('Input.insertText', { text });
 
-  /** Presses Enter, Escape or Tab on the focused element. */
+  /** Presses one of the keys in `KEYS` on the focused element. */
   async function press(key) {
     const event = KEYS[key];
     if (!event) throw new Error(`unknown key ${key}; add it to KEYS`);
