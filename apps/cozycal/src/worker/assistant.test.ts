@@ -353,6 +353,102 @@ test('a note for a day with none yet is created', () => {
   ]);
 });
 
+test('several blocks are added in one call, and a retry adds nothing more', () => {
+  const { call, all } = notebook({ subjects: [maths], blocks: [block({ id: 'there' })] });
+  const args = {
+    blocks: [
+      { date: '2026-11-16', start: '09:00', end: '10:00', subject: 'maths' },
+      { date: '2026-11-17', start: '14:00', end: '15:30', title: 'Révision', remind: true },
+      { date: '2026-11-14', start: '10:00', end: '11:00' },
+      { date: '2026-11-16', start: '09:00', end: '10:00', subject: 'maths' },
+    ],
+  };
+  const added = data(call('add_blocks', args)).blocks as { id: string; subject: string | null }[];
+  assert.deepEqual(
+    added.map((entry) => [entry.id, entry.subject]),
+    [
+      ['new-1', 'Maths'],
+      ['new-2', null],
+      ['there', null],
+      ['new-1', 'Maths'],
+    ],
+  );
+  assert.equal(all('blocks').length, 3);
+  assert.deepEqual(data(call('add_blocks', args)).blocks, added);
+  assert.equal(all('blocks').length, 3);
+});
+
+test('one bad block refuses the whole call, names it, and adds none', () => {
+  const { call, all } = notebook({ subjects: [maths] });
+  const message = refused(
+    call('add_blocks', {
+      blocks: [
+        { date: '2026-11-16', start: '09:00', end: '10:00' },
+        { date: '2026-11-16', start: '11:00', end: '12:00', subject: 'Chimie' },
+      ],
+    }),
+  );
+  assert.match(message, /^Créneau 2 : .*Chimie.*Rien n’a été ajouté\.$/);
+  assert.match(refused(call('add_blocks', { blocks: [] })), /blocks/);
+  assert.match(
+    refused(call('add_blocks', { blocks: [{ date: '2026-11-16', start: '9h', end: '10:00' }] })),
+    /blocks\.0\.start/,
+  );
+  assert.deepEqual(all('blocks'), []);
+});
+
+test('several tasks are added in order, and a retry adds nothing more', () => {
+  const { call, all } = notebook({});
+  const args = {
+    tasks: [
+      { title: 'Lire le chapitre 3' },
+      { title: 'Exercices', priority: 1 },
+      { title: 'Fiche', date: '2026-11-15', priority: 1 },
+    ],
+  };
+  const added = data(call('add_tasks', args)).tasks;
+  assert.deepEqual(added, [
+    { id: 'new-1', date: '2026-11-14', title: 'Lire le chapitre 3', done: false, priority: null },
+    { id: 'new-2', date: '2026-11-14', title: 'Exercices', done: false, priority: 1 },
+    { id: 'new-3', date: '2026-11-15', title: 'Fiche', done: false, priority: 1 },
+  ]);
+  assert.deepEqual(data(call('add_tasks', args)).tasks, added);
+  assert.equal(all('tasks').length, 3);
+  const today = data(call('get_day', {})).tasks as Task[];
+  assert.deepEqual(
+    today.map((entry) => entry.title),
+    ['Exercices', 'Lire le chapitre 3'],
+  );
+});
+
+test('two new tasks in one call cannot share a priority place', () => {
+  const { call, all } = notebook({});
+  assert.match(
+    refused(
+      call('add_tasks', {
+        tasks: [
+          { title: 'Exercices', priority: 2 },
+          { title: 'Fiche', priority: 2 },
+        ],
+      }),
+    ),
+    /^Tâche 2 : La priorité 2/,
+  );
+  assert.deepEqual(all('tasks'), []);
+});
+
+test('plain tasks added together keep the order given, whatever order the rows come back in', () => {
+  const { call, all } = notebook({});
+  data(call('add_tasks', { tasks: [{ title: 'C' }, { title: 'A' }, { title: 'B' }] }));
+  // Their app and get_day order plain tasks by createdAt; stored rows come back in key order.
+  assert.deepEqual(
+    all('tasks')
+      .toSorted((a, b) => a.createdAt - b.createdAt || b.id.localeCompare(a.id))
+      .map((entry) => entry.title),
+    ['C', 'A', 'B'],
+  );
+});
+
 test('a block off the quarter hour, which their editor cannot show, is refused', () => {
   const { call, all } = notebook({});
   assert.match(

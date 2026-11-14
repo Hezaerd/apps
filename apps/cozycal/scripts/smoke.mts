@@ -760,6 +760,58 @@ async function mcp({ tokens }) {
   await device.next('mcp.device.clock-ahead.ack');
   await tool('mcp.update_task', token, 'update_task', { id: 'smoke-task', done: true });
   await device.next('mcp.update_task.live');
+
+  const blocks = [
+    { date: '2030-01-17', start: '09:00', end: '10:00', title: 'Maths' },
+    { date: '2030-01-18', start: '10:00', end: '11:30', title: 'Anglais', remind: true },
+  ];
+  const bulk = await tool(
+    'mcp.add_blocks',
+    token,
+    'add_blocks',
+    { blocks },
+    {
+      modern: true,
+      shape: (body) => {
+        for (const entry of body.result.structuredContent.blocks) label(entry.id, 'bulk-block-id');
+        return body;
+      },
+    },
+  );
+  const bulkIds = new Set(bulk.result.structuredContent.blocks.map((entry) => entry.id));
+  await device.next('mcp.add_blocks.live', (message) => ({
+    ...message,
+    rows: message.rows.map((row) => ({ ...row, u: bulkIds.has(row.k) ? '<now>' : row.u })),
+  }));
+  await tool('mcp.add_blocks.retry', token, 'add_blocks', { blocks });
+  await tool('mcp.add_blocks.refused', token, 'add_blocks', {
+    blocks: [...blocks, { date: '2030-01-19', start: '12:00', end: '11:00' }],
+  });
+  await tool(
+    'mcp.add_tasks',
+    token,
+    'add_tasks',
+    {
+      tasks: [
+        { title: 'Fiche', date: '2030-01-17', priority: 1 },
+        { title: 'Relire', date: '2030-01-17' },
+      ],
+    },
+    {
+      shape: (body) => {
+        for (const entry of body.result.structuredContent.tasks) label(entry.id, 'bulk-task-id');
+        return body;
+      },
+    },
+  );
+  await device.next('mcp.add_tasks.live', (message) => ({
+    ...message,
+    rows: message.rows.map((row) => ({
+      ...row,
+      u: '<now>',
+      v: { ...row.v, createdAt: row.v.createdAt - message.rows[0].v.createdAt },
+    })),
+  }));
   device.close();
 }
 

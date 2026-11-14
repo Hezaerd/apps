@@ -55,7 +55,7 @@ export interface Refusal {
 export function refuse(message: string): Refusal {
   return { [REFUSAL]: true, message };
 }
-function isRefusal(value: JsonObject | Refusal): value is Refusal {
+function isRefusal<T extends object>(value: T | Refusal): value is Refusal {
   return REFUSAL in value;
 }
 
@@ -223,6 +223,78 @@ function subjectIdFor(book: Book, subject: string | null | undefined): string | 
 const SLOT_TAKEN = (slot: number) =>
   `La priorité ${slot} est déjà prise ce jour-là. Propose une autre place, ou une tâche simple.`;
 
+/** The block already there with the same day, hours, title and subject, else a new one. */
+function addBlock(input: z.output<typeof blockFields>, book: Book) {
+  const start = toMinutes(input.start);
+  const end = toMinutes(input.end);
+  if (end <= start) return refuse(END_AFTER_START);
+  const subjectId = subjectIdFor(book, input.subject);
+  if (subjectId !== null && typeof subjectId !== 'string') return subjectId;
+  const subjects = book.rows('subjects');
+  const titleText = input.title ?? '';
+  const same = book
+    .rows('blocks', { date: input.date })
+    .find(
+      (block) =>
+        block.start === start &&
+        block.end === end &&
+        block.title === titleText &&
+        block.subjectId === subjectId,
+    );
+  if (same) return blockOut(same, subjects);
+  const block: Block = {
+    id: book.newId(),
+    date: input.date,
+    start,
+    end,
+    title: titleText,
+    subjectId,
+    remind: input.remind ?? false,
+  };
+  book.put('blocks', block);
+  return blockOut(block, subjects);
+}
+
+/** The same unticked task already on that day, else a new one. */
+function addTask(input: z.output<typeof taskFields>, book: Book, createdAt: number) {
+  const date = input.date ?? book.today;
+  const same = book
+    .rows('tasks', { date })
+    .find((task) => !task.done && task.title === input.title);
+  if (same) return taskOut(same, book.today);
+  const priority = input.priority ?? null;
+  if (priority !== null && freeSlot(book, date, priority) === null) {
+    return refuse(SLOT_TAKEN(priority));
+  }
+  const task: Task = {
+    id: book.newId(),
+    date,
+    title: input.title,
+    done: false,
+    priority,
+    createdAt,
+  };
+  book.put('tasks', task);
+  return taskOut(task, book.today);
+}
+
+/** Adds each entry in order. One refusal names its entry and drops the whole call. */
+function addAll<I, O extends JsonObject>(
+  entries: readonly I[],
+  noun: string,
+  add: (entry: I, index: number) => O | Refusal,
+): O[] | Refusal {
+  const added: O[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const outcome = add(entry, index);
+    if (isRefusal(outcome)) {
+      return refuse(`${noun} ${index + 1} : ${outcome.message} Rien n’a été ajouté.`);
+    }
+    added.push(outcome);
+  }
+  return added;
+}
+
 // ---------- Input pieces ----------
 
 const isoDate = IsoDateSchema.describe('Jour au format AAAA-MM-JJ.');
@@ -254,6 +326,17 @@ const subjectName = z
   .string()
   .max(80)
   .describe('Le nom d’une de ses matières (voir list_subjects).');
+const blockFields = z.strictObject({
+  date: isoDate,
+  start: clock,
+  end: clock,
+  title: title.optional(),
+  subject: subjectName.optional(),
+  remind: z.boolean().optional(),
+});
+const taskFields = z.strictObject({ title, date: dayOrToday, priority: slot.optional() });
+/** Enough for a week of them planning in one call. */
+const MAX_BULK = 50;
 
 // ---------- The tools ----------
 
@@ -330,45 +413,26 @@ export const TOOLS: readonly Tool[] = [
     description:
       'Ajoute un créneau à son planning. « subject » est facultatif. « remind » : une ' +
       'notification 5 minutes avant, seulement si la personne l’a demandé. Si le même créneau existe ' +
-      'déjà, il est renvoyé tel quel.',
+      'déjà, il est renvoyé tel quel. Pour plusieurs créneaux, utilise add_blocks.',
     effect: 'write',
-    input: z.strictObject({
-      date: isoDate,
-      start: clock,
-      end: clock,
-      title: title.optional(),
-      subject: subjectName.optional(),
-      remind: z.boolean().optional(),
-    }),
+    input: blockFields,
     run(input, book) {
-      const start = toMinutes(input.start);
-      const end = toMinutes(input.end);
-      if (end <= start) return refuse(END_AFTER_START);
-      const subjectId = subjectIdFor(book, input.subject);
-      if (subjectId !== null && typeof subjectId !== 'string') return subjectId;
-      const subjects = book.rows('subjects');
-      const titleText = input.title ?? '';
-      const same = book
-        .rows('blocks', { date: input.date })
-        .find(
-          (block) =>
-            block.start === start &&
-            block.end === end &&
-            block.title === titleText &&
-            block.subjectId === subjectId,
-        );
-      if (same) return { block: blockOut(same, subjects) };
-      const block: Block = {
-        id: book.newId(),
-        date: input.date,
-        start,
-        end,
-        title: titleText,
-        subjectId,
-        remind: input.remind ?? false,
-      };
-      book.put('blocks', block);
-      return { block: blockOut(block, subjects) };
+      const block = addBlock(input, book);
+      return isRefusal(block) ? block : { block };
+    },
+  }),
+  tool({
+    name: 'add_blocks',
+    title: 'Ajouter des créneaux',
+    description:
+      `Ajoute plusieurs créneaux d’un coup (jusqu’à ${MAX_BULK}), chacun comme add_block. Si un ` +
+      'créneau est refusé, aucun n’est ajouté et le message dit lequel corriger. Un créneau qui ' +
+      'existe déjà est renvoyé tel quel : réessayer après correction ne crée pas de doublon.',
+    effect: 'write',
+    input: z.strictObject({ blocks: z.array(blockFields).min(1).max(MAX_BULK) }),
+    run(input, book) {
+      const blocks = addAll(input.blocks, 'Créneau', (entry) => addBlock(entry, book));
+      return isRefusal(blocks) ? blocks : { blocks };
     },
   }),
   tool({
@@ -425,29 +489,31 @@ export const TOOLS: readonly Tool[] = [
     description:
       'Ajoute une tâche à un jour (aujourd’hui par défaut). « priority » 1, 2 ou 3 la met dans ' +
       '« Mes 3 priorités » ; refusé si cette place est déjà prise ce jour-là. Si la même tâche ' +
-      'pas encore faite existe déjà ce jour-là, elle est renvoyée telle quelle.',
+      'pas encore faite existe déjà ce jour-là, elle est renvoyée telle quelle. Pour plusieurs ' +
+      'tâches, utilise add_tasks.',
     effect: 'write',
-    input: z.strictObject({ title, date: dayOrToday, priority: slot.optional() }),
+    input: taskFields,
     run(input, book) {
-      const date = input.date ?? book.today;
-      const same = book
-        .rows('tasks', { date })
-        .find((task) => !task.done && task.title === input.title);
-      if (same) return { task: taskOut(same, book.today) };
-      const priority = input.priority ?? null;
-      if (priority !== null && freeSlot(book, date, priority) === null) {
-        return refuse(SLOT_TAKEN(priority));
-      }
-      const task: Task = {
-        id: book.newId(),
-        date,
-        title: input.title,
-        done: false,
-        priority,
-        createdAt: book.now,
-      };
-      book.put('tasks', task);
-      return { task: taskOut(task, book.today) };
+      const task = addTask(input, book, book.now);
+      return isRefusal(task) ? task : { task };
+    },
+  }),
+  tool({
+    name: 'add_tasks',
+    title: 'Ajouter des tâches',
+    description:
+      `Ajoute plusieurs tâches d’un coup (jusqu’à ${MAX_BULK}), chacune comme add_task, dans ` +
+      'l’ordre donné. Si une tâche est refusée, aucune n’est ajoutée et le message dit laquelle ' +
+      'corriger. Une tâche qui existe déjà est renvoyée telle quelle : réessayer après correction ' +
+      'ne crée pas de doublon.',
+    effect: 'write',
+    input: z.strictObject({ tasks: z.array(taskFields).min(1).max(MAX_BULK) }),
+    run(input, book) {
+      // One millisecond apart, so their day lists them in the order given.
+      const tasks = addAll(input.tasks, 'Tâche', (entry, index) =>
+        addTask(entry, book, book.now + index),
+      );
+      return isRefusal(tasks) ? tasks : { tasks };
     },
   }),
   tool({
