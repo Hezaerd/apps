@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 
 import { COLLECTIONS, rowKey } from '../shared/records.ts';
 import type { Block, DayNote, RowOf, Subject, Task } from '../shared/records.ts';
 import { runTool } from './assistant.ts';
-import type { Book, DateFilter, Readable, ToolOutcome, Writable } from './assistant.ts';
+import type { Book, ChangePage, DateFilter, Readable, ToolOutcome, Writable } from './assistant.ts';
 
 type Rows = Partial<Record<Readable, Record<string, unknown>[]>>;
 
@@ -26,6 +29,8 @@ function notebook(initial: Rows, today = '2026-11-14', now = 1000) {
   function call(name: string, args?: unknown): ToolOutcome {
     const writes: Array<{ c: Writable; k: string; v: unknown }> = [];
     const book: Book = {
+      agent: { id: 'caller', name: 'Claude' },
+      changes: () => ({ cursor: 0, more: false, changes: [] }),
       today,
       timeZone: 'Europe/Paris',
       now,
@@ -776,3 +781,149 @@ test('a range includes its last day at the upper calendar boundary', () => {
   const result = data(call('get_range', { from: '9999-12-31', to: '9999-12-31' }));
   assert.equal((result.days as Array<{ date: string }>)[0]?.date, '9999-12-31');
 });
+
+test('get_changes starts here, remembers the cursor and attributes edits and deletions', async () => {
+  const { call, edit, close } = await changeNotebook();
+  edit('tasks', 'old', task({ id: 'old' }));
+  const first = data(call('get_changes'));
+  assert.deepEqual(
+    { ...first, note: undefined },
+    { cursor: 1, more: false, changes: [], note: undefined },
+  );
+  assert.match(String(first.note), /get_day.*get_week.*get_range/);
+  edit('tasks', 'theirs', task({ id: 'theirs' }));
+  data(call('add_task', { title: 'My own write' }));
+  edit('tasks', 'other', task({ id: 'other' }), 'other');
+  edit('tasks', 'gone', null);
+  edit('decorations', 'sticker', {});
+  edit('tasks', 'broken', { title: 123 });
+  edit('tasks', 'unknown', task({ id: 'unknown' }), 'revoked');
+  const page = data(call('get_changes')) as unknown as ChangePage;
+  assert.equal(page.cursor, 8);
+  assert.equal(page.more, false);
+  assert.deepEqual(
+    page.changes.map(({ id, by, deleted }) => ({ id, by, deleted })),
+    [
+      { id: 'theirs', by: 'propriétaire', deleted: false },
+      { id: 'other', by: 'ChatGPT', deleted: false },
+      { id: 'gone', by: 'propriétaire', deleted: true },
+      { id: 'unknown', by: 'un assistant', deleted: false },
+    ],
+  );
+  assert.deepEqual(page.changes[0]?.row, task({ id: 'theirs' }));
+  assert.equal(page.changes[2]?.row, null);
+  assert.deepEqual(data(call('get_changes')), { cursor: 8, more: false, changes: [] });
+  assert.equal((data(call('get_changes', { since: 1 })).changes as unknown[]).length, 4);
+  close();
+});
+
+test('get_changes pages at 200 and advances past excluded writes', async () => {
+  const { call, edit, close } = await changeNotebook();
+  for (let i = 0; i < 201; i++) edit('tasks', String(i), task({ id: String(i) }));
+  const page = data(call('get_changes', { since: 0 })) as unknown as ChangePage;
+  assert.equal(page.changes.length, 200);
+  assert.equal(page.cursor, 200);
+  assert.equal(page.more, true);
+  assert.equal((data(call('get_changes')).changes as unknown[]).length, 1);
+  data(call('add_task', { title: 'Mine' }));
+  edit('decorations', 'last', {});
+  assert.deepEqual(data(call('get_changes')), { cursor: 203, more: false, changes: [] });
+  for (const since of [-1, 0.5, '1'])
+    assert.match(refused(call('get_changes', { since })), /Arguments invalides/);
+  close();
+});
+
+test('get_changes scans excluded pages, finishes exactly 200, and resets a forgotten connection', async () => {
+  const { call, edit, forget, close } = await changeNotebook();
+  assert.equal(data(call('get_changes')).cursor, 0);
+  for (let i = 0; i < 250; i++) edit('decorations', String(i), {});
+  for (let i = 0; i < 200; i++) edit('tasks', String(i), task({ id: String(i) }));
+  const page = data(call('get_changes')) as unknown as ChangePage;
+  assert.equal(page.cursor, 450);
+  assert.equal(page.more, false);
+  assert.equal(page.changes.length, 200);
+  forget('caller');
+  const fresh = data(call('get_changes'));
+  assert.equal(fresh.cursor, 450);
+  assert.deepEqual(fresh.changes, []);
+  assert.ok(fresh.note);
+  edit('tasks', 'other', task({ id: 'other' }), 'other');
+  forget('other');
+  assert.equal((data(call('get_changes')) as unknown as ChangePage).changes[0]?.by, 'un assistant');
+  close();
+});
+
+async function changeNotebook() {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === 'cloudflare:workers')
+        return {
+          url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
+          shortCircuit: true,
+        };
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      if (url.endsWith('/worker/notebook.ts'))
+        return {
+          format: 'module',
+          source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }),
+          shortCircuit: true,
+        };
+      if (url.endsWith('.sql'))
+        return {
+          format: 'module',
+          source: `export default ${JSON.stringify(readFileSync(new URL(url), 'utf8'))}`,
+          shortCircuit: true,
+        };
+      if (url.endsWith('/meta/_journal.json'))
+        return {
+          format: 'module',
+          source: `export default ${readFileSync(new URL(url), 'utf8')}`,
+          shortCircuit: true,
+        };
+      return next(url, context);
+    },
+  });
+  const { Notebook } = await import('./notebook.ts');
+  hooks.deregister();
+  const db = new DatabaseSync(':memory:');
+  const storage = {
+    sql: {
+      exec(query: string, ...params: (string | number | null)[]) {
+        const stmt = db.prepare(query);
+        const values = stmt.all(...params);
+        const arrays = values.map((value) => Object.values(value));
+        return { toArray: () => values, raw: () => ({ toArray: () => arrays }) };
+      },
+    },
+    transactionSync<T>(run: () => T): T {
+      return run();
+    },
+  };
+  let ready: Promise<unknown> | undefined;
+  const ctx = {
+    storage,
+    blockConcurrencyWhile(run: () => Promise<unknown>) {
+      ready = run();
+    },
+    getWebSockets: () => [],
+  };
+  const book = new Notebook(ctx as unknown as DurableObjectState, {} as Env);
+  await ready;
+  const agent = { id: 'caller', name: 'Claude' };
+  book.callTool('get_day', {}, { id: 'other', name: 'ChatGPT' });
+  let seq = 0;
+  return {
+    call: (name: string, args?: unknown) => book.callTool(name, args, agent),
+    edit(c: string, k: string, v: unknown, by: string | null = null) {
+      seq =
+        Math.max(seq, Number(db.prepare('select coalesce(max(s), 0) as s from rows').get()?.s)) + 1;
+      db.prepare(
+        'insert into rows (c,k,v,u,s,by) values (?,?,?,?,?,?) on conflict(c,k) do update set v=excluded.v,u=excluded.u,s=excluded.s,by=excluded.by',
+      ).run(c, k, v === null ? null : JSON.stringify(v), seq, seq, by);
+    },
+    forget: (id: string) => book.forgetAgent(id),
+    close: () => db.close(),
+  };
+}

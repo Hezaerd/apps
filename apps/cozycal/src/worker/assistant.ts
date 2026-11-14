@@ -27,8 +27,25 @@ export type Writable = 'tasks' | 'blocks' | 'dayNotes' | 'subjects';
 /** Filters on the row's `date` field. */
 export type DateFilter = { date: IsoDate } | { from: IsoDate; to: IsoDate } | { until: IsoDate };
 
+export type Agent = { id: string; name: string };
+
+export interface ChangePage {
+  cursor: number;
+  more: boolean;
+  changes: Array<{
+    collection: Readable;
+    id: string;
+    deleted: boolean;
+    by: string;
+    row: RowOf<Readable> | null;
+  }>;
+  note?: string;
+}
+
 /** Their notebook as one tool call sees it. */
 export interface Book {
+  readonly agent: Agent;
+  changes(since: number | undefined): ChangePage;
   /** Their calendar day now, in `timeZone`. */
   readonly today: IsoDate;
   readonly timeZone: string;
@@ -406,6 +423,21 @@ const MAX_RECURRING_DAYS = 366;
 // ---------- The tools ----------
 
 export const TOOLS: readonly Tool[] = [
+  tool({
+    name: 'get_changes',
+    title: 'Suivre les changements',
+    description:
+      'Les changements depuis ton dernier appel, ou depuis « since » si tu donnes un curseur. ' +
+      'Au premier appel sans curseur, commence le suivi sans renvoyer l’historique. ' +
+      'Renvoie au plus 200 changements, leur auteur et les lignes complètes, ou null après une ' +
+      'suppression. Tes propres écritures sont exclues. Si « more » est vrai, rappelle cet outil ' +
+      'pour lire la suite. Le curseur est mémorisé pour cette connexion.',
+    effect: 'read',
+    input: z.strictObject({ since: z.number().int().min(0).optional() }),
+    run({ since }, book) {
+      return { ...book.changes(since) };
+    },
+  }),
   tool({
     name: 'get_day',
     title: 'Voir une journée',

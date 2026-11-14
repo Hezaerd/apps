@@ -8,6 +8,8 @@
  * with random values replaced by stable labels, must equal `smoke.expected.jsonl`.
  * After an intended behavior change, `pnpm smoke --update` rewrites that file.
  */
+import assert from 'node:assert/strict';
+
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -224,6 +226,9 @@ async function socket(step) {
         timer = setTimeout(() => reject(new Error(`Timed out waiting for ${name}`)), TIMEOUT);
       });
       const message = await Promise.race([arrival, timeout]).finally(() => clearTimeout(timer));
+      for (const row of [...(message.rows ?? []), ...(message.newer ?? [])]) {
+        assert.deepEqual(Object.keys(row).toSorted(), ['c', 'k', 's', 'u', 'v']);
+      }
       record(name, { body: shape(message) });
       return message;
     },
@@ -722,6 +727,7 @@ async function mcp({ tokens }) {
   );
   await tool('mcp.unknown-tool', token, 'wipe_everything', {}, { modern: true });
 
+  await tool('mcp.get_changes.first', token, 'get_changes', {}, { modern: true });
   await tool('mcp.get_day', token, 'get_day', { date: '2030-01-15' }, { modern: true });
   await tool('mcp.bad-date', token, 'add_block', {
     date: '2030-02-30',
@@ -779,8 +785,10 @@ async function mcp({ tokens }) {
   };
   device.send({ t: 'push', id: 1, rows: [ahead] });
   await device.next('mcp.device.clock-ahead.ack');
+  await tool('mcp.get_changes.device', token, 'get_changes', {});
   await tool('mcp.update_task', token, 'update_task', { id: 'smoke-task', done: true });
   await device.next('mcp.update_task.live');
+  await tool('mcp.get_changes.own', token, 'get_changes', {});
 
   const blocks = [
     { date: '2030-01-17', start: '09:00', end: '10:00', title: 'Maths' },

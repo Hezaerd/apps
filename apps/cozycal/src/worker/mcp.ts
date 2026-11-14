@@ -10,7 +10,7 @@
 import { z } from 'zod';
 
 import { TOOLS } from './assistant.ts';
-import type { Effect, ToolOutcome } from './assistant.ts';
+import type { Agent, Effect, ToolOutcome } from './assistant.ts';
 import type { Notebook } from './notebook.ts';
 import type { Bearer } from './oauth.ts';
 
@@ -27,7 +27,7 @@ const INSTRUCTIONS =
   'dans son fuseau horaire ; get_day renvoie « today ». Avant de modifier ou de supprimer, ' +
   'retrouve l’identifiant avec get_day, get_week, get_range, search ou list_open_tasks. ' +
   'Avant de placer un nouveau créneau, utilise find_free_slots. Réponds simplement et ' +
-  'gentiment, avec des phrases courtes.';
+  'gentiment, avec des phrases courtes. Utilise get_changes pour suivre ses changements entre tes appels.';
 
 function annotations(effect: Effect, title: string) {
   return {
@@ -97,7 +97,8 @@ export async function handleMcp(
   const name = params.name;
   const known = typeof name === 'string' && TOOLS.some((entry) => entry.name === name);
   const unknownTool = () => failure(id, -32602, `Unknown tool: ${String(name)}`);
-  const run = () => callTool(name as string, params.arguments, bearer.userId, notebookOf);
+  const run = () =>
+    callTool(name as string, params.arguments, bearer.userId, notebookOf, bearer.agent);
 
   const version = meta[`${META}/protocolVersion`];
   const header = request.headers.get('MCP-Protocol-Version');
@@ -184,8 +185,9 @@ async function callTool(
   args: unknown,
   userId: string,
   notebookOf: (userId: string) => DurableObjectStub<Notebook>,
+  agent: Agent,
 ): Promise<object> {
-  const outcome: ToolOutcome = await notebookOf(userId).callTool(name, args ?? {});
+  const outcome: ToolOutcome = await notebookOf(userId).callTool(name, args ?? {}, agent);
   return outcome.ok
     ? {
         content: [{ type: 'text', text: JSON.stringify(outcome.data) }],

@@ -36,7 +36,9 @@ import { oauthClients, oauthGrants, oauthSpentRefreshTokens } from './schema.ts'
 
 type NotebookOf = (userId: string) => DurableObjectStub<Notebook>;
 
-export type Bearer = { ok: true; userId: string } | { ok: false; challenge: Response };
+export type Bearer =
+  | { ok: true; userId: string; agent: { id: string; name: string } }
+  | { ok: false; challenge: Response };
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const PUBLIC = { 'Access-Control-Allow-Origin': '*' };
@@ -77,7 +79,7 @@ export async function handleOAuth(
     default:
   }
   if (request.method === 'DELETE' && url.pathname.startsWith('/api/oauth/grants/')) {
-    return deleteGrant(request, env, url.pathname.slice('/api/oauth/grants/'.length));
+    return deleteGrant(request, env, url.pathname.slice('/api/oauth/grants/'.length), notebookOf);
   }
   if (request.method === 'OPTIONS' && url.pathname.startsWith('/.well-known/')) {
     return new Response(null, {
@@ -95,7 +97,12 @@ export async function bearerGrant(request: Request, env: Env): Promise<Bearer> {
   const token = header && /^Bearer (cza_[\w-]{43})$/.exec(header)?.[1];
   if (token) {
     const grant = await drizzle(env.DB)
-      .select({ userId: oauthGrants.userId, resource: oauthGrants.resource })
+      .select({
+        userId: oauthGrants.userId,
+        resource: oauthGrants.resource,
+        id: oauthGrants.id,
+        name: oauthGrants.assistant,
+      })
       .from(oauthGrants)
       .where(
         and(
@@ -104,7 +111,8 @@ export async function bearerGrant(request: Request, env: Env): Promise<Bearer> {
         ),
       )
       .get();
-    if (grant?.resource === `${origin}/mcp`) return { ok: true, userId: grant.userId };
+    if (grant?.resource === `${origin}/mcp`)
+      return { ok: true, userId: grant.userId, agent: { id: grant.id, name: grant.name } };
   }
   const challenge =
     `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", ` +
@@ -461,11 +469,17 @@ async function listGrants(request: Request, env: Env): Promise<Response> {
   return json({ grants });
 }
 
-async function deleteGrant(request: Request, env: Env, id: string): Promise<Response> {
+async function deleteGrant(
+  request: Request,
+  env: Env,
+  id: string,
+  notebookOf: NotebookOf,
+): Promise<Response> {
   const userId = await currentUser(request, env);
   if (!userId) return json({ error: 'signed_out' }, 401);
   await drizzle(env.DB)
     .delete(oauthGrants)
     .where(and(eq(oauthGrants.id, id), eq(oauthGrants.userId, userId)));
+  await notebookOf(userId).forgetAgent(id);
   return json({});
 }

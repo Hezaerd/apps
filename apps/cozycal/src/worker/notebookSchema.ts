@@ -9,6 +9,7 @@ export const rows = sqliteTable(
     v: text('v', { mode: 'json' }).$type<Record<string, unknown>>(),
     u: integer('u').notNull(),
     s: integer('s').notNull(),
+    by: text('by'),
   },
   (table) => [primaryKey({ columns: [table.c, table.k] }), uniqueIndex('rows_by_seq').on(table.s)],
 );
@@ -22,4 +23,10 @@ export const devices = sqliteTable('devices', {
 export const facts = sqliteTable('facts', {
   k: text('k').primaryKey(),
   v: text('v').notNull(),
+});
+
+export const agents = sqliteTable('agents', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  cursor: integer('cursor'),
 });

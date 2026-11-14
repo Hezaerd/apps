@@ -16,8 +16,16 @@ import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../shared
 import { blockReminder, dueReminders, nextReminderAt } from '../shared/reminders.ts';
 import type { PlannedBlock, Reminder } from '../shared/reminders.ts';
 import { runTool } from './assistant.ts';
-import type { Book, DateFilter, Readable, ToolOutcome, Writable } from './assistant.ts';
-import { devices, facts, rows } from './notebookSchema.ts';
+import type {
+  Agent,
+  Book,
+  ChangePage,
+  DateFilter,
+  Readable,
+  ToolOutcome,
+  Writable,
+} from './assistant.ts';
+import { agents, devices, facts, rows } from './notebookSchema.ts';
 
 /** Kept on each sync socket, so it survives hibernation. */
 interface SocketState {
@@ -198,14 +206,31 @@ export class Notebook extends DurableObject<Env> {
     if (this.fact('timeZone') === null) this.setFact('timeZone', timeZone);
   }
 
+  forgetAgent(id: string): void {
+    this.db.delete(agents).where(eq(agents.id, id)).run();
+  }
+
   /**
    * Runs one assistant tool. Parse, run and commit happen in this one turn with no await, so no
    * device push can land between what the tool read and what it writes.
    */
-  callTool(name: string, args: unknown): ToolOutcome {
-    const book = new ToolBook(this.db, this.fact('timeZone') ?? DEFAULT_ZONE, Date.now());
+  callTool(name: string, args: unknown, agent: Agent): ToolOutcome {
+    this.db
+      .insert(agents)
+      .values(agent)
+      .onConflictDoUpdate({
+        target: agents.id,
+        set: { name: agent.name },
+      })
+      .run();
+    const book = new ToolBook(this.db, this.fact('timeZone') ?? DEFAULT_ZONE, Date.now(), agent);
     const outcome = runTool(name, args, book);
-    if (outcome.ok && book.writes.size > 0) this.commit(book.syncRows(), null);
+    if (outcome.ok) {
+      if (book.writes.size > 0) this.commit(book.syncRows(), null, agent.id);
+      if (book.cursor !== undefined) {
+        this.db.update(agents).set({ cursor: book.cursor }).where(eq(agents.id, agent.id)).run();
+      }
+    }
     return outcome;
   }
 
@@ -254,7 +279,7 @@ export class Notebook extends DurableObject<Env> {
     let from = cursor;
     for (;;) {
       const page = this.db
-        .select()
+        .select(wireColumns)
         .from(rows)
         .where(gt(rows.s, from))
         .orderBy(rows.s)
@@ -268,7 +293,7 @@ export class Notebook extends DurableObject<Env> {
   }
 
   private acceptPush(sender: WebSocket, id: number, incoming: SyncRow[]): void {
-    const { accepted, newer } = this.commit(incoming, sender);
+    const { accepted, newer } = this.commit(incoming, sender, null);
     const first = accepted[0];
     const last = accepted.at(-1);
     this.send(sender, {
@@ -287,6 +312,7 @@ export class Notebook extends DurableObject<Env> {
   private commit(
     incoming: SyncRow[],
     sender: WebSocket | null,
+    by: string | null,
   ): { accepted: ServerRow[]; newer: ServerRow[] } {
     const accepted: ServerRow[] = [];
     const newer: ServerRow[] = [];
@@ -299,7 +325,7 @@ export class Notebook extends DurableObject<Env> {
           .get()?.s ?? 0;
       for (const row of incoming) {
         const stored = tx
-          .select()
+          .select(wireColumns)
           .from(rows)
           .where(and(eq(rows.c, row.c), eq(rows.k, row.k)))
           .get();
@@ -309,10 +335,10 @@ export class Notebook extends DurableObject<Env> {
         }
         seq += 1;
         tx.insert(rows)
-          .values({ ...row, s: seq })
-          .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u: row.u, s: seq } })
+          .values({ c: row.c, k: row.k, v: row.v, u: row.u, s: seq, by })
+          .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u: row.u, s: seq, by } })
           .run();
-        accepted.push({ ...row, s: seq });
+        accepted.push({ c: row.c, k: row.k, v: row.v, u: row.u, s: seq });
       }
     });
 
@@ -338,6 +364,8 @@ export class Notebook extends DurableObject<Env> {
   }
 }
 
+const wireColumns = { c: rows.c, k: rows.k, v: rows.v, u: rows.u, s: rows.s };
+
 type StoredRow = { v: unknown; u: number };
 
 const writeKey = (collection: string, key: string) => JSON.stringify([collection, key]);
@@ -357,6 +385,7 @@ function dateClause(on: DateFilter | undefined): SQL | undefined {
  */
 class ToolBook implements Book {
   readonly today: string;
+  cursor: number | undefined;
   readonly writes = new Map<
     string,
     { c: Writable; k: string; v: Record<string, unknown> | null }
@@ -366,8 +395,58 @@ class ToolBook implements Book {
     private readonly db: DrizzleSqliteDODatabase,
     readonly timeZone: string,
     readonly now: number,
+    readonly agent: Agent,
   ) {
     this.today = dayIn(now, timeZone);
+  }
+
+  changes(since: number | undefined): ChangePage {
+    const from =
+      since ?? this.db.select().from(agents).where(eq(agents.id, this.agent.id)).get()?.cursor;
+    if (from === undefined || from === null) {
+      this.cursor =
+        this.db
+          .select({ s: max(rows.s) })
+          .from(rows)
+          .get()?.s ?? 0;
+      return {
+        cursor: this.cursor,
+        more: false,
+        changes: [],
+        note: 'Cette connexion suit désormais les changements à partir d’ici. Utilise get_day, get_week ou get_range pour voir l’état actuel.',
+      };
+    }
+    const changes: ChangePage['changes'] = [];
+    let cursor = from;
+    for (;;) {
+      const page = this.db
+        .select()
+        .from(rows)
+        .where(gt(rows.s, cursor))
+        .orderBy(rows.s)
+        .limit(201)
+        .all();
+      for (const stored of page) {
+        if (changes.length === 200) {
+          this.cursor = cursor;
+          return { cursor, more: true, changes };
+        }
+        cursor = stored.s;
+        if (stored.by === this.agent.id || !isReadable(stored.c)) continue;
+        const row = stored.v === null ? null : this.parse(stored.c, stored.k, stored.v);
+        if (stored.v !== null && row === null) continue;
+        const by =
+          stored.by === null
+            ? 'propriétaire'
+            : (this.db.select().from(agents).where(eq(agents.id, stored.by)).get()?.name ??
+              'un assistant');
+        changes.push({ collection: stored.c, id: stored.k, deleted: stored.v === null, by, row });
+      }
+      if (page.length < 201) {
+        this.cursor = cursor;
+        return { cursor, more: false, changes };
+      }
+    }
   }
 
   rows<C extends Readable>(collection: C, on?: DateFilter): RowOf<C>[] {
@@ -446,4 +525,14 @@ function matches(row: object, on: DateFilter | undefined): boolean {
   if ('date' in on) return date === on.date;
   if ('until' in on) return date <= on.until;
   return date >= on.from && date <= on.to;
+}
+
+function isReadable(collection: string): collection is Readable {
+  return (
+    collection === 'tasks' ||
+    collection === 'subjects' ||
+    collection === 'blocks' ||
+    collection === 'dayNotes' ||
+    collection === 'settings'
+  );
 }
