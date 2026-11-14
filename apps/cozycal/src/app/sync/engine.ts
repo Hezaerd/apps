@@ -6,7 +6,6 @@ import {
   blocks,
   dayNotes,
   decorations,
-  sessions,
   settings,
   strokes,
   subjects,
@@ -45,7 +44,6 @@ const COLLECTIONS: Record<string, Syncable> = {
   subjects: subjects as unknown as Syncable,
   blocks: blocks as unknown as Syncable,
   dayNotes: dayNotes as unknown as Syncable,
-  sessions: sessions as unknown as Syncable,
   decorations: decorations as unknown as Syncable,
   assets: assets as unknown as Syncable,
   settings: settings as unknown as Syncable,
@@ -113,7 +111,10 @@ function reconcile(): void {
       track(key);
     }
   }
-  for (const key of meta.keys()) track(key);
+  for (const key of meta.keys()) {
+    const [collection] = splitKey(key);
+    if (Object.hasOwn(COLLECTIONS, collection)) track(key);
+  }
   reportPending();
 }
 

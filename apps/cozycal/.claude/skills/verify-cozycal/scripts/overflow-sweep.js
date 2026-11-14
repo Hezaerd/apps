@@ -84,7 +84,6 @@
     const routes = [...links()].map((a) => a.getAttribute('href'));
     probe.remove();
     if (routes.length !== 4) throw new Error(`expected 4 view links on /, found ${routes.length}`);
-    routes.push('/focus');
 
     const findings = [];
     const states = new Set();

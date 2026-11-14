@@ -5,7 +5,7 @@ description: Launch an isolated Cozycal dev instance (Vite + Cloudflare Worker, 
 
 # Verify Cozycal
 
-Cozycal is a local-first study agenda (React + TanStack Router/DB) served by a Cloudflare Worker. The user surface is the web app at iPad and iPhone sizes; UI copy is French. All planner data lives in the browser's IndexedDB database `cozycal` (stores `blocks`, `subjects`, `tasks`, `dayNotes`, `sessions`, `decorations`, `strokes`, `assets`, `settings`). The Worker only serves `/api/*` (health, passkey auth, sync, images, push, calendar feed) and uses local D1 for accounts.
+Cozycal is a local-first study agenda (React + TanStack Router/DB) served by a Cloudflare Worker. The user surface is the web app at iPad and iPhone sizes; UI copy is French. All planner data lives in the browser's IndexedDB database `cozycal` (stores `blocks`, `subjects`, `tasks`, `dayNotes`, `decorations`, `strokes`, `assets`, `settings`). The Worker only serves `/api/*` (health, passkey auth, sync, images, push, calendar feed) and uses local D1 for accounts.
 
 Feature recipes live in [`features/`](features/README.md). Read the index, then the feature file you are proving.
 
@@ -154,7 +154,6 @@ Each run stores proof in `.cloudflare/verify/<id>/evidence/`, which `down` keeps
       subjects: await all('subjects'),
       tasks: await all('tasks'),
       dayNotes: await all('dayNotes'),
-      sessions: await all('sessions'),
     };
     db.close();
     return out;

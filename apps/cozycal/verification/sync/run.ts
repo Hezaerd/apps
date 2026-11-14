@@ -53,6 +53,13 @@ interface Mutant {
 /** One break each, written as a text change to Sync.tla. Each must make its check fail. */
 const MUTANTS: Mutant[] = [
   {
+    name: 'removed collection becomes a pending delete',
+    code: 'engine.ts reconcile: drop the COLLECTIONS guard for meta keys',
+    config: 'NoLostEdit.cfg',
+    find: 'k \\in DOMAIN known : k \\in Keys /\\',
+    replace: 'k \\in DOMAIN known :',
+  },
+  {
     name: 'server keeps an older row',
     code: 'notebook.ts acceptPush: drop the `stored.u > row.u` refusal',
     config: 'NoLostEdit.cfg',

@@ -24,14 +24,6 @@ export interface PlannedBlock {
   remind?: boolean;
 }
 
-export interface RunningSession {
-  id: string;
-  title: string;
-  targetEnd: number | null;
-  endedAt: number | null;
-  done: boolean;
-}
-
 /** How far a time zone is ahead of UTC at a given instant, in milliseconds. */
 function zoneOffset(instant: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -86,18 +78,6 @@ export function blockReminder(
     title: 'Bientôt l’heure',
     body: `${name} commence à ${clockLabel(block.start)}.`,
     url: `/day/${block.date}`,
-  };
-}
-
-export function sessionReminder(session: RunningSession): Reminder | null {
-  if (session.done || session.endedAt !== null || session.targetEnd === null) return null;
-  return {
-    at: session.targetEnd,
-    title: 'C’est fini, bravo !',
-    body: session.title
-      ? `Le temps prévu pour « ${session.title} » est écoulé.`
-      : 'Le temps prévu est écoulé.',
-    url: '/focus',
   };
 }
 

@@ -13,13 +13,8 @@ import { COLLECTIONS, dayIn, rowKey } from '../shared/records.ts';
 import type { RowOf } from '../shared/records.ts';
 import { PULL_PAGE } from '../shared/protocol.ts';
 import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
-import {
-  blockReminder,
-  dueReminders,
-  nextReminderAt,
-  sessionReminder,
-} from '../shared/reminders.ts';
-import type { PlannedBlock, Reminder, RunningSession } from '../shared/reminders.ts';
+import { blockReminder, dueReminders, nextReminderAt } from '../shared/reminders.ts';
+import type { PlannedBlock, Reminder } from '../shared/reminders.ts';
 import { runTool } from './assistant.ts';
 import type { Book, DateFilter, Readable, ToolOutcome, Writable } from './assistant.ts';
 import { devices, facts, rows } from './notebookSchema.ts';
@@ -34,7 +29,7 @@ interface SocketState {
 export type PushDevice = typeof devices.$inferSelect;
 
 /** Collections whose changes can move a reminder. */
-const REMINDING = new Set(['blocks', 'sessions', 'subjects']);
+const REMINDING = new Set(['blocks', 'subjects']);
 
 /** Their zone for "today" until a device or the consent page tells the Notebook theirs. */
 const DEFAULT_ZONE = 'Europe/Paris';
@@ -140,8 +135,7 @@ export class Notebook extends DurableObject<Env> {
     const fromBlocks = this.stored<PlannedBlock>('blocks').map((block) =>
       blockReminder(block, block.subjectId ? names.get(block.subjectId) : undefined, timeZone),
     );
-    const fromSessions = this.stored<RunningSession>('sessions').map(sessionReminder);
-    return [...fromBlocks, ...fromSessions].filter((reminder) => reminder !== null);
+    return fromBlocks.filter((reminder) => reminder !== null);
   }
 
   /** Sets the one alarm to the next reminder, or clears it when nothing is planned. */

@@ -311,9 +311,18 @@ NoLostEdit ==
         \/ ServerVal(k) = latest[k]
         \/ \E d \in Devices : local[d][k] = latest[k] /\ k \in dirty[d]
 
+DormantKey == 0
+
+ReconciledDirty(d) ==
+    LET known == [k \in Keys \cup {DormantKey} |->
+                    IF k = DormantKey THEN [hash |-> 1, at |-> 0] ELSE meta[d][k]]
+    IN {k \in DOMAIN known : k \in Keys /\
+          IsDirty(known[k], IF k = DormantKey THEN Del ELSE local[d][k])}
+
 (* The `dirty` set is exactly what reconcile() rebuilds from meta and    *)
 (* the collections, so an app restart acts like a reconnect.             *)
+
 DirtyMatchesMeta ==
-    \A d \in Devices : dirty[d] = {k \in Keys : IsDirty(meta[d][k], local[d][k])}
+    \A d \in Devices : dirty[d] = ReconciledDirty(d)
 
 =============================================================================

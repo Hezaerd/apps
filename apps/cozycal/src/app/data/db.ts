@@ -6,7 +6,6 @@ import type {
   CollectionName,
   DayNote,
   Decoration,
-  Session,
   Settings,
   Stroke,
   Subject,
@@ -24,7 +23,6 @@ export type {
   DecorationKind,
   Mood,
   PrioritySlot,
-  Session,
   Settings,
   Stroke,
   Subject,
@@ -54,10 +52,6 @@ export const blocks = createCollection(
 
 export const dayNotes = createCollection(
   indexedDBCollectionOptions<DayNote>({ db, name: 'dayNotes', getKey: (note) => note.date }),
-);
-
-export const sessions = createCollection(
-  indexedDBCollectionOptions<Session>({ db, name: 'sessions', getKey: (session) => session.id }),
 );
 
 export const decorations = createCollection(

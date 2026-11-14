@@ -2,13 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { buildCalendar } from './calendar.ts';
-import {
-  blockReminder,
-  dueReminders,
-  nextReminderAt,
-  sessionReminder,
-  zonedTime,
-} from './reminders.ts';
+import { blockReminder, dueReminders, nextReminderAt, zonedTime } from './reminders.ts';
 import type { PlannedBlock, Reminder } from './reminders.ts';
 
 const at = (minutes: number): Reminder => ({
@@ -53,13 +47,6 @@ test('a block without a reminder sends nothing, and an untitled one uses its sub
   assert.equal(blockReminder({ ...block, remind: false }, 'Biologie', 'Europe/Paris'), null);
   const untitled = blockReminder({ ...block, title: '' }, 'Biologie', 'Europe/Paris');
   assert.equal(untitled?.body, 'Biologie commence à 13 h 30.');
-});
-
-test('a running session reminds at its planned end, a finished one does not', () => {
-  const session = { id: 's', title: 'Fiches', targetEnd: 5000, endedAt: null, done: false };
-  assert.equal(sessionReminder(session)?.at, 5000);
-  assert.equal(sessionReminder({ ...session, done: true, endedAt: 4000 }), null);
-  assert.equal(sessionReminder({ ...session, targetEnd: null }), null);
 });
 
 test('only reminders that came due since the last send go out, and never very late ones', () => {

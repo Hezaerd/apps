@@ -4,8 +4,8 @@ import type { CSSProperties } from 'react';
 
 import { blockLabel } from '../day/blockLabel.ts';
 import { usePrefs } from '../data/prefs.ts';
-import { blocks, sessions, subjects } from '../data/db.ts';
-import type { Block, Session, Subject } from '../data/db.ts';
+import { blocks, subjects } from '../data/db.ts';
+import type { Block, Subject } from '../data/db.ts';
 import {
   addDays,
   dayOfMonth,
@@ -18,7 +18,6 @@ import {
   weekId,
 } from '../lib/dates.ts';
 import type { IsoDate } from '../lib/dates.ts';
-import { studiedMs, toMinutes } from '../lib/session.ts';
 import { formatDuration, formatTime } from '../lib/time.ts';
 import { PageHead } from '../ui/PageHead.tsx';
 import { Paper } from '../ui/Paper.tsx';
@@ -48,12 +47,6 @@ export function WeekPage({ monday }: { monday: IsoDate }) {
         .from({ block: blocks })
         .where(({ block }) => and(gte(block.date, monday), lte(block.date, sunday)))
         .orderBy(({ block }) => block.start),
-  });
-  const { data: weekSessions } = useLiveQuery({
-    query: (q) =>
-      q
-        .from({ session: sessions })
-        .where(({ session }) => and(gte(session.date, monday), lte(session.date, sunday))),
   });
   const { data: allSubjects } = useLiveQuery({
     query: (q) => q.from({ subject: subjects }),
@@ -156,7 +149,7 @@ export function WeekPage({ monday }: { monday: IsoDate }) {
             </div>
           )}
 
-          <WeekSummary blocks={weekBlocks} sessions={weekSessions} subjects={subjectsById} />
+          <WeekSummary blocks={weekBlocks} subjects={subjectsById} />
         </main>
       )}
     </Paper>
@@ -183,28 +176,18 @@ function BlockPill({
 
 interface WeekSummaryProps {
   blocks: readonly Block[];
-  sessions: readonly Session[];
   subjects: ReadonlyMap<string, Subject>;
 }
 
-/** Hours studied this week, by subject. Shown as plain facts: no targets, no streaks. */
-function WeekSummary({
-  blocks: weekBlocks,
-  sessions: weekSessions,
-  subjects: subjectsById,
-}: WeekSummaryProps) {
-  const planned = weekBlocks
-    .filter((block) => block.subjectId)
-    .reduce((total, block) => total + block.end - block.start, 0);
-
-  const bySubject = new Map<string | null, number>();
-  for (const session of weekSessions) {
-    if (!session.done) continue;
-    const minutes = Math.max(1, toMinutes(studiedMs(session, session.endedAt ?? 0)));
-    bySubject.set(session.subjectId, (bySubject.get(session.subjectId) ?? 0) + minutes);
+function WeekSummary({ blocks: weekBlocks, subjects: subjectsById }: WeekSummaryProps) {
+  const bySubject = new Map<string, number>();
+  for (const block of weekBlocks) {
+    if (!block.subjectId) continue;
+    const minutes = block.end - block.start;
+    bySubject.set(block.subjectId, (bySubject.get(block.subjectId) ?? 0) + minutes);
   }
   const rows = [...bySubject].toSorted((a, b) => b[1] - a[1]);
-  const studied = rows.reduce((total, [, minutes]) => total + minutes, 0);
+  const planned = rows.reduce((total, [, minutes]) => total + minutes, 0);
   const longest = Math.max(1, ...rows.map(([, minutes]) => minutes));
 
   return (
@@ -213,11 +196,10 @@ function WeekSummary({
         Cette semaine
       </h2>
       <p className="summary-totals">
-        Étudié : <strong>{formatDuration(studied)}</strong>
-        {planned > 0 && <> · Prévu : {formatDuration(planned)}</>}
+        Prévu : <strong>{formatDuration(planned)}</strong>
       </p>
       {rows.length === 0 ? (
-        <p className="empty">Pas encore de session cette semaine.</p>
+        <p className="empty">Rien de prévu cette semaine.</p>
       ) : (
         <ul className="summary-rows">
           {rows.map(([subjectId, minutes]) => {

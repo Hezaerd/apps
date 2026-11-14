@@ -4,13 +4,13 @@ Cozycal runs as an installed PWA on phones and iPads. No page or dialog may scro
 
 ## Sub-features
 
-- `overflow-routes` scans day, week, month, account (`Réglages`) and focus at each width.
+- `overflow-routes` scans day, week, month, and account (`Réglages`) at each width.
 - `overflow-dialogs` scans the new-block dialog, its subject form, the edit-block dialog and the decoration tray on the day page.
 - `overflow-long-content` seeds long titles and unbroken words so overflow bugs show.
 
 ## How to get to it (user POV)
 
-- Day, week and month pages through `navigation "Vue"`, account through `link "Réglages"`, focus at `/focus`.
+- Day, week and month pages through `navigation "Vue"`, account through `link "Réglages"`.
 - Day page dialogs: `button "+ Ajouter un créneau"`, `+ Nouvelle matière` inside it, a block in the grid or list, `button "Décorer"`.
 
 ## Driving it
@@ -25,7 +25,7 @@ Preconditions:
 - **Install the sweep.** Read `scripts/overflow-sweep.js` and pass its whole text as `preview_evaluate { expression: <file text> }`. It returns `{}` and defines `window.overflowSweep`.
 - **Start it.** `preview_evaluate { expression: "overflowSweep()", awaitPromise: false }` returns `"started"`. Pass widths to narrow it, as in `overflowSweep([320, 390])`. Defaults: 320, 360, 375, 390, 430, 640, 768, 820.
 - **Poll.** Every 15 s or so, `preview_evaluate { expression: "window.overflowSweepResult" }`. It is `null` while running. The default sweep takes over a minute in a shown tab. `{ error }` means the run threw; fix the cause and start again.
-- **Read the result.** `{ widths, scans, states, findings }`. Clean is `findings: []` with `scans: 66` and `states` holding `day`, `week`, `month`, `account`, `focus`, `day:new-block`, `day:new-block+subject-form`, `day:edit-block`, `day:decor-tray`. A missing `day:edit-block` means the long block was not seeded, so the run proves nothing about it.
+- **Read the result.** `{ widths, scans, states, findings }`. Clean is `findings: []` with `scans: 58` and `states` holding `day`, `week`, `month`, `account`, `day:new-block`, `day:new-block+subject-form`, `day:edit-block`, `day:decor-tray`. A missing `day:edit-block` means the long block was not seeded, so the run proves nothing about it.
 - **Read a finding.** `{ state, w, docOverflow, problems }`: the route path or dialog label, the iframe width, how many pixels the document scrolls sideways (above 0 is a bug), and the first five problems. Problems name the innermost flagged elements, since an overflowing child makes every ancestor spill too. Each problem is `{ kind, el }` where `el` is the tag and class list, plus `left` and `right` for `offscreen` (the box leaves the viewport) or `over` in pixels for `scrolls-x` (a scroll container overflows sideways), `clipped` (hidden overflow without an ellipsis) and `spills` (visible overflow over 8 px). Reproduce one with `preview_resize { mode: "freeform", width: <w>, height: 844 }` on that state and a screenshot.
 - **Proof.** Save the result as `layout-overflow-result.json`, and a screenshot of each distinct finding at its width as `layout-overflow-<state>-<w>.png`.
 
@@ -38,4 +38,4 @@ Preconditions:
 - The decoration tray is scanned at 768 and 820 only. The app has no `Décorer` button on a narrower page, so `day:decor-tray` in `states` says nothing about phones.
 - The headless command runs as a touch device, where scrollbars overlay the page. In a mouse tab, a page that shows its scrollbar is 15 px narrower than its frame, so findings there read 15 px too large.
 - The dialogs open through scripted `.click()` inside iframes. That is enough to measure layout, not to prove the dialogs work; use the feature recipes for that.
-- Not reached: the decorated-page picture dialog (needs a decoration), the signed-in account screen, and the focus screen with a running session. Check those by hand at 320 px and 390 px and report them as not swept.
+- Not reached: the decorated-page picture dialog (needs a decoration), and the signed-in account screen. Check those by hand at 320 px and 390 px and report them as not swept.

@@ -1061,65 +1061,11 @@ textarea,
   display: none;
 }
 
-/* ---------- Now card and focus timer ---------- */
-
-.now-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border-color: var(--accent-soft);
-  background: #fff;
-}
-
-.now-card.is-active {
-  background: var(--wash);
-}
-
-.now-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
-.now-text .card-title {
-  margin: 0;
-}
-
-.now-title {
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.now-meta {
-  font-size: var(--fs-small);
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-
 a.button {
   display: inline-flex;
   align-items: center;
   flex: none;
   text-decoration: none;
-}
-
-.page-compact .now-card {
-  margin-bottom: 16px;
-}
-
-.focus {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  max-width: 420px;
-  min-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  margin: 0 auto;
-  padding: 8px 8px 24px;
-  text-align: center;
 }
 
 .focus-back {
@@ -1129,82 +1075,6 @@ a.button {
   min-height: 44px;
   color: var(--accent);
   text-decoration: none;
-}
-
-.focus-title {
-  margin: 24px 0 0;
-  font-family: var(--font-hand);
-  font-size: 44px;
-  font-weight: 700;
-  line-height: 1.05;
-  overflow-wrap: anywhere;
-}
-
-.focus-status,
-.focus-studied {
-  margin: 0;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-
-.ring {
-  position: relative;
-  width: min(300px, 78vw);
-  aspect-ratio: 1;
-  margin: 24px 0 12px;
-}
-
-.ring svg {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.ring circle {
-  fill: none;
-  stroke-width: 12;
-}
-
-.ring-track {
-  stroke: var(--c-pink);
-}
-
-.ring-fill {
-  stroke: var(--accent-soft);
-  stroke-linecap: round;
-}
-
-.ring.is-paused .ring-fill {
-  stroke: var(--ink-soft);
-  opacity: 0.45;
-}
-
-.ring-text {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-.ring-big {
-  font-size: 54px;
-  font-weight: 500;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.ring-caption {
-  color: var(--ink-soft);
-}
-
-.focus-actions {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  margin-top: auto;
-  padding-top: 24px;
 }
 
 .button-large {
@@ -2257,10 +2127,6 @@ button.decor-item[aria-pressed='true'] {
 
   .dialog[data-sheet]:is([data-starting-style], [data-ending-style]) {
     transform: translateY(100%);
-  }
-
-  .ring-fill {
-    transition: stroke-dashoffset 1s linear;
   }
 
   :is(

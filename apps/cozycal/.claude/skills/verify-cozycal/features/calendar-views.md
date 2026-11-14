@@ -8,7 +8,7 @@ The same planner data zoomed out. The view switch under every page title (`Jour`
 - `view-page` pages days, weeks and months with the arrows.
 - `view-today` returns to today from another day (`Revenir à aujourd'hui`).
 - `week-grid` shows each day's blocks on an hour grid and links to the day.
-- `week-summary` shows hours studied and planned, per subject ("Cette semaine").
+- `week-summary` shows planned hours, per subject ("Cette semaine").
 - `month-grid` shows each day's blocks and mood face and links to the day.
 
 ## How to get to it (user POV)
@@ -25,8 +25,8 @@ Preconditions:
 - Baseline state, `ipad-air` portrait.
 - One block exists today (create it via [Day plan blocks](./day-plan.md): `Chapitre 4`, `Maths`, 9 h–10 h 30).
 
-- **To week.** On `/day/<today>` click `link "Semaine"`. URL `/week/<week>`, and the link has `aria-current="page"`. Today's cell link reads `<long day>, 1 créneaux` and has class `is-today`. "Cette semaine" shows `Prévu : 1 h 30` and `Pas encore de session cette semaine.`.
-- **Page week.** Click `link "Semaine suivante"`. URL moves by one ISO week, and the summary has no `Prévu`. Click `link "Semaine précédente"` to come back.
+- **To week.** On `/day/<today>` click `link "Semaine"`. URL `/week/<week>`, and the link has `aria-current="page"`. Today's cell link reads `<long day>, 1 créneaux` and has class `is-today`. "Cette semaine" shows `Prévu : 1 h 30` and a `Maths` bar of `1 h 30`.
+- **Page week.** Click `link "Semaine suivante"`. URL moves by one ISO week, and the summary shows `Prévu : 0 min` and `Rien de prévu cette semaine.`. Click `link "Semaine précédente"` to come back.
 - **To month.** Click `link "Mois"`. URL `/month/<YYYY-MM>`. Today's cell lists `Chapitre 4`, and days outside the month have class `is-outside`.
 - **Drill into a day.** Click today's cell link. URL `/day/<today>`, and the grid shows `Chapitre 4`.
 - **Back to today.** Click `link "Jour suivant"` twice. The kicker shows `Revenir à aujourd'hui`; click it and the URL is `/day/<today>`.

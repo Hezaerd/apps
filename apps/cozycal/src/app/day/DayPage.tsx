@@ -2,11 +2,9 @@ import { eq, useLiveQuery } from '@tanstack/react-db';
 import { Link, linkOptions } from '@tanstack/react-router';
 import { useState } from 'react';
 
-import { blocks, dayNotes, sessions, subjects, tasks } from '../data/db.ts';
+import { blocks, dayNotes, subjects, tasks } from '../data/db.ts';
 import type { Block } from '../data/db.ts';
 import { usePrefs } from '../data/prefs.ts';
-import { useActiveSession } from '../data/useActiveSession.ts';
-import { studiedMs, toMinutes } from '../lib/session.ts';
 import { addDays, formatLongDay, isoWeek, today } from '../lib/dates.ts';
 import type { IsoDate } from '../lib/dates.ts';
 import { clamp, minutesNow } from '../lib/time.ts';
@@ -15,7 +13,6 @@ import { Paper } from '../ui/Paper.tsx';
 import { BlockEditor } from './BlockEditor.tsx';
 import type { EditorTarget } from './BlockEditor.tsx';
 import { Journal, MoodPicker } from './Journal.tsx';
-import { NowCard } from './NowCard.tsx';
 import { PlanList } from './PlanList.tsx';
 import { Schedule } from './Schedule.tsx';
 import { Priorities, TodoList } from './Tasks.tsx';
@@ -47,32 +44,11 @@ export function DayPage({ date }: { date: IsoDate }) {
     query: (q) => q.from({ subject: subjects }),
   });
 
-  const { data: daySessions } = useLiveQuery({
-    query: (q) => q.from({ session: sessions }).where(({ session }) => eq(session.date, date)),
-  });
-  const active = useActiveSession();
   const prefs = usePrefs();
   const hours = { start: prefs.dayStart, end: prefs.dayEnd };
 
   const note = notes[0];
   const subjectsById = new Map(allSubjects.map((subject) => [subject.id, subject]));
-
-  const studiedByBlock = new Map<string, number>();
-  for (const session of daySessions) {
-    if (!session.done || !session.blockId) continue;
-    // A finished session always counts for at least a minute, so its block reads as done.
-    const minutes = Math.max(1, toMinutes(studiedMs(session, session.endedAt ?? 0)));
-    studiedByBlock.set(session.blockId, (studiedByBlock.get(session.blockId) ?? 0) + minutes);
-  }
-
-  const nowCard = (isToday || active) && (
-    <NowCard
-      date={date}
-      blocks={dayBlocks.filter((block) => !studiedByBlock.has(block.id))}
-      subjects={subjectsById}
-      active={active}
-    />
-  );
 
   const openBlock = (block: Block) => setEditing({ kind: 'edit', block });
   const createBlock = (start: number, end: number) => setEditing({ kind: 'new', date, start, end });
@@ -117,8 +93,6 @@ export function DayPage({ date }: { date: IsoDate }) {
               }
             />
 
-            {compact && nowCard}
-
             <div className="day-body">
               <section className="day-plan" aria-labelledby="plan-title">
                 <div className="section-head">
@@ -130,17 +104,11 @@ export function DayPage({ date }: { date: IsoDate }) {
                   </button>
                 </div>
                 {compact ? (
-                  <PlanList
-                    blocks={dayBlocks}
-                    subjects={subjectsById}
-                    studied={studiedByBlock}
-                    onOpen={openBlock}
-                  />
+                  <PlanList blocks={dayBlocks} subjects={subjectsById} onOpen={openBlock} />
                 ) : (
                   <Schedule
                     blocks={dayBlocks}
                     subjects={subjectsById}
-                    studied={studiedByBlock}
                     isToday={isToday}
                     hours={hours}
                     onCreate={createBlock}
@@ -150,7 +118,6 @@ export function DayPage({ date }: { date: IsoDate }) {
               </section>
 
               <div className="day-side">
-                {!compact && nowCard}
                 <Priorities date={date} tasks={dayTasks} />
                 <TodoList date={date} tasks={dayTasks} />
                 <MoodPicker date={date} note={note} />

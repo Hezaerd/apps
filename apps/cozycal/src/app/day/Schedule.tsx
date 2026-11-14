@@ -25,8 +25,6 @@ const DRAG_THRESHOLD_PX = 6;
 interface ScheduleProps {
   blocks: readonly Block[];
   subjects: ReadonlyMap<string, Subject>;
-  /** Minutes already studied, by block id. */
-  studied: ReadonlyMap<string, number>;
   isToday: boolean;
   hours: Hours;
   onCreate: (start: number, end: number) => void;
@@ -34,15 +32,7 @@ interface ScheduleProps {
 }
 
 /** The time grid of the paper page. */
-export function Schedule({
-  blocks,
-  subjects,
-  studied,
-  isToday,
-  hours,
-  onCreate,
-  onOpen,
-}: ScheduleProps) {
+export function Schedule({ blocks, subjects, isToday, hours, onCreate, onOpen }: ScheduleProps) {
   const grid = useRef<HTMLDivElement>(null);
   const lanes = assignLanes(blocks);
   const now = useMinutesNow(isToday);
@@ -85,7 +75,6 @@ export function Schedule({
             block={block}
             subject={block.subjectId ? subjects.get(block.subjectId) : undefined}
             lane={lanes.get(block.id) ?? { lane: 0, lanes: 1 }}
-            studied={studied.get(block.id) ?? 0}
             grid={grid}
             hours={hours}
             onOpen={onOpen}
@@ -123,13 +112,12 @@ interface ScheduleBlockProps {
   block: Block;
   subject: Subject | undefined;
   lane: Lane;
-  studied: number;
   grid: RefObject<HTMLDivElement | null>;
   hours: Hours;
   onOpen: (block: Block) => void;
 }
 
-function ScheduleBlock({ block, subject, lane, studied, grid, hours, onOpen }: ScheduleBlockProps) {
+function ScheduleBlock({ block, subject, lane, grid, hours, onOpen }: ScheduleBlockProps) {
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
   const [preview, setPreview] = useState<{ start: number; end: number } | null>(null);
@@ -213,8 +201,7 @@ function ScheduleBlock({ block, subject, lane, studied, grid, hours, onOpen }: S
     >
       <span className="sched-block-title">{blockLabel(block, subject)}</span>
       <span className="sched-block-meta">
-        {formatTime(start)} – {formatTime(end)} ·{' '}
-        {studied > 0 ? `✓ ${formatDuration(studied)} étudié` : formatDuration(length)}
+        {formatTime(start)} – {formatTime(end)} · {formatDuration(length)}
       </span>
       <span className="sched-block-grip" aria-hidden="true" />
     </button>

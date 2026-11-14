@@ -33,7 +33,6 @@ Each feature file starts with an H1 title and one paragraph on the user-visible 
 - [Day plan blocks](./day-plan.md) covers creating, editing and deleting schedule blocks and subjects from the button, the hour grid and the phone list. **Proven end to end when this skill was created** (create via button, iPad).
 - [Priorities and to-do](./tasks.md) covers adding, ticking, removing and carrying over tasks.
 - [Mood and journal](./journal.md) covers the mood picker and the three journal fields.
-- [Study session](./study-session.md) covers starting from the NowCard, the focus timer, pause and resume, finishing, and the logged result.
 - [Week and month views](./calendar-views.md) covers switching views, paging, and drilling back into a day.
 - [Layout overflow sweep](./layout-overflow.md) checks every page and day-page dialog for sideways scrolling, clipped or off-screen content from 320 px to 820 px.
 

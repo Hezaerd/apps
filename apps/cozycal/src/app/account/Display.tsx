@@ -5,7 +5,6 @@ import {
   blocks,
   dayNotes,
   decorations,
-  sessions,
   settings,
   strokes,
   subjects,
@@ -82,7 +81,6 @@ export function DisplayCard() {
 const EXPORTED = {
   subjects,
   blocks,
-  sessions,
   tasks,
   dayNotes,
   decorations,

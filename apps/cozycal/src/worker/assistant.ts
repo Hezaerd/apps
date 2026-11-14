@@ -20,7 +20,6 @@ import type {
   Task,
 } from '../shared/records.ts';
 
-/** Collections an assistant may read. Sessions, decorations, strokes, assets, settings: never. */
 export type Readable = 'tasks' | 'subjects' | 'blocks' | 'dayNotes';
 /** Collections an assistant may change. Subjects are read-only: they names their own subjects. */
 export type Writable = 'tasks' | 'blocks' | 'dayNotes';

@@ -60,26 +60,6 @@ export const DayNote = z.looseObject({
 });
 
 /**
- * Time actually studied. Timestamps are epoch milliseconds, so the timer stays right when the app
- * is suspended. `title` is copied from the block so the record survives edits to the plan.
- */
-export const Session = z.looseObject({
-  id: z.string().min(1),
-  date: IsoDate,
-  subjectId: z.string().nullable(),
-  blockId: z.string().nullable(),
-  title: z.string(),
-  startedAt: z.number(),
-  endedAt: z.number().nullable(),
-  pausedAt: z.number().nullable(),
-  /** Total of the pauses that have already ended. */
-  pausedMs: z.number(),
-  /** Wall-clock end of the planned block, or null for a free session. */
-  targetEnd: z.number().nullable(),
-  done: z.boolean(),
-});
-
-/**
  * Something stuck on a page. Positions and sizes are in page units (the page is 820 by 1180),
  * so a decoration keeps its place whatever the screen size.
  */
@@ -143,7 +123,6 @@ export type Subject = Known<z.infer<typeof Subject>>;
 export type Block = Known<z.infer<typeof Block>>;
 export type Task = Known<z.infer<typeof Task>>;
 export type DayNote = Known<z.infer<typeof DayNote>>;
-export type Session = Known<z.infer<typeof Session>>;
 export type Decoration = Known<z.infer<typeof Decoration>>;
 export type Asset = Known<z.infer<typeof Asset>>;
 export type Stroke = Known<z.infer<typeof Stroke>>;
@@ -160,7 +139,6 @@ export const COLLECTIONS = {
   subjects: { schema: Subject, key: 'id' },
   blocks: { schema: Block, key: 'id' },
   dayNotes: { schema: DayNote, key: 'date' },
-  sessions: { schema: Session, key: 'id' },
   decorations: { schema: Decoration, key: 'id' },
   assets: { schema: Asset, key: 'id' },
   settings: { schema: Settings, key: 'id' },

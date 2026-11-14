@@ -42,10 +42,10 @@ The model describes the code at the sync commit. Covered code:
 | `src/worker/notebook.ts` `callTool`, `ToolBook.syncRows`, `commit(rows, null)`    | `AssistantWrites`                                                     |
 | `src/shared/protocol.ts` `ClientMessage`, `ServerMessage`, `SyncRow`, `ServerRow` | the message records in every action                                   |
 
-Sync commit: `4ac1cddc5d1b7e7af1afd045c879fbe69c69bc5b`. To see what changed in covered code since then:
+Sync commit: `a26a7d7cc9e43d352d948bcd26cd22d50a20a132`. To see what changed in covered code since then:
 
 ```sh
-git diff 4ac1cddc5d1b7e7af1afd045c879fbe69c69bc5b -- src/app/sync/engine.ts src/app/sync/rows.ts src/shared/protocol.ts src/worker/notebook.ts
+git diff a26a7d7cc9e43d352d948bcd26cd22d50a20a132 -- src/app/sync/engine.ts src/app/sync/rows.ts src/shared/protocol.ts src/worker/notebook.ts
 ```
 
 A change counts when it alters what one of the functions above does to sync state or messages. Changes to reminders, `calendar`, `ping` and the `REMINDING` alarm in `notebook.ts`, to `metaStore.ts`, or to `status.ts` do not count. Neither do `hashRow` and `plainRow`, which the model takes to be a perfect fingerprint.
@@ -115,4 +115,5 @@ The model is written by hand from the code, so TLC checks only what `Sync.tla` s
 - One catch-up page: `PULL_PAGE` (500) and `PUSH_BATCH` (200) are never reached.
 - `hashRow` never collides, and `$`-prefixed fields are ignored, as `plainRow` does.
 - Not modeled: what a tool decides (assistant.ts), only that it writes one row; `metaStore.ts`'s 50 ms delayed write and an app crash between writes; sign-out and account switch (`stopSync`, `MetaStore.reset`); rows that were already on the device before sign-in (`reconcile` giving `updatedAt: 0`); reminders and the alarm; images in R2. An app restart is covered as a reconnect, because `DirtyMatchesMeta` holds.
+- Dormant metadata from a removed collection is modeled as `DormantKey` with a real hash and no local row. `DirtyMatchesMeta` checks that `reconcile` ignores it. Dormant server rows are otherwise outside the model.
 - Liveness ("sync eventually becomes quiet") is not checked. `Converged` speaks only about quiet states.
