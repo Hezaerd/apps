@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createECDH, hkdfSync, createDecipheriv } from 'node:crypto';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
@@ -7,7 +8,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { COLLECTIONS, rowKey } from '../shared/records.ts';
 import type { Block, DayNote, RowOf, Subject, Task } from '../shared/records.ts';
 import { runTool } from './assistant.ts';
-import type { Book, ChangePage, DateFilter, Readable, ToolOutcome, Writable } from './assistant.ts';
+import type {
+  AgentMessage,
+  Book,
+  ChangePage,
+  DateFilter,
+  Readable,
+  ToolOutcome,
+  Writable,
+} from './assistant.ts';
 
 type Rows = Partial<Record<Readable, Record<string, unknown>[]>>;
 
@@ -18,17 +27,30 @@ const inDay = (row: { date?: string }, on?: DateFilter) =>
   ('from' in on && (row.date ?? '') >= on.from && (row.date ?? '') <= on.to);
 
 /** Their notebook in memory. A call's writes land only when the call succeeds, as in the Notebook. */
-function notebook(initial: Rows, today = '2026-11-14', now = 1000) {
+function notebook(initial: Rows, today = '2026-11-14', now = 1000, hasReminderDevice = true) {
   const stored = new Map<string, Map<string, unknown>>();
   for (const [collection, rows] of Object.entries(initial)) {
     const name = collection as Readable;
     stored.set(name, new Map(rows.map((row) => [rowKey(name, row as never), row])));
   }
   let ids = 0;
+  let messages: AgentMessage[] = [];
 
   function call(name: string, args?: unknown): ToolOutcome {
     const writes: Array<{ c: Writable; k: string; v: unknown }> = [];
+    let pending = [...messages];
     const book: Book = {
+      hasReminderDevice,
+      lastSent: 0,
+      messages: () => pending,
+      notify(at, body) {
+        const message = { id: book.newId(), at, body };
+        pending.push(message);
+        return message;
+      },
+      cancelMessage(id) {
+        pending = pending.filter((message) => message.id !== id);
+      },
       agent: { id: 'caller', name: 'Claude' },
       changes: () => ({ cursor: 0, more: false, changes: [] }),
       today,
@@ -59,6 +81,7 @@ function notebook(initial: Rows, today = '2026-11-14', now = 1000) {
     };
     const outcome = runTool(name, args, book);
     if (outcome.ok) {
+      messages = pending;
       for (const write of writes) {
         const rows = stored.get(write.c) ?? new Map<string, unknown>();
         if (write.v === null) rows.delete(write.k);
@@ -888,7 +911,15 @@ async function changeNotebook() {
   const { Notebook } = await import('./notebook.ts');
   hooks.deregister();
   const db = new DatabaseSync(':memory:');
+  let alarm: number | null = null;
+  const pending: Promise<unknown>[] = [];
   const storage = {
+    async setAlarm(at: number) {
+      alarm = at;
+    },
+    async deleteAlarm() {
+      alarm = null;
+    },
     sql: {
       exec(query: string, ...params: (string | number | null)[]) {
         const stmt = db.prepare(query);
@@ -904,18 +935,33 @@ async function changeNotebook() {
   let ready: Promise<unknown> | undefined;
   const ctx = {
     storage,
+    waitUntil(work: Promise<unknown>) {
+      pending.push(work);
+    },
     blockConcurrencyWhile(run: () => Promise<unknown>) {
       ready = run();
     },
     getWebSockets: () => [],
   };
-  const book = new Notebook(ctx as unknown as DurableObjectState, {} as Env);
+  const vapid = createECDH('prime256v1');
+  vapid.generateKeys();
+  const book = new Notebook(
+    ctx as unknown as DurableObjectState,
+    {
+      VAPID_PUBLIC_KEY: vapid.getPublicKey().toString('base64url'),
+      VAPID_PRIVATE_KEY: vapid.getPrivateKey().toString('base64url'),
+    } as Env,
+  );
   await ready;
   const agent = { id: 'caller', name: 'Claude' };
   book.callTool('get_day', {}, { id: 'other', name: 'ChatGPT' });
   let seq = 0;
   return {
-    call: (name: string, args?: unknown) => book.callTool(name, args, agent),
+    call: (name: string, args?: unknown, caller = agent) => book.callTool(name, args, caller),
+    book,
+    db,
+    alarm: () => alarm,
+    settle: () => Promise.all(pending),
     edit(c: string, k: string, v: unknown, by: string | null = null) {
       seq =
         Math.max(seq, Number(db.prepare('select coalesce(max(s), 0) as s from rows').get()?.s)) + 1;
@@ -927,3 +973,188 @@ async function changeNotebook() {
     close: () => db.close(),
   };
 }
+
+test('notifications explain each refusal and accept today when only a time is given', () => {
+  const now = Date.parse('2026-11-14T11:00:00Z');
+  const { call } = notebook({}, '2026-11-14', now);
+  assert.match(
+    refused(notebook({}, '2026-11-14', now, false).call('notify_user', { message: 'Bonjour' })),
+    /Réglages → Rappels/,
+  );
+  for (const message of ['', ' '.repeat(5), 'x'.repeat(161)])
+    assert.match(refused(call('notify_user', { message })), /Arguments invalides/);
+  assert.match(refused(call('notify_user', { message: 'A', date: '2026-11-15' })), /heure/);
+  assert.match(refused(call('notify_user', { message: 'A', time: '11:58' })), /passée/);
+  assert.match(
+    refused(call('notify_user', { message: 'A', date: '2026-11-29', time: '12:00' })),
+    /14 prochains/,
+  );
+  for (const time of ['22:00', '06:59'])
+    assert.match(refused(call('notify_user', { message: 'A', date: '2026-11-15', time })), /07:00/);
+  const first = data(call('notify_user', { message: ' A ', time: '13:00' }));
+  assert.equal(first.date, '2026-11-14');
+  assert.equal(first.message, 'A');
+  assert.deepEqual(data(call('notify_user', { message: 'A', time: '13:00' })), first);
+  data(call('notify_user', { message: 'B', time: '14:00' }));
+  data(call('notify_user', { message: 'C', time: '15:00' }));
+  assert.match(refused(call('notify_user', { message: 'D', time: '16:00' })), /3 messages/);
+  data(call('notify_user', { message: 'D', date: '2026-11-15', time: '07:00' }));
+  data(call('cancel_notification', { id: first.id }));
+  assert.match(refused(call('cancel_notification', { id: first.id })), /n’existe pas/);
+});
+
+test('the next alarm sends a message due now once with the agent name, and forget cancels pending messages', async (t) => {
+  const now = Date.parse('2026-11-14T11:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const h = await changeNotebook();
+  t.after(h.close);
+  const receiver = createECDH('prime256v1');
+  receiver.generateKeys();
+  const auth = Buffer.alloc(16, 7);
+  const received: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    const encrypted = Buffer.from(await new Response(init.body).arrayBuffer());
+    const salt = encrypted.subarray(0, 16);
+    const key = encrypted.subarray(21, 21 + encrypted[20]!);
+    const secret = receiver.computeSecret(key);
+    const ikm = hkdfSync(
+      'sha256',
+      secret,
+      auth,
+      Buffer.concat([Buffer.from('WebPush: info\0'), receiver.getPublicKey(), key]),
+      32,
+    );
+    const cek = hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16);
+    const nonce = hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12);
+    const cipher = createDecipheriv('aes-128-gcm', cek, nonce);
+    cipher.setAuthTag(encrypted.subarray(-16));
+    const plain = Buffer.concat([
+      cipher.update(encrypted.subarray(21 + encrypted[20]!, -16)),
+      cipher.final(),
+    ]);
+    received.push(JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString()));
+    return new Response(null, { status: 201 });
+  });
+  await h.book.addDevice(
+    {
+      endpoint: 'https://push.example.test/send',
+      p256dh: receiver.getPublicKey().toString('base64url'),
+      auth: auth.toString('base64url'),
+    },
+    'Europe/Paris',
+  );
+  received.length = 0;
+  const message = data(h.call('notify_user', { message: 'Tu peux souffler.' }));
+  const retry = t.mock.method(Date, 'now', () => now + 30_000);
+  assert.deepEqual(
+    data(h.call('notify_user', { message: 'Tu peux souffler.' })),
+    message,
+    'a retry a few seconds apart sends nothing more',
+  );
+  retry.mock.restore();
+  await h.settle();
+  assert.equal(h.alarm(), now + 1);
+  t.mock.method(Date, 'now', () => now + 1);
+  await h.book.alarm();
+  assert.deepEqual(received, [{ title: 'Claude', body: 'Tu peux souffler.', url: '/' }]);
+  await h.book.alarm();
+  assert.equal(received.length, 1);
+  assert.match(refused(h.call('cancel_notification', { id: message.id })), /déjà été envoyé/);
+  const future = data(
+    h.call('notify_user', { message: 'Demain', date: '2026-11-15', time: '07:00' }),
+  );
+  assert.match(
+    refused(h.call('cancel_notification', { id: future.id }, { id: 'other', name: 'ChatGPT' })),
+    /autre connexion/,
+  );
+  assert.match(refused(h.call('cancel_notification', { id: 'unknown' })), /n’existe pas/);
+  data(h.call('cancel_notification', { id: future.id }));
+  h.call('notify_user', { message: 'À oublier', date: '2026-11-15', time: '07:00' });
+  h.forget('caller');
+  await h.settle();
+  assert.equal(h.alarm(), null);
+  t.mock.method(Date, 'now', () => Date.parse('2026-11-15T06:00:00Z'));
+  await h.book.alarm();
+  assert.equal(received.length, 1);
+});
+
+test('the cap follows their local day across UTC midnight and a refused batch leaves no messages', async (t) => {
+  const now = Date.parse('2026-11-14T21:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const h = await changeNotebook();
+  t.after(h.close);
+  h.book.noteTimeZone('America/La_Paz');
+  h.db
+    .prepare('insert into devices values (?, ?, ?)')
+    .run('https://push.example.test', 'key', 'auth');
+  for (const time of ['18:00', '19:00', '20:00'])
+    data(h.call('notify_user', { message: time, time }));
+  assert.match(
+    refused(h.call('notify_user', { message: 'Quatrième', time: '21:00' })),
+    /3 messages/,
+  );
+  data(h.call('notify_user', { message: 'Demain', date: '2026-11-15', time: '07:00' }));
+  data(
+    h.call(
+      'notify_user',
+      { message: 'Autre connexion', time: '21:00' },
+      { id: 'other', name: 'ChatGPT' },
+    ),
+  );
+  const count = h.db.prepare('select count(*) as n from messages').get()?.n;
+  assert.match(
+    refused(
+      h.call('batch_operations', {
+        operations: [
+          {
+            tool: 'notify_user',
+            arguments: { message: 'À annuler', date: '2026-11-15', time: '08:00' },
+          },
+          { tool: 'cancel_notification', arguments: { id: 'unknown' } },
+        ],
+      }),
+    ),
+    /Rien n’a été fait/,
+  );
+  assert.equal(h.db.prepare('select count(*) as n from messages').get()?.n, count);
+  t.mock.method(Date, 'now', () => now + 3 * 86400_000);
+  await h.book.alarm();
+  assert.equal(h.db.prepare('select count(*) as n from messages').get()?.n, 0);
+});
+
+test('a late alarm never brings an assistant message into their quiet hours, but block reminders still go', async (t) => {
+  let now = Date.parse('2026-11-14T20:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const h = await changeNotebook();
+  t.after(h.close);
+  const receiver = createECDH('prime256v1');
+  receiver.generateKeys();
+  let pushes = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    pushes++;
+    return new Response(null, { status: 201 });
+  });
+  await h.book.addDevice(
+    {
+      endpoint: 'https://push.example.test/send',
+      p256dh: receiver.getPublicKey().toString('base64url'),
+      auth: Buffer.alloc(16, 7).toString('base64url'),
+    },
+    'Europe/Paris',
+  );
+  data(h.call('notify_user', { message: 'Bonne soirée', time: '21:59' }));
+  data(
+    h.call('add_block', {
+      date: '2026-11-14',
+      start: '22:00',
+      end: '23:00',
+      title: 'Relire',
+      remind: true,
+    }),
+  );
+  await h.settle();
+  pushes = 0;
+  now = Date.parse('2026-11-14T21:01:00Z');
+  await h.book.alarm();
+  assert.equal(pushes, 1, 'only the block reminder, at 22:01 Paris');
+});

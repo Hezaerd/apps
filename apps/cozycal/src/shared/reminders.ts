@@ -11,6 +11,8 @@ export interface Reminder {
   body: string;
   /** Where the app opens when they taps the notification. */
   url: string;
+  /** Sent by an assistant, so never during their quiet hours, even when the alarm runs late. */
+  fromAgent?: true;
 }
 
 /** The parts of a planned block that reminders and the calendar need. */

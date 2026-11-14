@@ -30,3 +30,10 @@ export const agents = sqliteTable('agents', {
   name: text('name').notNull(),
   cursor: integer('cursor'),
 });
+
+export const messages = sqliteTable('messages', {
+  id: text('id').primaryKey(),
+  agent: text('agent').notNull(),
+  at: integer('at').notNull(),
+  body: text('body').notNull(),
+});

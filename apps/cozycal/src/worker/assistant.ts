@@ -9,7 +9,13 @@
  */
 import { z } from 'zod';
 
-import { IsoDate as IsoDateSchema, PRIORITY_SLOTS, SUBJECT_COLORS } from '../shared/records.ts';
+import {
+  IsoDate as IsoDateSchema,
+  PRIORITY_SLOTS,
+  SUBJECT_COLORS,
+  dayIn,
+} from '../shared/records.ts';
+import { zonedTime } from '../shared/reminders.ts';
 import type {
   Block,
   DayNote,
@@ -42,8 +48,23 @@ export interface ChangePage {
   note?: string;
 }
 
+export type AgentMessage = { id: string; at: number; body: string };
+/** A retry of the same message this close to the first one is the same message. */
+const NOTIFICATIONS = {
+  cap: 3,
+  quietStart: 1320,
+  quietEnd: 420,
+  horizon: 14 * 86400_000,
+  sameWithin: 10 * 60_000,
+};
+
 /** Their notebook as one tool call sees it. */
 export interface Book {
+  readonly hasReminderDevice: boolean;
+  readonly lastSent: number;
+  messages(): AgentMessage[];
+  notify(at: number, body: string): AgentMessage;
+  cancelMessage(id: string): void;
   readonly agent: Agent;
   changes(since: number | undefined): ChangePage;
   /** Their calendar day now, in `timeZone`. */
@@ -159,7 +180,13 @@ function datesBetween(from: IsoDate, to: IsoDate): IsoDate[] {
   return days;
 }
 
-function minuteNow(book: Book): number {
+/** Between 22:00 and 07:00 in their zone, when no assistant message may reach them. */
+export function inQuietHours(at: number, timeZone: string): boolean {
+  const minute = minuteNow({ now: at, timeZone });
+  return minute >= NOTIFICATIONS.quietStart || minute < NOTIFICATIONS.quietEnd;
+}
+
+function minuteNow(book: Pick<Book, 'now' | 'timeZone'>): number {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: book.timeZone,
     hour: '2-digit',
@@ -423,6 +450,82 @@ const MAX_RECURRING_DAYS = 366;
 // ---------- The tools ----------
 
 export const TOOLS: readonly Tool[] = [
+  tool({
+    name: 'notify_user',
+    title: 'Envoyer une notification',
+    description:
+      'Un court message utile sur son téléphone, maintenant ou à la date et l’heure données dans son fuseau. Sans date, l’heure est celle d’aujourd’hui. Une date exige une heure. Au plus 3 messages par connexion et par jour, entre 07:00 et 22:00, dans les 14 prochains jours. Réessayer le même message à la même heure ne crée pas de doublon.',
+    effect: 'write',
+    input: z.strictObject({
+      message: z.string().trim().min(1).max(160),
+      date: isoDate.optional(),
+      time: z
+        .string()
+        .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+        .optional(),
+    }),
+    run(input, book) {
+      if (!book.hasReminderDevice)
+        return refuse(
+          'Les rappels sont désactivés. Ils s’activent dans Réglages → Rappels.',
+        );
+      if (input.date && !input.time) return refuse('Donne aussi une heure pour cette date.');
+      const at =
+        input.time === undefined
+          ? book.now
+          : zonedTime(input.date ?? book.today, toMinutes(input.time), book.timeZone);
+      const output = (message: AgentMessage) => ({
+        id: message.id,
+        date: dayIn(message.at, book.timeZone),
+        time: toClock(Math.floor(minuteNow({ now: message.at, timeZone: book.timeZone }))),
+        message: message.body,
+      });
+      const existing = book
+        .messages()
+        .find(
+          (message) =>
+            message.body === input.message && Math.abs(message.at - at) <= NOTIFICATIONS.sameWithin,
+        );
+      if (existing) return output(existing);
+      if (at < book.now - 60_000)
+        return refuse(
+          'Cette heure est passée depuis plus d’une minute. Choisis une heure à venir.',
+        );
+      if (at > book.now + NOTIFICATIONS.horizon)
+        return refuse('Choisis une date dans les 14 prochains jours.');
+      if (inQuietHours(at, book.timeZone))
+        return refuse(
+          'Aucun message n’est envoyé entre 22:00 et 07:00. Choisis 07:00 ou plus tôt dans la soirée.',
+        );
+      if (
+        book
+          .messages()
+          .filter((message) => dayIn(message.at, book.timeZone) === dayIn(at, book.timeZone))
+          .length >= NOTIFICATIONS.cap
+      )
+        return refuse(
+          'Cette connexion a déjà prévu 3 messages ce jour-là. N’en ajoute pas davantage.',
+        );
+      return output(book.notify(at, input.message));
+    },
+  }),
+  tool({
+    name: 'cancel_notification',
+    title: 'Annuler une notification',
+    description:
+      'Annule un message de cette connexion qui n’a pas encore été envoyé. Utilise l’identifiant renvoyé par notify_user.',
+    effect: 'delete',
+    input: z.strictObject({ id }),
+    run(input, book) {
+      const message = book.messages().find((entry) => entry.id === input.id);
+      if (!message || message.at <= book.lastSent)
+        return refuse(
+          'Ce message n’existe pas, appartient à une autre connexion ou a déjà été envoyé.',
+        );
+      book.cancelMessage(message.id);
+      return { deleted: message.id };
+    },
+  }),
   tool({
     name: 'get_changes',
     title: 'Suivre les changements',

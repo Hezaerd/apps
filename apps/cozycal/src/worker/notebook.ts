@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { and, eq, gt, isNotNull, lte, max, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, lt, lte, max, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
@@ -15,9 +15,10 @@ import { PULL_PAGE } from '../shared/protocol.ts';
 import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
 import { blockReminder, dueReminders, nextReminderAt } from '../shared/reminders.ts';
 import type { PlannedBlock, Reminder } from '../shared/reminders.ts';
-import { runTool } from './assistant.ts';
+import { inQuietHours, runTool } from './assistant.ts';
 import type {
   Agent,
+  AgentMessage,
   Book,
   ChangePage,
   DateFilter,
@@ -25,7 +26,7 @@ import type {
   ToolOutcome,
   Writable,
 } from './assistant.ts';
-import { agents, devices, facts, rows } from './notebookSchema.ts';
+import { agents, devices, facts, messages, rows } from './notebookSchema.ts';
 
 /** Kept on each sync socket, so it survives hibernation. */
 interface SocketState {
@@ -93,8 +94,15 @@ export class Notebook extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
-    const due = dueReminders(this.reminders(), Number(this.fact('lastSent') ?? now), now);
+    const quiet = inQuietHours(now, this.fact('timeZone') ?? DEFAULT_ZONE);
+    const due = dueReminders(this.reminders(), Number(this.fact('lastSent') ?? now), now).filter(
+      (reminder) => !(quiet && reminder.fromAgent),
+    );
     this.setFact('lastSent', String(now));
+    this.db
+      .delete(messages)
+      .where(lt(messages.at, now - 2 * 86400_000))
+      .run();
     const targets = this.devices();
     await Promise.all(
       due.flatMap((reminder) => targets.map((device) => this.deliver(device, reminder))),
@@ -143,7 +151,21 @@ export class Notebook extends DurableObject<Env> {
     const fromBlocks = this.stored<PlannedBlock>('blocks').map((block) =>
       blockReminder(block, block.subjectId ? names.get(block.subjectId) : undefined, timeZone),
     );
-    return fromBlocks.filter((reminder) => reminder !== null);
+    return [
+      ...fromBlocks.filter((reminder) => reminder !== null),
+      ...this.db
+        .select({ at: messages.at, title: agents.name, body: messages.body })
+        .from(messages)
+        .innerJoin(agents, eq(messages.agent, agents.id))
+        .all()
+        .map((message) => ({
+          at: message.at,
+          title: message.title,
+          body: message.body,
+          url: '/',
+          fromAgent: true as const,
+        })),
+    ];
   }
 
   /** Sets the one alarm to the next reminder, or clears it when nothing is planned. */
@@ -207,7 +229,9 @@ export class Notebook extends DurableObject<Env> {
   }
 
   forgetAgent(id: string): void {
+    this.db.delete(messages).where(eq(messages.agent, id)).run();
     this.db.delete(agents).where(eq(agents.id, id)).run();
+    this.ctx.waitUntil(this.planAlarm());
   }
 
   /**
@@ -223,9 +247,28 @@ export class Notebook extends DurableObject<Env> {
         set: { name: agent.name },
       })
       .run();
-    const book = new ToolBook(this.db, this.fact('timeZone') ?? DEFAULT_ZONE, Date.now(), agent);
+    const book = new ToolBook(
+      this.db,
+      this.fact('timeZone') ?? DEFAULT_ZONE,
+      Date.now(),
+      agent,
+      Number(this.fact('lastSent') ?? 0),
+    );
     const outcome = runTool(name, args, book);
     if (outcome.ok) {
+      for (const [id, message] of book.messageWrites) {
+        if (message)
+          this.db
+            .insert(messages)
+            .values({ ...message, agent: agent.id })
+            .run();
+        else
+          this.db
+            .delete(messages)
+            .where(and(eq(messages.id, id), eq(messages.agent, agent.id)))
+            .run();
+      }
+      if (book.messageWrites.size > 0) this.ctx.waitUntil(this.planAlarm());
       if (book.writes.size > 0) this.commit(book.syncRows(), null, agent.id);
       if (book.cursor !== undefined) {
         this.db.update(agents).set({ cursor: book.cursor }).where(eq(agents.id, agent.id)).run();
@@ -385,6 +428,7 @@ function dateClause(on: DateFilter | undefined): SQL | undefined {
  */
 class ToolBook implements Book {
   readonly today: string;
+  readonly messageWrites = new Map<string, AgentMessage | null>();
   cursor: number | undefined;
   readonly writes = new Map<
     string,
@@ -396,8 +440,39 @@ class ToolBook implements Book {
     readonly timeZone: string,
     readonly now: number,
     readonly agent: Agent,
+    readonly lastSent: number,
   ) {
     this.today = dayIn(now, timeZone);
+  }
+
+  get hasReminderDevice(): boolean {
+    return this.db.select().from(devices).get() !== undefined;
+  }
+
+  messages(): AgentMessage[] {
+    const found = new Map<string, AgentMessage>(
+      this.db
+        .select()
+        .from(messages)
+        .where(eq(messages.agent, this.agent.id))
+        .all()
+        .map((message) => [message.id, message]),
+    );
+    for (const [id, message] of this.messageWrites) {
+      if (message) found.set(id, message);
+      else found.delete(id);
+    }
+    return [...found.values()];
+  }
+
+  notify(at: number, body: string): AgentMessage {
+    const message = { id: this.newId(), at: Math.max(at, this.now, this.lastSent + 1), body };
+    this.messageWrites.set(message.id, message);
+    return message;
+  }
+
+  cancelMessage(id: string): void {
+    this.messageWrites.set(id, null);
   }
 
   changes(since: number | undefined): ChangePage {

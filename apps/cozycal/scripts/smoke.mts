@@ -727,6 +727,13 @@ async function mcp({ tokens }) {
   );
   await tool('mcp.unknown-tool', token, 'wipe_everything', {}, { modern: true });
 
+  await tool(
+    'mcp.notify.reminders-off',
+    token,
+    'notify_user',
+    { message: 'Un petit pas suffit.' },
+    { modern: true },
+  );
   await tool('mcp.get_changes.first', token, 'get_changes', {}, { modern: true });
   await tool('mcp.get_day', token, 'get_day', { date: '2030-01-15' }, { modern: true });
   await tool('mcp.bad-date', token, 'add_block', {
