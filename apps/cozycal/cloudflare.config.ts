@@ -4,6 +4,7 @@ import * as entrypoint from './src/worker/index.ts' with { type: 'cf-worker' };
 export default defineConfig({
   worker: {
     name: 'cozycal',
+    domains: ['cozycal.hezaerd.com'],
     compatibilityDate: '2026-11-04',
     compatibilityFlags: ['nodejs_compat'],
     entrypoint,
