@@ -50,7 +50,7 @@ Each one ends with a check on the real surface. Device checks marked **iPhone** 
 1. **Paper day page, on-device only.** _Done._ Fixed-format page with schedule blocks, subjects,
    priorities, to-do, mood and journal; the iPhone quick view of the same day.
    Check: browser preview at iPad and iPhone sizes; data survives a reload.
-2. **First deploy to the final address.** _Live on workers.dev; the iPhone check and the final domain are pending._ Custom domain, icons, splash, offline start.
+2. **First deploy to the final address.** _Live at cozycal.hezaerd.com; the iPhone check is pending._ Custom domain, icons, splash, offline start.
    Check (**iPhone**): install to Home Screen, turn on airplane mode, relaunch, data still there.
 3. **Study sessions.** _Done in the browser; the locked-phone check is pending._ Start a block, countdown, pause, "I'm done", sessions logged.
    Check (**iPhone**): lock the phone mid-session, unlock, timer is still right.
