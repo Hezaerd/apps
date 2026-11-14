@@ -19,7 +19,8 @@ declare module '@tanstack/react-router' {
 // keep it, so a refusal here is not an error.
 void navigator.storage?.persist?.();
 
-void refreshAccount();
+// The consent page signs in on its own and must not start sync (see proveIdentity).
+if (location.pathname !== '/connect') void refreshAccount();
 showRememberedLook();
 followPageColor();
 

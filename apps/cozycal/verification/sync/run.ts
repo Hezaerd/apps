@@ -87,6 +87,20 @@ const MUTANTS: Mutant[] = [
     find: 'ELSE IF caughtUp[e] /\\ n > 0 THEN Append(toDev[e], update)',
     replace: 'ELSE IF conn[e] /\\ n > 0 THEN Append(toDev[e], update)',
   },
+  {
+    name: 'assistant write skips the live update',
+    code: 'notebook.ts commit(rows, null): drop the loop over ctx.getWebSockets()',
+    config: 'ConvergedOnline.cfg',
+    find: 'IF caughtUp[e] THEN Append(toDev[e], update) ELSE toDev[e]]',
+    replace: 'IF FALSE THEN Append(toDev[e], update) ELSE toDev[e]]',
+  },
+  {
+    name: 'assistant write goes live before the catch-up',
+    code: 'notebook.ts commit(rows, null): drop the `state?.caughtUp` check',
+    config: 'ConvergedReconnect.cfg',
+    find: 'IF caughtUp[e] THEN Append(toDev[e], update) ELSE toDev[e]]',
+    replace: 'IF conn[e] THEN Append(toDev[e], update) ELSE toDev[e]]',
+  },
 ];
 
 type Outcome =

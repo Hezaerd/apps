@@ -1,13 +1,16 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { and, eq, gt, isNotNull, max } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, lte, max, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 
 import migrations from '../../migrations/notebook/migrations.js';
 import { buildCalendar } from '../shared/calendar.ts';
+import { COLLECTIONS, dayIn, rowKey } from '../shared/records.ts';
+import type { RowOf } from '../shared/records.ts';
 import { PULL_PAGE } from '../shared/protocol.ts';
 import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
 import {
@@ -17,6 +20,8 @@ import {
   sessionReminder,
 } from '../shared/reminders.ts';
 import type { PlannedBlock, Reminder, RunningSession } from '../shared/reminders.ts';
+import { runTool } from './assistant.ts';
+import type { Book, DateFilter, Readable, ToolOutcome, Writable } from './assistant.ts';
 import { devices, facts, rows } from './notebookSchema.ts';
 
 /** Kept on each sync socket, so it survives hibernation. */
@@ -30,6 +35,9 @@ export type PushDevice = typeof devices.$inferSelect;
 
 /** Collections whose changes can move a reminder. */
 const REMINDING = new Set(['blocks', 'sessions', 'subjects']);
+
+/** Their zone for "today" until a device or the consent page tells the Notebook theirs. */
+const DEFAULT_ZONE = 'Europe/Paris';
 
 /** Push services ask who is sending. A web address is enough; no personal contact is shared. */
 const SENDER = 'https://cozycal.hezaerd.com';
@@ -189,6 +197,24 @@ export class Notebook extends DurableObject<Env> {
     return true;
   }
 
+  // ---------- Assistant ----------
+
+  /** Their zone from the consent page, kept only until a device gives one: reminders use that. */
+  noteTimeZone(timeZone: string): void {
+    if (this.fact('timeZone') === null) this.setFact('timeZone', timeZone);
+  }
+
+  /**
+   * Runs one assistant tool. Parse, run and commit happen in this one turn with no await, so no
+   * device push can land between what the tool read and what it writes.
+   */
+  callTool(name: string, args: unknown): ToolOutcome {
+    const book = new ToolBook(this.db, this.fact('timeZone') ?? DEFAULT_ZONE, Date.now());
+    const outcome = runTool(name, args, book);
+    if (outcome.ok && book.writes.size > 0) this.commit(book.syncRows(), null);
+    return outcome;
+  }
+
   // ---------- Sync ----------
 
   ping(): { ok: true; storageBytes: number } {
@@ -219,7 +245,6 @@ export class Notebook extends DurableObject<Env> {
       socket.serializeAttachment({ caughtUp: true } satisfies SocketState);
     } else if (message.t === 'push') {
       this.acceptPush(socket, message.id, message.rows);
-      if (message.rows.some((row) => REMINDING.has(row.c))) this.ctx.waitUntil(this.planAlarm());
     }
   }
 
@@ -249,6 +274,26 @@ export class Notebook extends DurableObject<Env> {
   }
 
   private acceptPush(sender: WebSocket, id: number, incoming: SyncRow[]): void {
+    const { accepted, newer } = this.commit(incoming, sender);
+    const first = accepted[0];
+    const last = accepted.at(-1);
+    this.send(sender, {
+      t: 'ack',
+      id,
+      range: first && last ? { from: first.s, to: last.s } : null,
+      newer,
+    });
+  }
+
+  /**
+   * The one write path, for device pushes and assistant writes alike. Last write wins by `u`;
+   * every accepted row gets the next seq and goes live to every caught-up socket except
+   * `sender`, which gets an ack instead. `sender` is null for a write made on the server.
+   */
+  private commit(
+    incoming: SyncRow[],
+    sender: WebSocket | null,
+  ): { accepted: ServerRow[]; newer: ServerRow[] } {
     const accepted: ServerRow[] = [];
     const newer: ServerRow[] = [];
 
@@ -277,22 +322,134 @@ export class Notebook extends DurableObject<Env> {
       }
     });
 
-    const first = accepted[0];
-    const last = accepted.at(-1);
-    this.send(sender, {
-      t: 'ack',
-      id,
-      range: first && last ? { from: first.s, to: last.s } : null,
-      newer,
-    });
+    if (accepted.some((row) => REMINDING.has(row.c))) this.ctx.waitUntil(this.planAlarm());
 
-    if (!last) return;
+    const last = accepted.at(-1);
+    if (!last) return { accepted, newer };
     // A device takes the cursor of a live update as its own. Before its catch-up it lacks rows
     // below that cursor, and would skip them for good after a reconnect.
     const update: ServerMessage = { t: 'rows', rows: accepted, cursor: last.s, more: false };
     for (const socket of this.ctx.getWebSockets()) {
       const state = socket.deserializeAttachment() as SocketState | null;
-      if (socket !== sender && state?.caughtUp) this.send(socket, update);
+      if (socket === sender || !state?.caughtUp) continue;
+      try {
+        this.send(socket, update);
+      } catch (error) {
+        // A socket that is closing must not keep the change from the others; it catches up on
+        // its next hello.
+        console.error('live update failed', error);
+      }
     }
+    return { accepted, newer };
   }
+}
+
+type StoredRow = { v: unknown; u: number };
+
+const writeKey = (collection: string, key: string) => JSON.stringify([collection, key]);
+
+function dateClause(on: DateFilter | undefined): SQL | undefined {
+  if (!on) return undefined;
+  const date = sql`json_extract(${rows.v}, '$.date')`;
+  if ('date' in on) return eq(date, on.date);
+  if ('until' in on) return lte(date, on.until);
+  return and(sql`${date} >= ${on.from}`, lte(date, on.to));
+}
+
+/**
+ * The `Book` one tool call sees. Reads parse through the shared schemas and skip a row that
+ * fails, so a broken row is shown to nobody and rewritten by no one. Writes wait here until the
+ * call succeeds.
+ */
+class ToolBook implements Book {
+  readonly today: string;
+  readonly writes = new Map<
+    string,
+    { c: Writable; k: string; v: Record<string, unknown> | null }
+  >();
+
+  constructor(
+    private readonly db: DrizzleSqliteDODatabase,
+    readonly timeZone: string,
+    readonly now: number,
+  ) {
+    this.today = dayIn(now, timeZone);
+  }
+
+  rows<C extends Readable>(collection: C, on?: DateFilter): RowOf<C>[] {
+    const found = new Map<string, RowOf<C>>();
+    const stored = this.db
+      .select({ k: rows.k, v: rows.v })
+      .from(rows)
+      .where(and(eq(rows.c, collection), isNotNull(rows.v), dateClause(on)))
+      .all();
+    for (const row of stored) {
+      const parsed = this.parse(collection, row.k, row.v);
+      if (parsed) found.set(row.k, parsed);
+    }
+    for (const write of this.writes.values()) {
+      if (write.c !== collection) continue;
+      const row = write.v as RowOf<C> | null;
+      if (row && matches(row, on)) found.set(write.k, row);
+      else found.delete(write.k);
+    }
+    return [...found.values()];
+  }
+
+  row<C extends Readable>(collection: C, key: string): RowOf<C> | null {
+    const write = this.writes.get(writeKey(collection, key));
+    if (write) return write.v as RowOf<C> | null;
+    const stored = this.stored(collection, key);
+    return stored?.v ? this.parse(collection, key, stored.v) : null;
+  }
+
+  put<C extends Writable>(collection: C, row: RowOf<C>): void {
+    const value = COLLECTIONS[collection].schema.parse(row) as Record<string, unknown>;
+    const key = rowKey(collection, row);
+    this.writes.set(writeKey(collection, key), { c: collection, k: key, v: value });
+  }
+
+  remove<C extends Writable>(collection: C, key: string): void {
+    this.writes.set(writeKey(collection, key), { c: collection, k: key, v: null });
+  }
+
+  newId(): string {
+    return crypto.randomUUID();
+  }
+
+  /**
+   * The writes as sync rows, each strictly newer than the version the tool read, even when the
+   * device that wrote that version has a clock ahead of the server's. A later edit on a device
+   * still wins by plain last-write-wins.
+   */
+  syncRows(): SyncRow[] {
+    return [...this.writes.values()].map(({ c, k, v }) => {
+      const storedU = this.stored(c, k)?.u;
+      return { c, k, v, u: storedU === undefined ? this.now : Math.max(this.now, storedU + 1) };
+    });
+  }
+
+  private stored(collection: string, key: string): StoredRow | undefined {
+    return this.db
+      .select({ v: rows.v, u: rows.u })
+      .from(rows)
+      .where(and(eq(rows.c, collection), eq(rows.k, key)))
+      .get();
+  }
+
+  private parse<C extends Readable>(collection: C, key: string, value: unknown): RowOf<C> | null {
+    const parsed = COLLECTIONS[collection].schema.safeParse(value);
+    if (parsed.success) return parsed.data as RowOf<C>;
+    console.warn('row skipped', collection, key);
+    return null;
+  }
+}
+
+function matches(row: object, on: DateFilter | undefined): boolean {
+  if (!on) return true;
+  const date = (row as { date?: unknown }).date;
+  if (typeof date !== 'string') return false;
+  if ('date' in on) return date === on.date;
+  if ('until' in on) return date <= on.until;
+  return date >= on.from && date <= on.to;
 }

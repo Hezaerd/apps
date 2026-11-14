@@ -1,6 +1,8 @@
 import { currentUser, handleAuth } from './auth.ts';
 import { findFeedOwner, handleFeed, handlePush } from './extras.ts';
 import { handleImage } from './images.ts';
+import { handleMcp } from './mcp.ts';
+import { bearerGrant, handleOAuth } from './oauth.ts';
 import { handleStickers } from './stickers.ts';
 
 export { Notebook } from './notebook.ts';
@@ -18,6 +20,27 @@ export default {
 
     if (pathname.startsWith('/api/auth/')) {
       return handleAuth(request, env);
+    }
+
+    if (
+      pathname.startsWith('/.well-known/oauth-') ||
+      pathname.startsWith('/oauth/') ||
+      pathname.startsWith('/api/oauth/')
+    ) {
+      return handleOAuth(request, env, notebookOf);
+    }
+
+    if (pathname === '/connect') {
+      // The consent page must not load inside another site's frame, where a click could be tricked.
+      const page = await env.ASSETS.fetch(new URL('/', request.url));
+      const response = new Response(page.body, page);
+      response.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+      response.headers.set('X-Frame-Options', 'DENY');
+      return response;
+    }
+
+    if (pathname === '/mcp') {
+      return handleMcp(request, await bearerGrant(request, env), notebookOf);
     }
 
     if (pathname.startsWith('/api/calendar/')) {

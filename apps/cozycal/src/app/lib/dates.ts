@@ -1,10 +1,10 @@
+import { IsoDate as IsoDateSchema } from '../../shared/records.ts';
+
 /** Calendar days travel as `YYYY-MM-DD` strings in their local time zone. */
 export type IsoDate = string;
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 export function isIsoDate(value: string): value is IsoDate {
-  return ISO_DATE.test(value) && toIsoDate(toLocalDate(value)) === value;
+  return IsoDateSchema.safeParse(value).success;
 }
 
 export function toIsoDate(date: Date): IsoDate {

@@ -4,12 +4,12 @@ import type { FormEvent } from 'react';
 
 import { useSyncStatus } from '../sync/status.ts';
 import { DataCard, DisplayCard } from './Display.tsx';
-import { CalendarCard, RemindersCard } from './Extras.tsx';
+import { AssistantsCard, CalendarCard, RemindersCard } from './Extras.tsx';
 import { AccountError, register, signIn, signOut, useAccount } from './session.ts';
 
 type Panel = 'choices' | 'signup' | 'recover';
 
-function explain(error: unknown): string {
+export function explain(error: unknown): string {
   if (error instanceof AccountError && error.code === 'wrong_code') {
     return "Ce code n'est pas le bon.";
   }
@@ -77,6 +77,7 @@ function SignedIn() {
       </button>
       <RemindersCard />
       <CalendarCard />
+      <AssistantsCard />
     </>
   );
 }

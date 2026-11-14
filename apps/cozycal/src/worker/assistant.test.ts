@@ -1,0 +1,363 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { COLLECTIONS, rowKey } from '../shared/records.ts';
+import type { Block, DayNote, RowOf, Subject, Task } from '../shared/records.ts';
+import { runTool } from './assistant.ts';
+import type { Book, DateFilter, Readable, ToolOutcome, Writable } from './assistant.ts';
+
+type Rows = Partial<Record<Readable, Record<string, unknown>[]>>;
+
+const inDay = (row: { date?: string }, on?: DateFilter) =>
+  !on ||
+  ('date' in on && row.date === on.date) ||
+  ('until' in on && (row.date ?? '') <= on.until) ||
+  ('from' in on && (row.date ?? '') >= on.from && (row.date ?? '') <= on.to);
+
+/** Their notebook in memory. A call's writes land only when the call succeeds, as in the Notebook. */
+function notebook(initial: Rows, today = '2026-11-14') {
+  const stored = new Map<string, Map<string, unknown>>();
+  for (const [collection, rows] of Object.entries(initial)) {
+    const name = collection as Readable;
+    stored.set(name, new Map(rows.map((row) => [rowKey(name, row as never), row])));
+  }
+  let ids = 0;
+
+  function call(name: string, args?: unknown): ToolOutcome {
+    const writes: Array<{ c: Writable; k: string; v: unknown }> = [];
+    const book: Book = {
+      today,
+      timeZone: 'Europe/Paris',
+      now: 1000,
+      rows<C extends Readable>(collection: C, on?: DateFilter) {
+        const current = new Map(stored.get(collection));
+        for (const write of writes) if (write.c === collection) current.set(write.k, write.v);
+        return [...current.values()].filter(
+          (row) => row && inDay(row as { date?: string }, on),
+        ) as RowOf<C>[];
+      },
+      row<C extends Readable>(collection: C, key: string) {
+        return (book.rows(collection).find((row) => rowKey(collection, row) === key) ??
+          null) as RowOf<C> | null;
+      },
+      put(collection, row) {
+        writes.push({
+          c: collection,
+          k: rowKey(collection, row),
+          v: COLLECTIONS[collection].schema.parse(row),
+        });
+      },
+      remove(collection, key) {
+        writes.push({ c: collection, k: key, v: null });
+      },
+      newId: () => `new-${(ids += 1)}`,
+    };
+    const outcome = runTool(name, args, book);
+    if (outcome.ok) {
+      for (const write of writes) {
+        const rows = stored.get(write.c) ?? new Map<string, unknown>();
+        if (write.v === null) rows.delete(write.k);
+        else rows.set(write.k, write.v);
+        stored.set(write.c, rows);
+      }
+    }
+    return outcome;
+  }
+
+  const all = <C extends Readable>(collection: C) =>
+    [...(stored.get(collection)?.values() ?? [])] as RowOf<C>[];
+  return { call, all };
+}
+
+function data(outcome: ToolOutcome): Record<string, unknown> {
+  assert.ok(outcome.ok, outcome.ok ? '' : outcome.message);
+  return outcome.data as Record<string, unknown>;
+}
+
+function refused(outcome: ToolOutcome): string {
+  assert.ok(!outcome.ok, 'the call should have been refused');
+  return outcome.message;
+}
+
+const maths: Subject = { id: 's-maths', name: 'Maths', color: 'mint', createdAt: 1 };
+const french: Subject = { id: 's-fr', name: 'Français', color: 'pink', createdAt: 2 };
+const block = (fields: Partial<Block>): Block => ({
+  id: 'b1',
+  date: '2026-11-14',
+  start: 600,
+  end: 660,
+  title: '',
+  subjectId: null,
+  remind: false,
+  ...fields,
+});
+const task = (fields: Partial<Task>): Task => ({
+  id: 't1',
+  date: '2026-11-14',
+  title: 'Lire',
+  done: false,
+  priority: null,
+  createdAt: 1,
+  ...fields,
+});
+
+test('a day shows them blocks in order with clock times, priorities first, the note and today', () => {
+  const { call } = notebook({
+    subjects: [maths],
+    blocks: [
+      block({ id: 'late', start: 840, end: 900, subjectId: 's-maths', title: 'Révision' }),
+      block({ id: 'early', start: 540, end: 570 }),
+      block({ id: 'other-day', date: '2026-11-15' }),
+    ],
+    tasks: [
+      task({ id: 'plain', createdAt: 1 }),
+      task({ id: 'second', priority: 2, createdAt: 2 }),
+      task({ id: 'first', priority: 1, createdAt: 3 }),
+    ],
+    dayNotes: [{ date: '2026-11-14', mood: 4, proud: 'Fini', grateful: '', brainDump: '' }],
+  });
+  const day = data(call('get_day', {}));
+  assert.equal(day.today, '2026-11-14');
+  assert.equal(day.timeZone, 'Europe/Paris');
+  assert.equal(day.weekday, 'samedi');
+  assert.deepEqual(day.blocks, [
+    {
+      id: 'early',
+      date: '2026-11-14',
+      start: '09:00',
+      end: '09:30',
+      title: '',
+      subject: null,
+      remind: false,
+    },
+    {
+      id: 'late',
+      date: '2026-11-14',
+      start: '14:00',
+      end: '15:00',
+      title: 'Révision',
+      subject: 'Maths',
+      remind: false,
+    },
+  ]);
+  assert.deepEqual(
+    (day.tasks as Task[]).map((entry) => entry.id),
+    ['first', 'second', 'plain'],
+  );
+  assert.deepEqual(day.note, { mood: 4, proud: 'Fini', grateful: '', brainDump: '' });
+});
+
+test('a block from before reminders existed reads as having no reminder', () => {
+  const { remind: _, ...legacy } = block({});
+  const { call } = notebook({ blocks: [legacy] });
+  const day = data(call('get_day', { date: '2026-11-14' }));
+  assert.equal((day.blocks as { remind: boolean }[])[0]?.remind, false);
+});
+
+test('a week runs from Monday to Sunday around the given day', () => {
+  const { call } = notebook({
+    blocks: [block({ date: '2026-11-09' }), block({ id: 'b2', date: '2026-11-16' })],
+  });
+  const week = data(call('get_week', { date: '2026-11-14' }));
+  const days = week.days as { date: string; weekday: string; blocks: unknown[] }[];
+  assert.deepEqual(
+    days.map((day) => `${day.weekday} ${day.date}`),
+    [
+      'lundi 2026-11-09',
+      'mardi 2026-11-10',
+      'mercredi 2026-11-11',
+      'jeudi 2026-11-12',
+      'vendredi 2026-11-13',
+      'samedi 2026-11-14',
+      'dimanche 2026-11-15',
+    ],
+  );
+  assert.equal(days[0]?.blocks.length, 1);
+  assert.equal(
+    days.reduce((sum, day) => sum + day.blocks.length, 0),
+    1,
+  );
+});
+
+test('open tasks are the unticked ones up to today, oldest first, with the late ones marked', () => {
+  const { call } = notebook({
+    tasks: [
+      task({ id: 'today', date: '2026-11-14' }),
+      task({ id: 'old', date: '2026-11-10' }),
+      task({ id: 'ticked', date: '2026-11-12', done: true }),
+      task({ id: 'tomorrow', date: '2026-11-15' }),
+    ],
+  });
+  const open = data(call('list_open_tasks', {}));
+  assert.deepEqual(
+    (open.tasks as { id: string; late?: true }[]).map((entry) => [entry.id, entry.late ?? false]),
+    [
+      ['old', true],
+      ['today', false],
+    ],
+  );
+});
+
+test('adding a block stores minutes and finds their subject whatever the case or accents', () => {
+  const { call, all } = notebook({ subjects: [maths, french] });
+  const added = data(
+    call('add_block', { date: '2026-11-15', start: '14:00', end: '15:30', subject: 'francais' }),
+  );
+  assert.deepEqual(added.block, {
+    id: 'new-1',
+    date: '2026-11-15',
+    start: '14:00',
+    end: '15:30',
+    title: '',
+    subject: 'Français',
+    remind: false,
+  });
+  assert.deepEqual(all('blocks'), [
+    {
+      id: 'new-1',
+      date: '2026-11-15',
+      start: 840,
+      end: 930,
+      title: '',
+      subjectId: 's-fr',
+      remind: false,
+    },
+  ]);
+});
+
+test('adding the same block again returns the first one and adds nothing', () => {
+  const { call, all } = notebook({ subjects: [maths] });
+  const args = {
+    date: '2026-11-15',
+    start: '14:00',
+    end: '15:00',
+    title: 'Révision',
+    subject: 'Maths',
+  };
+  const first = data(call('add_block', args));
+  const again = data(call('add_block', args));
+  assert.deepEqual(again, first);
+  assert.equal(all('blocks').length, 1);
+});
+
+test('a block with an unknown subject, or ending before it starts, is refused and nothing changes', () => {
+  const { call, all } = notebook({ subjects: [maths] });
+  assert.match(
+    refused(
+      call('add_block', { date: '2026-11-15', start: '14:00', end: '15:00', subject: 'Chimie' }),
+    ),
+    /Chimie.*Maths/,
+  );
+  refused(call('add_block', { date: '2026-11-15', start: '15:00', end: '14:00' }));
+  assert.deepEqual(all('blocks'), []);
+});
+
+test('arguments the tool does not know, or in the wrong shape, are explained in French', () => {
+  const { call } = notebook({});
+  assert.match(
+    refused(call('add_block', { date: '2026-11-15', start: '14h', end: '15:00' })),
+    /start/,
+  );
+  assert.match(refused(call('get_day', { day: 'demain' })), /Arguments invalides.*non reconnue/);
+  assert.match(refused(call('get_day', { date: '2026-02-30' })), /date/);
+  assert.match(refused(call('wipe_everything', {})), /Outil inconnu/);
+});
+
+test('updating a block changes only the given fields and keeps fields it does not know', () => {
+  const stored = { ...block({ subjectId: 's-maths', title: 'Révision' }), sticker: 'star' };
+  const { call, all } = notebook({ subjects: [maths], blocks: [stored] });
+  data(call('update_block', { id: 'b1', start: '09:30', subject: null }));
+  assert.deepEqual(all('blocks'), [{ ...stored, start: 570, subjectId: null }]);
+  refused(call('update_block', { id: 'b1', end: '09:00' }));
+  refused(call('update_block', { id: 'nope', title: 'x' }));
+});
+
+test('deleting a block removes it, and an unknown one is refused', () => {
+  const { call, all } = notebook({ blocks: [block({})] });
+  assert.deepEqual(data(call('delete_block', { id: 'b1' })), { deleted: 'b1' });
+  assert.deepEqual(all('blocks'), []);
+  refused(call('delete_block', { id: 'b1' }));
+});
+
+test('a task goes on today by default, and a retried add returns the same task', () => {
+  const { call, all } = notebook({});
+  const first = data(call('add_task', { title: '  Appeler mamie ' }));
+  assert.deepEqual(first.task, {
+    id: 'new-1',
+    date: '2026-11-14',
+    title: 'Appeler mamie',
+    done: false,
+    priority: null,
+  });
+  assert.deepEqual(data(call('add_task', { title: 'Appeler mamie' })), first);
+  assert.equal(all('tasks').length, 1);
+});
+
+test('a priority place already taken that day is refused', () => {
+  const { call, all } = notebook({ tasks: [task({ priority: 1 })] });
+  assert.match(refused(call('add_task', { title: 'Autre', priority: 1 })), /priorité 1/);
+  data(call('add_task', { title: 'Autre', priority: 2 }));
+  assert.equal(all('tasks').length, 2);
+});
+
+test('ticking a task, and moving it to a day where its place is taken makes it a plain task', () => {
+  const { call, all } = notebook({
+    tasks: [
+      task({ id: 'mine', priority: 1 }),
+      task({ id: 'there', date: '2026-11-16', priority: 1 }),
+    ],
+  });
+  data(call('update_task', { id: 'mine', done: true }));
+  assert.equal(all('tasks').find((entry) => entry.id === 'mine')?.done, true);
+  const moved = data(call('update_task', { id: 'mine', date: '2026-11-16' }));
+  assert.equal((moved.task as Task).priority, null);
+  refused(call('update_task', { id: 'mine', priority: 1 }));
+  assert.equal(all('tasks').find((entry) => entry.id === 'mine')?.priority, null);
+});
+
+test('deleting a task removes it', () => {
+  const { call, all } = notebook({ tasks: [task({})] });
+  data(call('delete_task', { id: 't1' }));
+  assert.deepEqual(all('tasks'), []);
+});
+
+test('the day note grows on a new line, never loses their words, and a retry adds nothing', () => {
+  const note: DayNote = {
+    date: '2026-11-14',
+    mood: null,
+    proud: 'Mon exposé',
+    grateful: '',
+    brainDump: '',
+  };
+  const { call, all } = notebook({ dayNotes: [note] });
+  data(call('add_to_day_note', { proud: 'Trois pages lues', mood: 4 }));
+  data(call('add_to_day_note', { proud: 'Trois pages lues' }));
+  data(call('add_to_day_note', { grateful: 'Le soleil' }));
+  assert.deepEqual(all('dayNotes'), [
+    {
+      date: '2026-11-14',
+      mood: 4,
+      proud: 'Mon exposé\nTrois pages lues',
+      grateful: 'Le soleil',
+      brainDump: '',
+    },
+  ]);
+  refused(call('add_to_day_note', {}));
+});
+
+test('a note for a day with none yet is created', () => {
+  const { call, all } = notebook({});
+  data(call('add_to_day_note', { date: '2026-11-20', brainDump: 'Acheter des feutres' }));
+  assert.deepEqual(all('dayNotes'), [
+    { date: '2026-11-20', mood: null, proud: '', grateful: '', brainDump: 'Acheter des feutres' },
+  ]);
+});
+
+test('a block off the quarter hour, which their editor cannot show, is refused', () => {
+  const { call, all } = notebook({});
+  assert.match(
+    refused(call('add_block', { date: '2026-11-15', start: '09:07', end: '09:08' })),
+    /start/,
+  );
+  assert.deepEqual(all('blocks'), []);
+});

@@ -5,13 +5,13 @@ description: "Check a change to Cozycal's device sync against its TLA+ model: th
 
 # Verify sync
 
-The roadmap promise is that they can "trust that both devices show the same thing". A TLA+ model of the sync protocol, `verification/sync/Sync.tla`, checks that promise with the TLC model checker. TLC tries every order of steps: two devices, the Notebook, edits, pushes, acks, live updates, catch-ups and lost connections. A test checks only the orders someone wrote down.
+The roadmap promise is that they can "trust that both devices show the same thing". A TLA+ model of the sync protocol, `verification/sync/Sync.tla`, checks that promise with the TLC model checker. TLC tries every order of steps: two devices, the Notebook, edits, assistant writes, pushes, acks, live updates, catch-ups and lost connections. A test checks only the orders someone wrote down.
 
 ## What is checked
 
 | Rule               | In plain words                                                                                                                                                     | The harm when it breaks                                                            |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| `NoLostEdit`       | Their newest edit of a row is always either in the Notebook or still waiting to be sent on the device where they made it.                                             | Something they wrote disappears from every device.                                  |
+| `NoLostEdit`       | Their newest edit of a row, or one an assistant made for them, is always either in the Notebook or still waiting to be sent on the device where they made it.          | Something they wrote disappears from every device.                                  |
 | `DirtyMatchesMeta` | The engine's `dirty` set always equals what `reconcile()` would rebuild from `meta` and their collections.                                                           | After an app restart, a change is never sent, or is sent again in the wrong state. |
 | `Converged`        | Once sync is quiet (both devices online, nothing to send, nothing on the wire), both devices show every row as the Notebook holds it, and that is their newest edit. | Their iPad and iPhone show different plans, and nothing ever fixes it.               |
 
@@ -38,13 +38,14 @@ The model describes the code at the sync commit. Covered code:
 | `src/app/sync/engine.ts` `reconcile`, `track`                                     | `DirtyMatchesMeta` (a restart acts like a reconnect while this holds) |
 | `src/worker/notebook.ts` `fetch`, `webSocketClose`                                | `DeviceConnects`, `ConnectionDrops`, how messages are routed          |
 | `src/worker/notebook.ts` `webSocketMessage` (hello), `sendSince`, `SocketState`   | `ServerHandlesHello`, the `caughtUp` variable                         |
-| `src/worker/notebook.ts` `acceptPush`                                             | `ServerHandlesPush`                                                   |
+| `src/worker/notebook.ts` `acceptPush`, `commit` (called with a sender socket)     | `ServerHandlesPush`                                                   |
+| `src/worker/notebook.ts` `callTool`, `ToolBook.syncRows`, `commit(rows, null)`    | `AssistantWrites`                                                     |
 | `src/shared/protocol.ts` `ClientMessage`, `ServerMessage`, `SyncRow`, `ServerRow` | the message records in every action                                   |
 
-Sync commit: `1ea9448512d9203d9610b34faf615a06c6225dcd`. To see what changed in covered code since then:
+Sync commit: `4ac1cddc5d1b7e7af1afd045c879fbe69c69bc5b`. To see what changed in covered code since then:
 
 ```sh
-git diff 1ea9448512d9203d9610b34faf615a06c6225dcd -- src/app/sync/engine.ts src/app/sync/rows.ts src/shared/protocol.ts src/worker/notebook.ts
+git diff 4ac1cddc5d1b7e7af1afd045c879fbe69c69bc5b -- src/app/sync/engine.ts src/app/sync/rows.ts src/shared/protocol.ts src/worker/notebook.ts
 ```
 
 A change counts when it alters what one of the functions above does to sync state or messages. Changes to reminders, `calendar`, `ping` and the `REMINDING` alarm in `notebook.ts`, to `metaStore.ts`, or to `status.ts` do not count. Neither do `hashRow` and `plainRow`, which the model takes to be a perfect fingerprint.
@@ -107,10 +108,11 @@ The model is written by hand from the code, so TLC checks only what `Sync.tla` s
 
 ## Scope and assumptions
 
-- The bounds are 2 devices, 2 rows, 3 edits and 2 lost connections. A pass covers every order of steps within them, not beyond them.
+- The bounds are 2 devices, 2 rows, 3 edits and 2 lost connections. Assistant writes count against the same 3 edits. A pass covers every order of steps within them, not beyond them.
+- An assistant write gets `u = max(now, storedU + 1)`. With the model's agreed clocks, `now` is always the larger, so TLC never takes the `storedU + 1` branch. That branch matters only when a device clock runs ahead of the server's; `pnpm smoke` checks it against the real Notebook.
 - Device clocks agree, and every edit gets a later time than the edit before it. With real clock skew, last-write-wins picks the edit with the later device clock, which may not be their latest edit. That is the design, and it is not checked.
 - A WebSocket delivers in order and loses only what is in flight when it closes. A lost connection is modeled from the device side; the Notebook's view of a dead socket is folded into the same step.
 - One catch-up page: `PULL_PAGE` (500) and `PUSH_BATCH` (200) are never reached.
 - `hashRow` never collides, and `$`-prefixed fields are ignored, as `plainRow` does.
-- Not modeled: `metaStore.ts`'s 50 ms delayed write and an app crash between writes; sign-out and account switch (`stopSync`, `MetaStore.reset`); rows that were already on the device before sign-in (`reconcile` giving `updatedAt: 0`); reminders and the alarm; images in R2. An app restart is covered as a reconnect, because `DirtyMatchesMeta` holds.
+- Not modeled: what a tool decides (assistant.ts), only that it writes one row; `metaStore.ts`'s 50 ms delayed write and an app crash between writes; sign-out and account switch (`stopSync`, `MetaStore.reset`); rows that were already on the device before sign-in (`reconcile` giving `updatedAt: 0`); reminders and the alarm; images in R2. An app restart is covered as a reconnect, because `DirtyMatchesMeta` holds.
 - Liveness ("sync eventually becomes quiet") is not checked. `Converged` speaks only about quiet states.

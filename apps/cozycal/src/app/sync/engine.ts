@@ -1,5 +1,6 @@
 import { PUSH_BATCH } from '../../shared/protocol.ts';
 import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../../shared/protocol.ts';
+import type { CollectionName } from '../../shared/records.ts';
 import {
   assets,
   blocks,
@@ -49,7 +50,7 @@ const COLLECTIONS: Record<string, Syncable> = {
   assets: assets as unknown as Syncable,
   settings: settings as unknown as Syncable,
   strokes: strokes as unknown as Syncable,
-};
+} satisfies Record<CollectionName, Syncable>;
 
 const SEPARATOR = '\n';
 const metaKey = (collection: string, key: string) => `${collection}${SEPARATOR}${key}`;

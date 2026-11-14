@@ -161,3 +161,97 @@ export function CalendarCard() {
     </section>
   );
 }
+
+type Grant = { id: string; assistant: string; since: number };
+
+async function grants(): Promise<Grant[]> {
+  const response = await fetch('/api/oauth/grants');
+  if (!response.ok) throw new Error(`grants ${response.status}`);
+  return ((await response.json()) as { grants: Grant[] }).grants;
+}
+
+function sinceDay(time: number): string {
+  const day = new Date(time);
+  return day.toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    ...(day.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+  });
+}
+
+export function AssistantsCard() {
+  // `undefined` until the server has answered.
+  const [list, setList] = useState<Grant[] | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    let current = true;
+    grants()
+      .then((next) => {
+        if (current) setList(next);
+      })
+      .catch(() => {
+        if (current) setNote('Impossible de joindre le serveur pour le moment.');
+      });
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  // ChatGPT gets one grant each time it connects, so they sees one line per assistant.
+  const assistants = new Map<string, { since: number; ids: string[] }>();
+  for (const grant of list ?? []) {
+    const held = assistants.get(grant.assistant) ?? { since: grant.since, ids: [] };
+    held.ids.push(grant.id);
+    assistants.set(grant.assistant, held);
+  }
+
+  function disconnect(assistant: string, ids: string[]) {
+    setBusy(true);
+    setNote('');
+    Promise.all(
+      ids.map(async (id) => {
+        const response = await fetch(`/api/oauth/grants/${id}`, { method: 'DELETE' });
+        if (!response.ok) throw new Error(`grant ${response.status}`);
+      }),
+    )
+      .then(grants)
+      .then((next) => {
+        setList(next);
+        setNote(`${assistant} est déconnecté.`);
+      })
+      .catch(() => setNote("Ça n'a pas marché. Réessaie dans un instant."))
+      .finally(() => setBusy(false));
+  }
+
+  return (
+    <section className="card extras-card" aria-labelledby="assistants-title">
+      <h2 id="assistants-title" className="card-title">
+        Assistants
+      </h2>
+      {list?.length === 0 && (
+        <p className="account-text">
+          Tu peux relier Cozycal à ChatGPT. Tu pourras lui demander ton programme, ou lui faire
+          ajouter des tâches. Ça se lance depuis ChatGPT.
+        </p>
+      )}
+      {[...assistants].map(([assistant, held]) => (
+        <div key={assistant} className="account-actions">
+          <p className="account-text">
+            {assistant} peut voir et modifier ton agenda depuis le {sinceDay(held.since)}.
+          </p>
+          <button
+            type="button"
+            className="button button-soft button-large"
+            disabled={busy}
+            onClick={() => disconnect(assistant, held.ids)}
+          >
+            Déconnecter {assistant}
+          </button>
+        </div>
+      ))}
+      <output className="account-message">{note}</output>
+    </section>
+  );
+}

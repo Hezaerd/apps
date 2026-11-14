@@ -4,7 +4,7 @@
 (*                                                                         *)
 (*   Device side: src/app/sync/engine.ts and src/app/sync/rows.ts          *)
 (*   Server side: src/worker/notebook.ts (fetch, webSocketMessage,         *)
-(*                sendSince, acceptPush)                                   *)
+(*                sendSince, acceptPush, commit, callTool)                 *)
 (*   Wire format: src/shared/protocol.ts                                   *)
 (*                                                                         *)
 (* Each action below names the function it models. One action is one     *)
@@ -63,6 +63,8 @@ Merge(m, h, rh, ru) ==
     ELSE "take-remote"
 
 AtOf(m) == IF m = None THEN 0 ELSE m.at
+
+Max(a, b) == IF a > b THEN a ELSE b
 
 ServerVal(k) == IF store[k] = None THEN Del ELSE store[k].v
 MaxSeq == LET ss == {store[k].s : k \in {j \in Keys : store[j] # None}}
@@ -214,11 +216,12 @@ ServerHandlesHello(d) ==
     /\ caughtUp' = [caughtUp EXCEPT ![d] = TRUE]
     /\ UNCHANGED <<dev, store, now, drops, latest>>
 
-(* notebook.ts acceptPush(sender, id, incoming), in one db.transaction  *)
-(* (Drizzle runs it as ctx.storage.transactionSync): a                   *)
-(* row is refused when the stored one has a larger u; every other row    *)
-(* gets the next seq. Then the ack to the sender, and the accepted rows  *)
-(* to every other socket in ctx.getWebSockets() that is caughtUp.        *)
+(* notebook.ts acceptPush(sender, id, incoming), which calls             *)
+(* commit(incoming, sender): in one db.transaction (Drizzle runs it as   *)
+(* ctx.storage.transactionSync), a row is refused when the stored one    *)
+(* has a larger u; every other row gets the next seq. Then the accepted  *)
+(* rows to every other socket in ctx.getWebSockets() that is caughtUp,   *)
+(* and the ack to the sender.                                            *)
 ServerHandlesPush(d) ==
     /\ toSrv[d] # <<>>
     /\ LET msg      == Head(toSrv[d])
@@ -246,17 +249,40 @@ ServerHandlesPush(d) ==
     /\ toSrv' = [toSrv EXCEPT ![d] = Tail(@)]
     /\ UNCHANGED <<dev, caughtUp, now, drops, latest>>
 
+(* notebook.ts callTool(name, args), a tool that writes row k: in one    *)
+(* turn the tool reads the stored row, then commit(rows, null) stores    *)
+(* its write at u = max(now, storedU + 1). With no sender there is no    *)
+(* ack: every caughtUp socket gets the live update. A delete tool        *)
+(* refuses a row that does not exist. The write is made on their behalf,   *)
+(* so it is their newest edit of k.                                        *)
+AssistantWrites(k, c) ==
+    /\ now < MaxEdits
+    /\ LET t      == now + 1
+           new    == IF c = "write" THEN t ELSE Del
+           u      == IF store[k] = None THEN t ELSE Max(t, store[k].u + 1)
+           s      == MaxSeq + 1
+           update == [t |-> "rows", rows |-> {[k |-> k, v |-> new, u |-> u, s |-> s]},
+                      cursor |-> s]
+       IN /\ c = "delete" => ServerVal(k) # Del
+          /\ store' = [store EXCEPT ![k] = [v |-> new, u |-> u, s |-> s]]
+          /\ toDev' = [e \in Devices |->
+                         IF caughtUp[e] THEN Append(toDev[e], update) ELSE toDev[e]]
+          /\ now'    = t
+          /\ latest' = [latest EXCEPT ![k] = new]
+    /\ UNCHANGED <<dev, caughtUp, toSrv, drops>>
+
 -----------------------------------------------------------------------------
 Next ==
-    \E d \in Devices :
-        \/ \E k \in Keys, c \in {"write", "delete"} : YouEdit(d, k, c)
-        \/ DeviceConnects(d)
-        \/ ConnectionDrops(d)
-        \/ DevicePushes(d)
-        \/ DeviceGetsRows(d)
-        \/ DeviceGetsAck(d)
-        \/ ServerHandlesHello(d)
-        \/ ServerHandlesPush(d)
+    \/ \E d \in Devices :
+           \/ \E k \in Keys, c \in {"write", "delete"} : YouEdit(d, k, c)
+           \/ DeviceConnects(d)
+           \/ ConnectionDrops(d)
+           \/ DevicePushes(d)
+           \/ DeviceGetsRows(d)
+           \/ DeviceGetsAck(d)
+           \/ ServerHandlesHello(d)
+           \/ ServerHandlesPush(d)
+    \/ \E k \in Keys, c \in {"write", "delete"} : AssistantWrites(k, c)
 
 Spec == Init /\ [][Next]_vars
 

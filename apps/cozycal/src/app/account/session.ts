@@ -90,10 +90,18 @@ export async function register(
   return recoveryCode;
 }
 
-export async function signIn(): Promise<void> {
+/**
+ * Signs in with them passkey without starting sync. The /connect page often runs in a browser they
+ * only uses for that, which should not download their whole notebook.
+ */
+export async function proveIdentity(): Promise<void> {
   const optionsJSON = await post<Authentication>('/login/options');
   const response = await startAuthentication({ optionsJSON });
   await post('/login/verify', { response });
+}
+
+export async function signIn(): Promise<void> {
+  await proveIdentity();
   await refreshAccount();
 }
 

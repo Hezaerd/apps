@@ -36,7 +36,7 @@ function parseDevice(body: unknown): PushDevice | null {
   return { endpoint: subscription.endpoint, p256dh: keys.p256dh, auth: keys.auth };
 }
 
-function validTimeZone(value: unknown): value is string {
+export function validTimeZone(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone !== '';

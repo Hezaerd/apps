@@ -1233,6 +1233,11 @@ a.button {
   margin: 0;
 }
 
+.connect-scope {
+  display: grid;
+  gap: 10px;
+}
+
 .account-message {
   min-height: 1.5em;
   color: var(--accent);

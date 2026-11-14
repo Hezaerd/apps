@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as FocusRouteImport } from './routes/focus'
 import { Route as DayDateRouteImport } from './routes/day.$date'
 import { Route as MonthMonthRouteImport } from './routes/month.$month'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectRoute = ConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FocusRoute = FocusRouteImport.update({
@@ -50,6 +56,7 @@ const WeekWeekRoute = WeekWeekRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/connect': typeof ConnectRoute
   '/focus': typeof FocusRoute
   '/day/$date': typeof DayDateRoute
   '/month/$month': typeof MonthMonthRoute
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/connect': typeof ConnectRoute
   '/focus': typeof FocusRoute
   '/day/$date': typeof DayDateRoute
   '/month/$month': typeof MonthMonthRoute
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/connect': typeof ConnectRoute
   '/focus': typeof FocusRoute
   '/day/$date': typeof DayDateRoute
   '/month/$month': typeof MonthMonthRoute
@@ -75,14 +84,27 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/account' | '/focus' | '/day/$date' | '/month/$month' | '/week/$week'
+    | '/'
+    | '/account'
+    | '/connect'
+    | '/focus'
+    | '/day/$date'
+    | '/month/$month'
+    | '/week/$week'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/account' | '/focus' | '/day/$date' | '/month/$month' | '/week/$week'
+    | '/'
+    | '/account'
+    | '/connect'
+    | '/focus'
+    | '/day/$date'
+    | '/month/$month'
+    | '/week/$week'
   id:
     | '__root__'
     | '/'
     | '/account'
+    | '/connect'
     | '/focus'
     | '/day/$date'
     | '/month/$month'
@@ -92,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
+  ConnectRoute: typeof ConnectRoute
   FocusRoute: typeof FocusRoute
   DayDateRoute: typeof DayDateRoute
   MonthMonthRoute: typeof MonthMonthRoute
@@ -112,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect': {
+      id: '/connect'
+      path: '/connect'
+      fullPath: '/connect'
+      preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/focus': {
@@ -148,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
+  ConnectRoute: ConnectRoute,
   FocusRoute: FocusRoute,
   DayDateRoute: DayDateRoute,
   MonthMonthRoute: MonthMonthRoute,

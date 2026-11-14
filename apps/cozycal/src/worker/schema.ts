@@ -40,3 +40,47 @@ export const feeds = sqliteTable('feeds', {
     .references(() => users.id, { onDelete: 'cascade' }),
   token: text('token').notNull().unique(),
 });
+
+/**
+ * Assistants that registered themselves: RFC 7591 registrations (random id) and client ID
+ * metadata documents (the id is the document URL, fetched again after a day). Every row's
+ * redirect URIs were trusted when it was written.
+ */
+export const oauthClients = sqliteTable('oauth_clients', {
+  id: text('id').primaryKey(),
+  kind: text('kind', { enum: ['registered', 'metadata'] }).notNull(),
+  redirectUris: text('redirect_uris', { mode: 'json' }).$type<string[]>().notNull(),
+  fetchedAt: integer('fetched_at').notNull(),
+});
+
+/**
+ * One connection they approved: first its code, then its tokens. Deleting the row disconnects the
+ * assistant at once. Secrets are stored as SHA-256 hashes, like `auth_sessions`.
+ */
+export const oauthGrants = sqliteTable('oauth_grants', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  clientId: text('client_id').notNull(),
+  /** The trusted name at consent time, such as ChatGPT. */
+  assistant: text('assistant').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  resource: text('resource').notNull(),
+  codeHash: text('code_hash').unique(),
+  codeChallenge: text('code_challenge').notNull(),
+  codeExpiresAt: integer('code_expires_at').notNull(),
+  accessHash: text('access_hash').unique(),
+  accessExpiresAt: integer('access_expires_at'),
+  refreshHash: text('refresh_hash').unique(),
+  refreshExpiresAt: integer('refresh_expires_at'),
+  createdAt: integer('created_at').notNull(),
+});
+
+/** Refresh tokens already exchanged. One presented again means it leaked: the grant ends. */
+export const oauthSpentRefreshTokens = sqliteTable('oauth_spent_refresh_tokens', {
+  hash: text('hash').primaryKey(),
+  grantId: text('grant_id')
+    .notNull()
+    .references(() => oauthGrants.id, { onDelete: 'cascade' }),
+});
