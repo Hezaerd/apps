@@ -67,7 +67,7 @@ export async function handleMcp(
 ): Promise<Response> {
   const { origin } = new URL(request.url);
   const from = request.headers.get('Origin');
-  // No web page may call this endpoint (DNS rebinding); ChatGPT calls it server to server.
+  // No web page may call this endpoint (DNS rebinding); assistants call it server to server.
   if (from !== null && from !== origin) return failure(null, -32600, 'Forbidden origin', 403);
   if (request.method !== 'POST')
     return new Response(null, { status: 405, headers: { Allow: 'POST' } });

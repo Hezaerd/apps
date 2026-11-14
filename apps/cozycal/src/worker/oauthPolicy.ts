@@ -6,6 +6,7 @@
  * One kind of client: public, PKCE S256, no client authentication. One scope, `notebook`. One
  * resource, `<origin>/mcp`. The issuer is the origin.
  */
+import type { Destination } from '../shared/destination.ts';
 
 export const SCOPE = 'notebook';
 export const ACCESS_SECONDS = 60 * 60;
@@ -15,43 +16,11 @@ export const CODE_SECONDS = 60;
 /** A client ID metadata document is fetched again after this long. */
 export const METADATA_SECONDS = 24 * 60 * 60;
 
-export interface TrustedClient {
-  /** What the consent and account pages call it, whatever the client says its name is. */
-  name: string;
-  redirects: ReadonlyArray<{ exact: string } | { segmentUnder: string } | { loopback: true }>;
-  /** Client ID metadata documents this assistant publishes; only these are ever fetched. */
-  metadataDocument: RegExp | null;
-}
-
-/**
- * The assistants they can connect. The redirect URI decides who receives the code, so a client is
- * known by its redirect URIs, never by the name it gives itself. This restricts where a code can
- * go; it does not stop someone sending their a link.
- *
- * ChatGPT (developers.openai.com/plugins/build/auth): with RFC 9207 `iss` advertised it uses the
- * stable redirect URI and the stable metadata document; otherwise one per connector callback.
- */
-export const TRUSTED_CLIENTS: readonly TrustedClient[] = [
-  {
-    name: 'ChatGPT',
-    redirects: [
-      { exact: 'https://chatgpt.com/connector_platform_oauth_redirect' },
-      { segmentUnder: 'https://chatgpt.com/connector/oauth/' },
-    ],
-    metadataDocument: /^https:\/\/chatgpt\.com\/oauth\/(?:[\w-]+\/)?client\.json$/,
-  },
-];
-
-/** Local development only: MCP Inspector, SDK clients and the smoke script redirect to loopback. */
-const DEV_CLIENT: TrustedClient = {
-  name: 'Client de test',
-  redirects: [{ loopback: true }],
-  metadataDocument: null,
-};
-
-const isLocal = (origin: string) => {
-  const { hostname } = new URL(origin);
-  return hostname === 'localhost' || hostname === '127.0.0.1';
+/** The redirect host decides the name, never client_name. */
+const KNOWN_HOSTS: Readonly<Record<string, string>> = {
+  'chatgpt.com': 'ChatGPT',
+  'claude.ai': 'Claude',
+  'claude.com': 'Claude',
 };
 
 function parseUrl(value: string): URL | null {
@@ -62,40 +31,59 @@ function parseUrl(value: string): URL | null {
   }
 }
 
-/** The trusted client a redirect URI belongs to, or null. */
-export function trustedRedirect(redirectUri: string, origin: string): TrustedClient | null {
+const isLoopback = (url: URL) =>
+  url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+
+export function destinationOf(redirectUri: string): Destination | null {
   const url = parseUrl(redirectUri);
-  if (!url || url.username || url.password || url.hash) return null;
-  const candidates = isLocal(origin) ? [...TRUSTED_CLIENTS, DEV_CLIENT] : TRUSTED_CLIENTS;
-  for (const client of candidates) {
-    for (const rule of client.redirects) {
-      if ('exact' in rule && redirectUri === rule.exact) return client;
-      if (
-        'segmentUnder' in rule &&
-        redirectUri.startsWith(rule.segmentUnder) &&
-        /^[\w-]+$/.test(redirectUri.slice(rule.segmentUnder.length))
-      ) {
-        return client;
-      }
-      if (
-        'loopback' in rule &&
-        url.protocol === 'http:' &&
-        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      ) {
-        return client;
-      }
-    }
-  }
-  return null;
+  if (!url || url.username || url.password || url.hash || redirectUri.includes('#')) return null;
+  if (isLoopback(url)) return { kind: 'device', app: null };
+  if (url.protocol !== 'https:') return null;
+  const name = Object.hasOwn(KNOWN_HOSTS, url.hostname) ? KNOWN_HOSTS[url.hostname] : undefined;
+  return name ? { kind: 'assistant', name, host: url.hostname } : { kind: 'site', host: url.host };
 }
 
-/** Whether `clientId` is a metadata document URL that some trusted assistant publishes. */
-export function isTrustedMetadataUrl(clientId: string): boolean {
-  return TRUSTED_CLIENTS.some((client) => client.metadataDocument?.test(clientId));
+/** RFC 8252 §7.3 lets a loopback client choose its listening port at authorization time. */
+export function redirectMatches(registered: string, requested: string): boolean {
+  if (registered === requested) return true;
+  const a = parseUrl(registered);
+  const b = parseUrl(requested);
+  return !!(
+    a &&
+    b &&
+    isLoopback(a) &&
+    isLoopback(b) &&
+    !a.username &&
+    !a.password &&
+    !a.hash &&
+    !b.username &&
+    !b.password &&
+    !b.hash &&
+    a.protocol === b.protocol &&
+    a.hostname === b.hostname &&
+    a.pathname === b.pathname &&
+    a.search === b.search
+  );
+}
+
+export function isMetadataDocumentUrl(clientId: string, origin: string): boolean {
+  const url = parseUrl(clientId);
+  return !!(
+    url &&
+    url.protocol === 'https:' &&
+    url.pathname !== '/' &&
+    !url.username &&
+    !url.password &&
+    !clientId.includes('#') &&
+    !url.hostname.startsWith('[') &&
+    !/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) &&
+    url.origin !== origin
+  );
 }
 
 export interface ResolvedClient {
   id: string;
+  name: string | null;
   redirectUris: readonly string[];
 }
 
@@ -111,25 +99,32 @@ const PINNED_REDIRECTS: Readonly<Record<string, readonly string[]>> = {
 
 export function pinnedClient(clientId: string): ResolvedClient | null {
   const redirectUris = PINNED_REDIRECTS[clientId];
-  return redirectUris ? { id: clientId, redirectUris } : null;
+  return redirectUris ? { id: clientId, name: null, redirectUris } : null;
+}
+
+export function sanitizeClientName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = value
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (!name) return null;
+  const characters = Array.from(name);
+  return characters.length > 40 ? `${characters.slice(0, 40).join('')}…` : name;
 }
 
 /**
  * A client ID metadata document, checked: its `client_id` is the URL it came from, every redirect
- * URI is trusted, and it can use public-client token exchange. Its plural
+ * URI has a destination, and it can use public-client token exchange. Its plural
  * `token_endpoint_auth_methods_supported` is what counts; ChatGPT's singular field is only a
  * preference among the methods both sides support.
  */
-export function parseMetadataDocument(
-  url: string,
-  document: unknown,
-  origin: string,
-): ResolvedClient | null {
+export function parseMetadataDocument(url: string, document: unknown): ResolvedClient | null {
   if (!document || typeof document !== 'object') return null;
   const body = document as Record<string, unknown>;
   const uris = body.redirect_uris;
   if (body.client_id !== url || !Array.isArray(uris) || uris.length === 0) return null;
-  if (!uris.every((uri) => typeof uri === 'string' && trustedRedirect(uri, origin))) return null;
+  if (!uris.every((uri) => typeof uri === 'string' && destinationOf(uri))) return null;
   const plural = body.token_endpoint_auth_methods_supported;
   const singular = body.token_endpoint_auth_method;
   // RFC 7591: a client that names no method uses client_secret_basic.
@@ -137,13 +132,17 @@ export function parseMetadataDocument(
     ? plural
     : [typeof singular === 'string' ? singular : 'client_secret_basic'];
   if (!methods.includes('none')) return null;
-  return { id: url, redirectUris: uris as string[] };
+  const name = sanitizeClientName(body.client_name);
+  return {
+    id: url,
+    name: name ? `${name} (${new URL(url).hostname})` : null,
+    redirectUris: uris as string[],
+  };
 }
 
 /** An RFC 7591 registration request, checked. */
 export function parseRegistration(
   body: unknown,
-  origin: string,
 ): { redirectUris: string[] } | { error: 'invalid_redirect_uri' | 'invalid_client_metadata' } {
   if (!body || typeof body !== 'object') return { error: 'invalid_client_metadata' };
   const request = body as Record<string, unknown>;
@@ -151,7 +150,7 @@ export function parseRegistration(
   if (!Array.isArray(uris) || uris.length === 0 || uris.length > 10) {
     return { error: 'invalid_redirect_uri' };
   }
-  if (!uris.every((uri) => typeof uri === 'string' && trustedRedirect(uri, origin))) {
+  if (!uris.every((uri) => typeof uri === 'string' && destinationOf(uri))) {
     return { error: 'invalid_redirect_uri' };
   }
   const method = request.token_endpoint_auth_method;
@@ -167,7 +166,7 @@ export interface AuthorizeRequest {
   codeChallenge: string;
   state: string | null;
   resource: string;
-  assistant: string;
+  destination: Destination;
 }
 
 /**
@@ -192,8 +191,8 @@ export function parseAuthorizeRequest(
     return { kind: 'show', reason: 'unknown_client' };
   }
   const redirectUri = query.get('redirect_uri') ?? '';
-  const trusted = trustedRedirect(redirectUri, origin);
-  if (!trusted || !client.redirectUris.includes(redirectUri)) {
+  const destination = destinationOf(redirectUri);
+  if (!destination || !client.redirectUris.some((uri) => redirectMatches(uri, redirectUri))) {
     return { kind: 'show', reason: 'bad_redirect_uri' };
   }
   const state = query.get('state');
@@ -214,7 +213,7 @@ export function parseAuthorizeRequest(
     codeChallenge: challenge,
     state,
     resource,
-    assistant: trusted.name,
+    destination: destination.kind === 'device' ? { kind: 'device', app: client.name } : destination,
   };
 }
 

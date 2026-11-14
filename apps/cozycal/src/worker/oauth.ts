@@ -9,6 +9,8 @@
 import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 
+import { destinationName } from '../shared/destination.ts';
+
 import { currentUser, sha256 } from './auth.ts';
 import { validTimeZone } from './extras.ts';
 import type { Notebook } from './notebook.ts';
@@ -20,7 +22,7 @@ import {
   SCOPE,
   authorizationResponse,
   authorizationServerMetadata,
-  isTrustedMetadataUrl,
+  isMetadataDocumentUrl,
   newSecret,
   parseAuthorizeRequest,
   parseMetadataDocument,
@@ -59,7 +61,7 @@ export async function handleOAuth(
     case 'GET /.well-known/oauth-authorization-server':
       return json(authorizationServerMetadata(origin), 200, PUBLIC);
     case 'POST /oauth/register':
-      return register(request, env, origin);
+      return register(request, env);
     case 'GET /oauth/authorize':
       return authorize(url, env);
     case 'POST /oauth/token':
@@ -126,7 +128,7 @@ async function withinLimit(request: Request, env: Env): Promise<boolean> {
   return (await env.OAUTH_LIMIT.limit({ key })).success;
 }
 
-async function register(request: Request, env: Env, origin: string): Promise<Response> {
+async function register(request: Request, env: Env): Promise<Response> {
   if (!(await withinLimit(request, env))) return json({ error: 'slow_down' }, 429);
   const text = await readText(request, 10_000);
   let body: unknown = null;
@@ -135,7 +137,7 @@ async function register(request: Request, env: Env, origin: string): Promise<Res
   } catch {
     // Not JSON: refused below like any other malformed registration.
   }
-  const result = parseRegistration(body, origin);
+  const result = parseRegistration(body);
   if ('error' in result) return json({ error: result.error }, 400);
   const id = crypto.randomUUID();
   const now = Date.now();
@@ -156,7 +158,7 @@ async function register(request: Request, env: Env, origin: string): Promise<Res
 }
 
 /**
- * The client behind a client_id: a metadata document a trusted assistant publishes (fetched again
+ * The client behind a client_id: a client ID metadata document (fetched again
  * once a day; while the fetch fails, the cached copy or else the pinned one), or a registration made here.
  */
 async function resolveClient(
@@ -167,8 +169,14 @@ async function resolveClient(
   if (!clientId) return null;
   const db = drizzle(env.DB);
   const row = await db.select().from(oauthClients).where(eq(oauthClients.id, clientId)).get();
-  const cached = row ? { id: row.id, redirectUris: row.redirectUris } : pinnedClient(clientId);
-  if (!isTrustedMetadataUrl(clientId)) return row?.kind === 'registered' ? cached : null;
+  const cached = row
+    ? {
+        id: row.id,
+        name: row.kind === 'metadata' ? row.name : null,
+        redirectUris: row.redirectUris,
+      }
+    : pinnedClient(clientId);
+  if (!isMetadataDocumentUrl(clientId, origin)) return row?.kind === 'registered' ? cached : null;
   if (row && row.fetchedAt > Date.now() - METADATA_SECONDS * 1000) return cached;
 
   let document: unknown;
@@ -186,19 +194,20 @@ async function resolveClient(
   } catch {
     return cached;
   }
-  const client = parseMetadataDocument(clientId, document, origin);
+  const client = parseMetadataDocument(clientId, document);
   if (!client) return null;
   await db
     .insert(oauthClients)
     .values({
       id: client.id,
       kind: 'metadata',
+      name: client.name,
       redirectUris: [...client.redirectUris],
       fetchedAt: Date.now(),
     })
     .onConflictDoUpdate({
       target: oauthClients.id,
-      set: { redirectUris: [...client.redirectUris], fetchedAt: Date.now() },
+      set: { name: client.name, redirectUris: [...client.redirectUris], fetchedAt: Date.now() },
     });
   return client;
 }
@@ -233,7 +242,7 @@ async function consentRequest(request: Request, env: Env, url: URL): Promise<Res
     return json({ problem: parsed.kind === 'show' ? parsed.reason : parsed.error });
   }
   return json({
-    assistant: parsed.assistant,
+    destination: parsed.destination,
     signedIn: (await currentUser(request, env)) !== null,
   });
 }
@@ -289,7 +298,7 @@ async function consent(
       id: crypto.randomUUID(),
       userId,
       clientId: parsed.clientId,
-      assistant: parsed.assistant,
+      assistant: destinationName(parsed.destination),
       redirectUri: parsed.redirectUri,
       resource: parsed.resource,
       codeHash: await sha256(code),

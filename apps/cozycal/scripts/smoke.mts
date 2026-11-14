@@ -38,7 +38,10 @@ function normalize(value) {
   if (typeof value === 'string') {
     return (
       labels.get(value) ??
-      value.replace(/^DTSTAMP:.*$/gm, 'DTSTAMP:<timestamp>').replace(/\r\n/g, '\n')
+      value
+        .replaceAll(base.origin, 'http://localhost:5173')
+        .replace(/^DTSTAMP:.*$/gm, 'DTSTAMP:<timestamp>')
+        .replace(/\r\n/g, '\n')
     );
   }
   if (Array.isArray(value)) return value.map(normalize);
@@ -407,11 +410,19 @@ async function oauth(key) {
   await call('oauth.server-metadata', '/.well-known/oauth-authorization-server');
   await call('oauth.register.untrusted', '/oauth/register', {
     method: 'POST',
-    json: { redirect_uris: ['https://evil.example/callback'] },
+    json: { redirect_uris: ['http://evil.example/callback'] },
+  });
+  await call('oauth.register.custom-scheme', '/oauth/register', {
+    method: 'POST',
+    json: { redirect_uris: ['cursor://callback'] },
   });
   const client = await call('oauth.register', '/oauth/register', {
     method: 'POST',
-    json: { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none', client_name: 'smoke' },
+    json: {
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_method: 'none',
+      client_name: 'Claude Code',
+    },
     shape: withoutTime,
   });
 
@@ -431,6 +442,16 @@ async function oauth(key) {
   };
   const first = pkce();
   const query = authorizeQuery(first.challenge);
+  const site = await call('oauth.register.site', '/oauth/register', {
+    method: 'POST',
+    json: { redirect_uris: ['https://evil.example/callback'], client_name: 'ChatGPT' },
+    shape: withoutTime,
+  });
+  const siteQuery = authorizeQuery(first.challenge, {
+    client_id: site.client_id,
+    redirect_uri: 'https://evil.example/callback',
+  });
+  await call('oauth.request.site', `/api/oauth/request?${siteQuery}`, { signedIn: true });
   await call('oauth.authorize', `/oauth/authorize?${query}`);
   const page = await fetch(new URL(`/connect?${query}`, base), {
     signal: AbortSignal.timeout(TIMEOUT),
@@ -442,7 +463,7 @@ async function oauth(key) {
     'x-frame-options': page.headers.get('x-frame-options'),
   });
   const foreign = authorizeQuery(first.challenge, {
-    redirect_uri: 'https://evil.example/callback',
+    redirect_uri: 'http://evil.example/callback',
   });
   await call('oauth.authorize.foreign-redirect', `/oauth/authorize?${foreign}`);
   const plain = authorizeQuery(first.challenge, { code_challenge_method: 'plain' });

@@ -49,6 +49,7 @@ export const feeds = sqliteTable('feeds', {
 export const oauthClients = sqliteTable('oauth_clients', {
   id: text('id').primaryKey(),
   kind: text('kind', { enum: ['registered', 'metadata'] }).notNull(),
+  name: text('name'),
   redirectUris: text('redirect_uris', { mode: 'json' }).$type<string[]>().notNull(),
   fetchedAt: integer('fetched_at').notNull(),
 });
@@ -63,7 +64,7 @@ export const oauthGrants = sqliteTable('oauth_grants', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   clientId: text('client_id').notNull(),
-  /** The trusted name at consent time, such as ChatGPT. */
+  /** Fixed at consent time, so Réglages lists each connection by the name they approved. */
   assistant: text('assistant').notNull(),
   redirectUri: text('redirect_uri').notNull(),
   resource: text('resource').notNull(),

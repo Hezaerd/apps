@@ -40,16 +40,19 @@
 {"step":"oauth.resource-metadata","access-control-allow-origin":"*","body":{"authorization_servers":["http://localhost:5173"],"bearer_methods_supported":["header"],"resource":"http://localhost:5173/mcp","resource_name":"Cozycal","scopes_supported":["notebook"]},"status":200}
 {"step":"oauth.server-metadata","access-control-allow-origin":"*","body":{"authorization_endpoint":"http://localhost:5173/oauth/authorize","authorization_response_iss_parameter_supported":true,"client_id_metadata_document_supported":true,"code_challenge_methods_supported":["S256"],"grant_types_supported":["authorization_code","refresh_token"],"issuer":"http://localhost:5173","registration_endpoint":"http://localhost:5173/oauth/register","response_types_supported":["code"],"revocation_endpoint":"http://localhost:5173/oauth/revoke","revocation_endpoint_auth_methods_supported":["none"],"scopes_supported":["notebook"],"token_endpoint":"http://localhost:5173/oauth/token","token_endpoint_auth_methods_supported":["none"]},"status":200}
 {"step":"oauth.register.untrusted","body":{"error":"invalid_redirect_uri"},"cache-control":"no-store","status":400}
+{"step":"oauth.register.custom-scheme","body":{"error":"invalid_redirect_uri"},"cache-control":"no-store","status":400}
 {"step":"oauth.register","body":{"client_id":"<client-id>","client_id_issued_at":"<time>","grant_types":["authorization_code","refresh_token"],"redirect_uris":["http://127.0.0.1:9/callback"],"response_types":["code"],"token_endpoint_auth_method":"none"},"cache-control":"no-store","status":201}
+{"step":"oauth.register.site","body":{"client_id":"<client-id.2>","client_id_issued_at":"<time>","grant_types":["authorization_code","refresh_token"],"redirect_uris":["https://evil.example/callback"],"response_types":["code"],"token_endpoint_auth_method":"none"},"cache-control":"no-store","status":201}
+{"step":"oauth.request.site","body":{"destination":{"host":"evil.example","kind":"site"},"signedIn":true},"cache-control":"no-store","status":200}
 {"step":"oauth.authorize","body":"","cache-control":"no-store","location":{"query":{"client_id":"<client-id>","code_challenge":"<code-challenge>","code_challenge_method":"S256","redirect_uri":"http://127.0.0.1:9/callback","resource":"http://localhost:5173/mcp","response_type":"code","scope":"notebook","state":"smoke-state"},"url":"/connect"},"status":302}
 {"step":"oauth.connect-page","content-security-policy":"frame-ancestors 'none'","status":200,"x-frame-options":"DENY"}
 {"step":"oauth.authorize.foreign-redirect","body":"","cache-control":"no-store","location":{"query":{"problem":"bad_redirect_uri"},"url":"/connect"},"status":302}
 {"step":"oauth.authorize.plain-pkce","body":"","cache-control":"no-store","location":{"query":{"error":"invalid_request","iss":"http://localhost:5173","state":"smoke-state"},"url":"http://127.0.0.1:9/callback"},"status":302}
 {"step":"oauth.logout","body":{},"status":200}
-{"step":"oauth.request.signed-out","body":{"assistant":"Client de test","signedIn":false},"cache-control":"no-store","status":200}
+{"step":"oauth.request.signed-out","body":{"destination":{"app":null,"kind":"device"},"signedIn":false},"cache-control":"no-store","status":200}
 {"step":"oauth.login.options","body":{"challenge":"<oauth.login.options.challenge>","rpId":"localhost","timeout":60000,"userVerification":"preferred"},"status":200}
 {"step":"oauth.login.verify","body":{},"status":200}
-{"step":"oauth.request.signed-in","body":{"assistant":"Client de test","signedIn":true},"cache-control":"no-store","status":200}
+{"step":"oauth.request.signed-in","body":{"destination":{"app":null,"kind":"device"},"signedIn":true},"cache-control":"no-store","status":200}
 {"step":"oauth.consent.cross-site","body":{"error":"forbidden"},"cache-control":"no-store","status":403}
 {"step":"oauth.consent.deny","access-control-allow-origin":"http://localhost:5173","body":{"redirect":{"query":{"error":"access_denied","iss":"http://localhost:5173","state":"smoke-state"},"url":"http://127.0.0.1:9/callback"}},"cache-control":"no-store","status":200}
 {"step":"oauth.consent.allow","access-control-allow-origin":"http://localhost:5173","body":{"redirect":{"query":{"code":"<code>","iss":"http://localhost:5173","state":"smoke-state"},"url":"http://127.0.0.1:9/callback"}},"cache-control":"no-store","status":200}
@@ -96,7 +99,7 @@
 {"step":"mcp.after-replay","body":{"error":"invalid_token"},"status":401,"www-authenticate":"Bearer resource_metadata=\"http://localhost:5173/.well-known/oauth-protected-resource/mcp\", scope=\"notebook\", error=\"invalid_token\""}
 {"step":"oauth.account.consent","access-control-allow-origin":"http://localhost:5173","body":{"redirect":{"query":{"code":"<code.4>","iss":"http://localhost:5173","state":"smoke-state"},"url":"http://127.0.0.1:9/callback"}},"cache-control":"no-store","status":200}
 {"step":"oauth.account.token","body":{"access_token":"<oauth.account.token.access-token>","expires_in":3600,"refresh_token":"<oauth.account.token.refresh-token>","scope":"notebook","token_type":"Bearer"},"cache-control":"no-store","status":200}
-{"step":"oauth.grants","body":{"grants":[{"assistant":"Client de test","id":"<grant-id>","since":"<time>"},{"assistant":"Client de test","id":"<grant-id.2>","since":"<time>"}]},"cache-control":"no-store","status":200}
+{"step":"oauth.grants","body":{"grants":[{"assistant":"une app sur ton ordinateur","id":"<grant-id>","since":"<time>"},{"assistant":"une app sur ton ordinateur","id":"<grant-id.2>","since":"<time>"}]},"cache-control":"no-store","status":200}
 {"step":"oauth.grants.delete","body":{},"cache-control":"no-store","status":200}
 {"step":"oauth.grants.delete","body":{},"cache-control":"no-store","status":200}
 {"step":"oauth.grants.after-delete","body":{"grants":[]},"cache-control":"no-store","status":200}

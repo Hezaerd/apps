@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+
+import type { Destination } from '../../shared/destination.ts';
 
 import { explain } from './AccountPage.tsx';
 import { proveIdentity } from './session.ts';
@@ -6,13 +8,12 @@ import { proveIdentity } from './session.ts';
 type Screen =
   | { name: 'loading' }
   | { name: 'problem'; known: boolean }
-  | { name: 'signed-out'; assistant: string }
-  | { name: 'ask'; assistant: string }
+  | { name: 'signed-out'; destination: Destination }
+  | { name: 'ask'; destination: Destination }
   | { name: 'leaving'; text: string };
 
-type Asked = { assistant: string; signedIn: boolean } | { problem: string };
+type Asked = { destination: Destination; signedIn: boolean } | { problem: string };
 
-// From the Worker's authorize redirect: these mean the link did not come from an assistant it knows.
 const UNKNOWN = new Set(['unknown_client', 'bad_redirect_uri']);
 
 async function ask(query: string): Promise<Screen> {
@@ -20,7 +21,88 @@ async function ask(query: string): Promise<Screen> {
   if (!response.ok) throw new Error(`request ${response.status}`);
   const body = (await response.json()) as Asked;
   if ('problem' in body) return { name: 'problem', known: !UNKNOWN.has(body.problem) };
-  return { name: body.signedIn ? 'ask' : 'signed-out', assistant: body.assistant };
+  return { name: body.signedIn ? 'ask' : 'signed-out', destination: body.destination };
+}
+
+type ConsentCopy = {
+  title: string;
+  request: string;
+  scope: string;
+  changes: string;
+  warning: ReactNode;
+  allowed: string;
+  refused: string;
+};
+
+const CHANGES =
+  'ajouter, changer ou supprimer tes créneaux et tes tâches, et écrire dans ta note du jour.';
+
+function copyFor(destination: Destination): ConsentCopy {
+  switch (destination.kind) {
+    case 'assistant': {
+      const { name } = destination;
+      return {
+        title: `Connecter ${name}`,
+        request: `${name} aimerait accéder à ton agenda Cozycal.`,
+        scope: `${name} pourra voir ton agenda.`,
+        changes: `Il pourra aussi ${CHANGES}`,
+        warning: null,
+        allowed: `C’est fait ! Tu retournes sur ${name}…`,
+        refused: `D’accord. ${name} n’aura pas accès à ton agenda.`,
+      };
+    }
+    case 'site': {
+      const { host } = destination;
+      return {
+        title: 'Connecter un assistant',
+        request: `${host} aimerait accéder à ton agenda Cozycal.`,
+        scope: `${host} pourra voir ton agenda.`,
+        changes: `Cet accès permet aussi d’${CHANGES}`,
+        warning: (
+          <p className="card card-tint account-status account-text">
+            L’accès ira à <strong>{host}</strong>. Autorise-le seulement si tu viens de connecter
+            toi-même un assistant sur ce site.
+          </p>
+        ),
+        allowed: `C’est fait ! Tu retournes sur ${host}…`,
+        refused: `D’accord. ${host} n’aura pas accès à ton agenda.`,
+      };
+    }
+    case 'device': {
+      const { app } = destination;
+      const changes = `Cette app pourra aussi ${CHANGES}`;
+      if (!app) {
+        return {
+          title: 'Connecter une app de ton ordinateur',
+          request: 'Une app sur cet ordinateur aimerait accéder à ton agenda Cozycal.',
+          scope: 'Cette app pourra voir ton agenda.',
+          changes,
+          warning: (
+            <p className="card card-tint account-status account-text">
+              Une app sur cet ordinateur a demandé cet accès. Autorise-la seulement si tu viens de
+              la lancer toi-même.
+            </p>
+          ),
+          allowed: 'C’est fait ! Tu peux retourner dans ton app.',
+          refused: 'D’accord. Cette app n’aura pas accès à ton agenda.',
+        };
+      }
+      return {
+        title: `Connecter ${app}`,
+        request: `${app} aimerait accéder à ton agenda Cozycal.`,
+        scope: `${app} pourra voir ton agenda.`,
+        changes,
+        warning: (
+          <p className="card card-tint account-status account-text">
+            <strong>{app}</strong> a demandé cet accès. Autorise cette app seulement si tu viens de
+            la lancer toi-même.
+          </p>
+        ),
+        allowed: `C’est fait ! Tu peux retourner dans ${app}.`,
+        refused: `D’accord. ${app} n’aura pas accès à ton agenda.`,
+      };
+    }
+  }
 }
 
 /**
@@ -69,7 +151,7 @@ export function ConnectPage() {
       setScreen(await ask(query));
     });
 
-  const answer = (assistant: string, allow: boolean) =>
+  const answer = (destination: Destination, allow: boolean) =>
     run(async () => {
       const response = await fetch('/api/oauth/consent', {
         method: 'POST',
@@ -81,25 +163,21 @@ export function ConnectPage() {
         }),
       });
       if (response.status === 401) {
-        setScreen({ name: 'signed-out', assistant });
+        setScreen({ name: 'signed-out', destination });
         return;
       }
       if (!response.ok) throw new Error(`consent ${response.status}`);
       const { redirect } = (await response.json()) as { redirect: string };
-      setScreen({
-        name: 'leaving',
-        text: allow
-          ? `C’est fait ! Tu retournes sur ${assistant}…`
-          : `D’accord. ${assistant} n’aura pas accès à ton agenda.`,
-      });
+      const { allowed, refused } = copyFor(destination);
+      setScreen({ name: 'leaving', text: allow ? allowed : refused });
       location.assign(redirect);
     });
 
-  const assistant = 'assistant' in screen ? screen.assistant : null;
+  const copy = 'destination' in screen ? copyFor(screen.destination) : null;
 
   return (
     <main className="account">
-      <h1 className="page-title">{assistant ? `Connecter ${assistant}` : 'Cozycal'}</h1>
+      <h1 className="page-title">{copy?.title ?? 'Cozycal'}</h1>
 
       {screen.name === 'loading' && !message && <p className="account-text">Un instant…</p>}
 
@@ -107,16 +185,13 @@ export function ConnectPage() {
         <p className="account-text">
           {screen.known
             ? 'Ce lien n’est pas complet. Ferme cette page et réessaie depuis ton assistant.'
-            : 'Ce lien ne vient pas d’un assistant connu. Tu peux fermer cette page.'}
+            : 'Ce lien n’est pas valable. Tu peux fermer cette page.'}
         </p>
       )}
 
       {screen.name === 'signed-out' && (
         <>
-          <p className="account-text">
-            {screen.assistant} aimerait accéder à ton agenda Cozycal. D’abord, montre-moi que c’est
-            bien toi.
-          </p>
+          <p className="account-text">{copy?.request} D’abord, montre-moi que c’est bien toi.</p>
           <div className="account-actions">
             <button
               type="button"
@@ -132,21 +207,19 @@ export function ConnectPage() {
 
       {screen.name === 'ask' && (
         <>
+          {copy?.warning}
           <div className="card card-tint account-status connect-scope">
-            <p className="account-text">{screen.assistant} pourra voir ton agenda.</p>
-            <p className="account-text">
-              Il pourra aussi ajouter, changer ou supprimer tes créneaux et tes tâches, et écrire
-              dans ta note du jour.
-            </p>
-            <p className="account-text">Il ne touchera pas à tes dessins ni à tes autocollants.</p>
+            <p className="account-text">{copy?.scope}</p>
+            <p className="account-text">{copy?.changes}</p>
+            <p className="account-text">Tes dessins et tes autocollants restent privés.</p>
           </div>
-          <p className="account-text">Tu pourras le déconnecter quand tu veux, dans Réglages.</p>
+          <p className="account-text">Tu pourras couper cet accès quand tu veux, dans Réglages.</p>
           <div className="account-actions">
             <button
               type="button"
               className="button button-large"
               disabled={busy}
-              onClick={() => void answer(screen.assistant, true)}
+              onClick={() => void answer(screen.destination, true)}
             >
               Autoriser
             </button>
@@ -154,7 +227,7 @@ export function ConnectPage() {
               type="button"
               className="button button-soft button-large"
               disabled={busy}
-              onClick={() => void answer(screen.assistant, false)}
+              onClick={() => void answer(screen.destination, false)}
             >
               Pas maintenant
             </button>
@@ -163,7 +236,6 @@ export function ConnectPage() {
       )}
 
       {screen.name === 'leaving' && <p className="account-text">{screen.text}</p>}
-
       <p className="account-message" role="alert">
         {message}
       </p>

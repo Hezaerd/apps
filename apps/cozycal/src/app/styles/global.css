@@ -1089,6 +1089,7 @@ a.button {
   flex-direction: column;
   gap: 16px;
   max-width: 460px;
+  overflow-wrap: anywhere;
   margin: 0 auto;
   padding: 8px 8px 24px;
 }
