@@ -834,6 +834,62 @@ async function mcp({ tokens }) {
     })),
   }));
   device.close();
+  await tool('mcp.get_range', token, 'get_range', { from: '2030-01-15', to: '2030-01-20' });
+  await tool('mcp.find_free_slots', token, 'find_free_slots', {
+    from: '2030-01-16',
+    to: '2030-01-17',
+    minutes: 60,
+    earliest: '09:00',
+    latest: '18:00',
+  });
+  await tool('mcp.search', token, 'search', { query: 'revision' });
+  await tool('mcp.get_workload', token, 'get_workload', { from: '2030-01-15', to: '2030-01-20' });
+  await tool(
+    'mcp.add_recurring_block',
+    token,
+    'add_recurring_block',
+    {
+      from: '2030-01-21',
+      until: '2030-02-04',
+      weekdays: ['lundi'],
+      everyWeeks: 2,
+      start: '09:00',
+      end: '10:00',
+      title: 'Révision régulière',
+    },
+    {
+      shape: (body) => {
+        for (const entry of body.result.structuredContent.blocks)
+          label(entry.id, 'recurring-block-id');
+        return body;
+      },
+    },
+  );
+  await tool(
+    'mcp.add_subject',
+    token,
+    'add_subject',
+    { name: 'Physique', color: 'sky' },
+    {
+      shape: (body) => {
+        label(body.result.structuredContent.subject.id, 'new-subject-id');
+        return body;
+      },
+    },
+  );
+  await tool('mcp.update_subject', token, 'update_subject', {
+    subject: 'Physique',
+    name: 'Physique appliquée',
+    color: 'mint',
+  });
+  await tool('mcp.batch_operations', token, 'batch_operations', {
+    operations: [
+      { tool: 'update_task', arguments: { id: 'smoke-task', title: 'Chapitre lu' } },
+      { tool: 'update_subject', arguments: { subject: 'Physique appliquée', color: 'peach' } },
+    ],
+  });
+  await tool('mcp.after-batch', token, 'search', { query: 'chapitre lu' });
+  await tool('mcp.subjects-after-batch', token, 'list_subjects', {});
 }
 
 async function checkToken(step, token) {

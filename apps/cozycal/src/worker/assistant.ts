@@ -9,7 +9,7 @@
  */
 import { z } from 'zod';
 
-import { IsoDate as IsoDateSchema, PRIORITY_SLOTS } from '../shared/records.ts';
+import { IsoDate as IsoDateSchema, PRIORITY_SLOTS, SUBJECT_COLORS } from '../shared/records.ts';
 import type {
   Block,
   DayNote,
@@ -20,9 +20,9 @@ import type {
   Task,
 } from '../shared/records.ts';
 
-export type Readable = 'tasks' | 'subjects' | 'blocks' | 'dayNotes';
-/** Collections an assistant may change. Subjects are read-only: they names their own subjects. */
-export type Writable = 'tasks' | 'blocks' | 'dayNotes';
+export type Readable = 'tasks' | 'subjects' | 'blocks' | 'dayNotes' | 'settings';
+/** Collections an assistant may change. */
+export type Writable = 'tasks' | 'blocks' | 'dayNotes' | 'subjects';
 
 /** Filters on the row's `date` field. */
 export type DateFilter = { date: IsoDate } | { from: IsoDate; to: IsoDate } | { until: IsoDate };
@@ -84,15 +84,19 @@ const FRENCH = z.locales.fr().localeError;
 export function runTool(name: string, args: unknown, book: Book): ToolOutcome {
   const entry = TOOLS.find((candidate) => candidate.name === name);
   if (!entry) return { ok: false, message: `Outil inconnu : ${name}.` };
+  const result = invoke(entry, args, book);
+  return isRefusal(result) ? { ok: false, message: result.message } : { ok: true, data: result };
+}
+
+function invoke(entry: Tool, args: unknown, book: Book): JsonObject | Refusal {
   const parsed = entry.input.safeParse(args ?? {}, { error: FRENCH });
   if (!parsed.success) {
     const problems = parsed.error.issues.map(
       (issue) => `${issue.path.join('.') || 'arguments'} : ${issue.message}`,
     );
-    return { ok: false, message: `Arguments invalides. ${problems.join(' ; ')}` };
+    return refuse(`Arguments invalides. ${problems.join(' ; ')}`);
   }
-  const result = entry.run(parsed.data, book);
-  return isRefusal(result) ? { ok: false, message: result.message } : { ok: true, data: result };
+  return entry.run(parsed.data, book);
 }
 
 // ---------- Dates and times ----------
@@ -129,6 +133,55 @@ function toClock(minutes: number): string {
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
+function datesBetween(from: IsoDate, to: IsoDate): IsoDate[] {
+  const days: IsoDate[] = [];
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    days.push(day);
+    if (day === to) break;
+  }
+  return days;
+}
+
+function minuteNow(book: Book): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: book.timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(book.now);
+  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value ?? 0);
+  return part('hour') * 60 + part('minute') + part('second') / 60 + (book.now % 1000) / 60000;
+}
+
+function freeIntervals(blocks: readonly Block[], window: { start: number; end: number }) {
+  const free: Array<{ start: number; end: number }> = [];
+  let cursor = window.start;
+  for (const block of blocks.toSorted(byStart)) {
+    const start = Math.max(window.start, block.start);
+    const end = Math.min(window.end, block.end);
+    if (end <= start) continue;
+    if (start > cursor) free.push({ start: cursor, end: start });
+    cursor = Math.max(cursor, end);
+  }
+  if (cursor < window.end) free.push({ start: cursor, end: window.end });
+  return free;
+}
+
+function occurrences(from: IsoDate, until: IsoDate, weekdays: string[], everyWeeks: number) {
+  const monday = utcDay(mondayOf(from)).getTime();
+  return datesBetween(from, until).filter((date) => {
+    const week = Math.floor((utcDay(date).getTime() - monday) / (7 * 86400000));
+    return week % everyWeeks === 0 && weekdays.includes(weekdayOf(date));
+  });
+}
+
+function rangeRefusal(from: IsoDate, to: IsoDate, limit: number): Refusal | null {
+  if (to < from) return refuse('La fin de la période doit venir après son début.');
+  const span = (utcDay(to).getTime() - utcDay(from).getTime()) / 86400000 + 1;
+  return span > limit ? refuse(`Une période dure ${limit} jours au maximum.`) : null;
+}
+
 // ---------- What the model reads ----------
 
 function blockOut(block: Block, subjects: readonly Subject[]) {
@@ -159,24 +212,27 @@ function noteOut(note: DayNote) {
   return { mood: note.mood, proud: note.proud, grateful: note.grateful, brainDump: note.brainDump };
 }
 
+function subjectOut(subject: Subject) {
+  return { id: subject.id, name: subject.name, color: subject.color };
+}
+
 const byStart = (a: Block, b: Block) => a.start - b.start || a.end - b.end;
 /** Their three priorities first, in order, then the other tasks as they added them. */
 const byPlace = (a: Task, b: Task) =>
   (a.priority ?? 4) - (b.priority ?? 4) || a.createdAt - b.createdAt;
 
-function dayOut(book: Book, day: IsoDate) {
-  const subjects = book.rows('subjects');
+function dayOut(
+  book: Book,
+  day: IsoDate,
+  blocks = book.rows('blocks', { date: day }),
+  tasks = book.rows('tasks', { date: day }),
+  subjects = book.rows('subjects'),
+) {
   return {
     date: day,
     weekday: weekdayOf(day),
-    blocks: book
-      .rows('blocks', { date: day })
-      .toSorted(byStart)
-      .map((block) => blockOut(block, subjects)),
-    tasks: book
-      .rows('tasks', { date: day })
-      .toSorted(byPlace)
-      .map((task) => taskOut(task, book.today)),
+    blocks: blocks.toSorted(byStart).map((block) => blockOut(block, subjects)),
+    tasks: tasks.toSorted(byPlace).map((task) => taskOut(task, book.today)),
   };
 }
 
@@ -313,7 +369,7 @@ const id = z
   .string()
   .min(1)
   .max(64)
-  .describe('L’identifiant renvoyé par get_day, get_week ou list_open_tasks.');
+  .describe('L’identifiant renvoyé par get_day, get_week, get_range, search ou list_open_tasks.');
 const title = z.string().trim().min(1).max(120);
 const room = z.string().trim().max(60);
 const slot = z
@@ -342,6 +398,10 @@ const blockFields = z.strictObject({
 const taskFields = z.strictObject({ title, date: dayOrToday, priority: slot.optional() });
 /** Enough for a week of them planning in one call. */
 const MAX_BULK = 50;
+const MAX_RANGE_DAYS = 62;
+const MAX_FREE_DAYS = 31;
+const MAX_RECURRING = 100;
+const MAX_RECURRING_DAYS = 366;
 
 // ---------- The tools ----------
 
@@ -381,6 +441,35 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: 'get_range',
+    title: 'Voir une période',
+    description:
+      `Les créneaux et les tâches de chaque jour entre « from » et « to » inclus, ${MAX_RANGE_DAYS} jours ` +
+      'au maximum. Les jours sans rien sont laissés de côté. Renvoie aussi « today » et son ' +
+      'fuseau horaire.',
+    effect: 'read',
+    input: z.strictObject({ from: isoDate, to: isoDate }),
+    run({ from, to }, book) {
+      const invalid = rangeRefusal(from, to, MAX_RANGE_DAYS);
+      if (invalid) return invalid;
+      const blocks = book.rows('blocks', { from, to });
+      const tasks = book.rows('tasks', { from, to });
+      const subjects = book.rows('subjects');
+      const days = datesBetween(from, to)
+        .map((date) =>
+          dayOut(
+            book,
+            date,
+            blocks.filter((b) => b.date === date),
+            tasks.filter((t) => t.date === date),
+            subjects,
+          ),
+        )
+        .filter((day) => day.blocks.length || day.tasks.length);
+      return { today: book.today, timeZone: book.timeZone, from, to, days };
+    },
+  }),
+  tool({
     name: 'list_open_tasks',
     title: 'Tâches à faire',
     description:
@@ -398,6 +487,170 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: 'search',
+    title: 'Chercher dans l’agenda',
+    description:
+      'Retrouve des créneaux et des tâches. « query » cherche un mot dans le titre, la ' +
+      'salle et la matière d’un créneau, et dans le titre d’une tâche, sans tenir compte ' +
+      'des accents ni des majuscules. « subject » garde seulement les créneaux de cette ' +
+      'matière. « from » et « to » limitent les dates, « done » filtre les tâches cochées ' +
+      'ou non. Au plus 50 résultats par liste ; « truncated: true » s’il y en a plus.',
+    effect: 'read',
+    input: z.strictObject({
+      query: z.string().trim().min(1).max(120).optional(),
+      subject: subjectName.optional(),
+      from: isoDate.optional(),
+      to: isoDate.optional(),
+      done: z.boolean().optional(),
+    }),
+    run(input, book) {
+      if (!input.query && !input.subject)
+        return refuse('Donne un texte ou une matière à chercher.');
+      if (input.from && input.to) {
+        const invalid = rangeRefusal(input.from, input.to, MAX_RANGE_DAYS);
+        if (invalid) return invalid;
+      }
+      const subject = input.subject === undefined ? null : findSubject(book, input.subject);
+      if (subject && isRefusal(subject)) return subject;
+      const subjects = book.rows('subjects');
+      const query = fold(input.query ?? '');
+      const inRange = (row: { date: IsoDate }) =>
+        (!input.from || row.date >= input.from) && (!input.to || row.date <= input.to);
+      const blocks = book
+        .rows('blocks')
+        .filter(inRange)
+        .filter((block) => !subject || block.subjectId === subject.id)
+        .filter((block) =>
+          [
+            block.title,
+            block.room ?? '',
+            subjects.find((s) => s.id === block.subjectId)?.name ?? '',
+          ].some((text) => fold(text).includes(query)),
+        )
+        .toSorted((a, b) => a.date.localeCompare(b.date) || byStart(a, b));
+      const tasks =
+        input.subject !== undefined
+          ? []
+          : book
+              .rows('tasks')
+              .filter(inRange)
+              .filter(
+                (task) =>
+                  (input.done === undefined || task.done === input.done) &&
+                  fold(task.title).includes(query),
+              )
+              .toSorted((a, b) => a.date.localeCompare(b.date) || byPlace(a, b));
+      return {
+        today: book.today,
+        timeZone: book.timeZone,
+        blocks: blocks.slice(0, MAX_BULK).map((block) => blockOut(block, subjects)),
+        tasks: tasks.slice(0, MAX_BULK).map((task) => taskOut(task, book.today)),
+        ...(blocks.length > MAX_BULK || tasks.length > MAX_BULK ? { truncated: true } : {}),
+      };
+    },
+  }),
+  tool({
+    name: 'find_free_slots',
+    title: 'Trouver du temps libre',
+    description:
+      'Les plages libres d’au moins « minutes » minutes, jour par jour, de « from » ' +
+      `(aujourd’hui par défaut) à « to », ${MAX_FREE_DAYS} jours au maximum. Cherche dans ses heures ` +
+      'visibles, ou entre « earliest » et « latest ». Les jours et heures déjà passés sont ' +
+      'ignorés. Utilise-le avant de placer un nouveau créneau.',
+    effect: 'read',
+    input: z.strictObject({
+      minutes: z.int().min(15).max(1440),
+      from: isoDate.optional(),
+      to: isoDate.optional(),
+      earliest: clock.optional(),
+      latest: clock.optional(),
+    }),
+    run(input, book) {
+      const from = input.from ?? book.today;
+      const to = input.to ?? from;
+      const invalid = rangeRefusal(from, to, MAX_FREE_DAYS);
+      if (invalid) return invalid;
+      const settings = book.row('settings', 'me');
+      const start =
+        input.earliest === undefined ? (settings?.dayStart ?? 420) : toMinutes(input.earliest);
+      const end = input.latest === undefined ? (settings?.dayEnd ?? 1320) : toMinutes(input.latest);
+      if (start >= end) return refuse(END_AFTER_START);
+      const blocks = book.rows('blocks', { from, to });
+      const days = datesBetween(from, to)
+        .filter((date) => date >= book.today)
+        .map((date) => {
+          const windowStart =
+            date === book.today ? Math.max(start, Math.ceil(minuteNow(book) / 15) * 15) : start;
+          const free = freeIntervals(
+            blocks.filter((block) => block.date === date),
+            { start: windowStart, end },
+          )
+            .filter((gap) => gap.end - gap.start >= input.minutes)
+            .map((gap) => ({
+              start: toClock(gap.start),
+              end: toClock(gap.end),
+              minutes: gap.end - gap.start,
+            }));
+          return { date, weekday: weekdayOf(date), free };
+        })
+        .filter((day) => day.free.length);
+      return { today: book.today, timeZone: book.timeZone, minutes: input.minutes, days };
+    },
+  }),
+  tool({
+    name: 'get_workload',
+    title: 'Voir la charge de travail',
+    description:
+      `Sa charge de travail sur une période (cette semaine par défaut, ${MAX_RANGE_DAYS} jours au maximum) ` +
+      ': minutes prévues par jour et par matière, et ses tâches faites, à faire ou en ' +
+      'retard. Deux créneaux qui se chevauchent comptent tous les deux.',
+    effect: 'read',
+    input: z.strictObject({ from: isoDate.optional(), to: isoDate.optional() }),
+    run(input, book) {
+      const from = input.from ?? mondayOf(book.today);
+      const to = input.to ?? addDays(mondayOf(book.today), 6);
+      const invalid = rangeRefusal(from, to, MAX_RANGE_DAYS);
+      if (invalid) return invalid;
+      const blocks = book.rows('blocks', { from, to });
+      const tasks = book.rows('tasks', { from, to });
+      const subjects = book.rows('subjects');
+      const totals = new Map<string | null, number>();
+      for (const block of blocks) {
+        const name = subjects.find((s) => s.id === block.subjectId)?.name ?? null;
+        totals.set(name, (totals.get(name) ?? 0) + block.end - block.start);
+      }
+      const days = datesBetween(from, to).map((date) => {
+        const dayBlocks = blocks.filter((block) => block.date === date);
+        const dayTasks = tasks.filter((task) => task.date === date);
+        return {
+          date,
+          weekday: weekdayOf(date),
+          minutes: dayBlocks.reduce((sum, block) => sum + block.end - block.start, 0),
+          blocks: dayBlocks.length,
+          tasks: dayTasks.length,
+          done: dayTasks.filter((task) => task.done).length,
+        };
+      });
+      const done = tasks.filter((task) => task.done).length;
+      return {
+        today: book.today,
+        from,
+        to,
+        plannedMinutes: days.reduce((sum, day) => sum + day.minutes, 0),
+        days,
+        subjects: [...totals]
+          .map(([subject, minutes]) => ({ subject, minutes }))
+          .toSorted((a, b) => b.minutes - a.minutes),
+        tasks: {
+          total: tasks.length,
+          done,
+          open: tasks.length - done,
+          late: tasks.filter((task) => !task.done && task.date < book.today).length,
+        },
+      };
+    },
+  }),
+  tool({
     name: 'list_subjects',
     title: 'Ses matières',
     description:
@@ -410,6 +663,64 @@ export const TOOLS: readonly Tool[] = [
         .toSorted((a, b) => a.createdAt - b.createdAt)
         .map((subject) => ({ id: subject.id, name: subject.name, color: subject.color }));
       return { subjects };
+    },
+  }),
+  tool({
+    name: 'add_subject',
+    title: 'Ajouter une matière',
+    description:
+      'Crée une matière. « color » est facultative. Si une matière porte déjà ce nom (sans ' +
+      'tenir compte des accents ni des majuscules), elle est renvoyée telle quelle. ' +
+      'Demande avant de créer une matière que la personne n’a pas nommée.',
+    effect: 'write',
+    input: z.strictObject({
+      name: z.string().trim().min(1).max(80),
+      color: z.enum(SUBJECT_COLORS).optional(),
+    }),
+    run(input, book) {
+      const subjects = book.rows('subjects');
+      const same = subjects.find((subject) => fold(subject.name) === fold(input.name));
+      if (same) return { subject: subjectOut(same) };
+      const subject: Subject = {
+        id: book.newId(),
+        name: input.name,
+        color: input.color ?? SUBJECT_COLORS[subjects.length % SUBJECT_COLORS.length]!,
+        createdAt: book.now,
+      };
+      book.put('subjects', subject);
+      return { subject: subjectOut(subject) };
+    },
+  }),
+  tool({
+    name: 'update_subject',
+    title: 'Modifier une matière',
+    description:
+      'Renomme une matière ou change sa couleur. « subject » : son nom actuel ou son ' +
+      'identifiant. Refusé si le nouveau nom est déjà celui d’une autre matière.',
+    effect: 'write',
+    input: z.strictObject({
+      subject: subjectName,
+      name: z.string().trim().min(1).max(80).optional(),
+      color: z.enum(SUBJECT_COLORS).optional(),
+    }),
+    run(input, book) {
+      const subject = findSubject(book, input.subject);
+      if (isRefusal(subject)) return subject;
+      const name = input.name ?? subject.name;
+      if (
+        input.name !== undefined &&
+        book
+          .rows('subjects')
+          .some((other) => other.id !== subject.id && fold(other.name) === fold(name))
+      )
+        return refuse('Une autre matière porte déjà ce nom.');
+      const next = {
+        ...subject,
+        name,
+        color: input.color ?? subject.color,
+      };
+      book.put('subjects', next);
+      return { subject: subjectOut(next) };
     },
   }),
   tool({
@@ -437,6 +748,40 @@ export const TOOLS: readonly Tool[] = [
     input: z.strictObject({ blocks: z.array(blockFields).min(1).max(MAX_BULK) }),
     run(input, book) {
       const blocks = addAll(input.blocks, 'Créneau', (entry) => addBlock(entry, book));
+      return isRefusal(blocks) ? blocks : { blocks };
+    },
+  }),
+  tool({
+    name: 'add_recurring_block',
+    title: 'Répéter un créneau',
+    description:
+      'Ajoute le même créneau chaque semaine aux jours « weekdays », de « from » à « until ' +
+      '» inclus. « everyWeeks: 2 » : une semaine sur deux, à partir de la semaine de « from ' +
+      `». Au plus ${MAX_RECURRING} créneaux. Ce sont ensuite des créneaux indépendants : pour en changer ` +
+      'ou en supprimer plusieurs, utilise batch_operations. Réessayer ne crée pas de ' +
+      'doublon.',
+    effect: 'write',
+    input: blockFields.omit({ date: true }).extend({
+      from: isoDate,
+      until: isoDate,
+      weekdays: z
+        .array(z.enum(['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']))
+        .min(1)
+        .max(7)
+        .refine((days) => new Set(days).size === days.length, 'Chaque jour doit être unique.'),
+      everyWeeks: z.int().min(1).max(4).default(1),
+    }),
+    run({ from, until, weekdays, everyWeeks, ...fields }, book) {
+      const invalid = rangeRefusal(from, until, MAX_RECURRING_DAYS);
+      if (invalid) return invalid;
+      const dates = occurrences(from, until, weekdays, everyWeeks);
+      if (dates.length === 0) return refuse('Aucun de ces jours ne tombe dans la période.');
+      if (dates.length > MAX_RECURRING) {
+        return refuse(
+          `Cela ferait ${dates.length} créneaux, ${MAX_RECURRING} au maximum. Raccourcis la période.`,
+        );
+      }
+      const blocks = addAll(dates, 'Créneau', (date) => addBlock({ ...fields, date }, book));
       return isRefusal(blocks) ? blocks : { blocks };
     },
   }),
@@ -615,6 +960,40 @@ export const TOOLS: readonly Tool[] = [
       }
       if (changed) book.put('dayNotes', next);
       return { note: { date, ...noteOut(next) } };
+    },
+  }),
+  tool({
+    name: 'batch_operations',
+    title: 'Faire plusieurs changements',
+    description:
+      `Fait plusieurs changements d’un coup (jusqu’à ${MAX_BULK}) : déplacer, cocher, renommer ou ` +
+      'supprimer plusieurs créneaux ou tâches. Chaque opération nomme un outil de ' +
+      'modification et ses arguments, et voit les changements des précédentes. Si une ' +
+      'opération est refusée, rien n’est fait et le message dit laquelle corriger.',
+    effect: 'delete',
+    input: z.strictObject({
+      operations: z
+        .array(
+          z.strictObject({ tool: z.string().min(1), arguments: z.record(z.string(), z.unknown()) }),
+        )
+        .min(1)
+        .max(MAX_BULK),
+    }),
+    run({ operations }, book) {
+      const results: JsonObject[] = [];
+      for (const [index, operation] of operations.entries()) {
+        const entry = TOOLS.find((candidate) => candidate.name === operation.tool);
+        const result =
+          !entry || entry.effect === 'read' || entry.name === 'batch_operations'
+            ? refuse(`Outil non autorisé : ${operation.tool}.`)
+            : invoke(entry, operation.arguments, book);
+        if (isRefusal(result))
+          return refuse(
+            `Opération ${index + 1} (${operation.tool}) : ${result.message} Rien n’a été fait.`,
+          );
+        results.push({ tool: operation.tool, ...result });
+      }
+      return { results };
     },
   }),
 ];

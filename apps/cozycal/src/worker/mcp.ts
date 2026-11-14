@@ -25,7 +25,8 @@ const SERVER_INFO = { name: 'cozycal', title: 'Cozycal', version: '1.0.0' };
 const INSTRUCTIONS =
   'Cozycal est l’agenda d’études de la personne qui t’a connecté. Les dates sont au format AAAA-MM-JJ et les heures HH:MM, ' +
   'dans son fuseau horaire ; get_day renvoie « today ». Avant de modifier ou de supprimer, ' +
-  'retrouve l’identifiant avec get_day, get_week ou list_open_tasks. Réponds simplement et ' +
+  'retrouve l’identifiant avec get_day, get_week, get_range, search ou list_open_tasks. ' +
+  'Avant de placer un nouveau créneau, utilise find_free_slots. Réponds simplement et ' +
   'gentiment, avec des phrases courtes.';
 
 function annotations(effect: Effect, title: string) {

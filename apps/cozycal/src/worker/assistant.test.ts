@@ -15,7 +15,7 @@ const inDay = (row: { date?: string }, on?: DateFilter) =>
   ('from' in on && (row.date ?? '') >= on.from && (row.date ?? '') <= on.to);
 
 /** Their notebook in memory. A call's writes land only when the call succeeds, as in the Notebook. */
-function notebook(initial: Rows, today = '2026-11-14') {
+function notebook(initial: Rows, today = '2026-11-14', now = 1000) {
   const stored = new Map<string, Map<string, unknown>>();
   for (const [collection, rows] of Object.entries(initial)) {
     const name = collection as Readable;
@@ -28,7 +28,7 @@ function notebook(initial: Rows, today = '2026-11-14') {
     const book: Book = {
       today,
       timeZone: 'Europe/Paris',
-      now: 1000,
+      now,
       rows<C extends Readable>(collection: C, on?: DateFilter) {
         const current = new Map(stored.get(collection));
         for (const write of writes) if (write.c === collection) current.set(write.k, write.v);
@@ -479,4 +479,300 @@ test('a block off the quarter hour, which their editor cannot show, is refused',
     /start/,
   );
   assert.deepEqual(all('blocks'), []);
+});
+
+test('a range shows only occupied days in order and refuses reversed or excessive periods', () => {
+  const { call } = notebook({ blocks: [block({ date: '2026-11-16' })], tasks: [task({})] });
+  const result = data(call('get_range', { from: '2026-11-14', to: '2026-11-17' }));
+  assert.equal(result.today, '2026-11-14');
+  assert.equal(result.timeZone, 'Europe/Paris');
+  assert.deepEqual(
+    result.days,
+    [
+      data(call('get_day', { date: '2026-11-14' })),
+      data(call('get_day', { date: '2026-11-16' })),
+    ].map(({ note: _note, today: _today, timeZone: _tz, ...day }) => day),
+  );
+  assert.match(refused(call('get_range', { from: '2026-11-14', to: '2027-01-15' })), /62/);
+  assert.match(
+    refused(call('get_range', { from: '2026-11-15', to: '2026-11-14' })),
+    /après son début/,
+  );
+});
+
+test('free slots honor their visible hours, merge overlaps and skip past dates and time today', () => {
+  const { call } = notebook(
+    {
+      settings: [{ id: 'me', dayStart: 540, dayEnd: 1080 }],
+      blocks: [
+        block({ start: 600, end: 720 }),
+        block({ id: 'overlap', start: 660, end: 750 }),
+        block({ id: 'outside', start: 1050, end: 1200 }),
+      ],
+    },
+    '2026-11-14',
+    Date.parse('2026-11-14T09:07:00Z'),
+  );
+  assert.deepEqual(
+    data(call('find_free_slots', { minutes: 30, from: '2026-11-13', to: '2026-11-15' })).days,
+    [
+      {
+        date: '2026-11-14',
+        weekday: 'samedi',
+        free: [{ start: '12:30', end: '17:30', minutes: 300 }],
+      },
+      {
+        date: '2026-11-15',
+        weekday: 'dimanche',
+        free: [{ start: '09:00', end: '18:00', minutes: 540 }],
+      },
+    ],
+  );
+  assert.deepEqual(
+    data(call('find_free_slots', { minutes: 15, earliest: '13:00', latest: '14:00' })).days,
+    [
+      {
+        date: '2026-11-14',
+        weekday: 'samedi',
+        free: [{ start: '13:00', end: '14:00', minutes: 60 }],
+      },
+    ],
+  );
+  assert.match(
+    refused(call('find_free_slots', { minutes: 30, from: '2026-11-14', to: '2026-12-15' })),
+    /31/,
+  );
+  assert.ok(refused(call('find_free_slots', { minutes: 30, earliest: '14:00', latest: '13:00' })));
+});
+
+test('free slots round the current local time up to a quarter hour and default to seven through twenty two', () => {
+  const { call } = notebook({}, '2026-11-14', Date.parse('2026-11-14T09:07:00Z'));
+  assert.deepEqual(data(call('find_free_slots', { minutes: 15 })).days, [
+    {
+      date: '2026-11-14',
+      weekday: 'samedi',
+      free: [{ start: '10:15', end: '22:00', minutes: 705 }],
+    },
+  ]);
+});
+
+test('search matches accents, rooms, subject names and task titles with date and done filters', () => {
+  const { call } = notebook({
+    subjects: [french],
+    blocks: [block({ subjectId: french.id }), block({ id: 'room', room: 'Amphi É' })],
+    tasks: [task({ title: 'Français' }), task({ id: 'done', title: 'Français', done: true })],
+  });
+  assert.equal((data(call('search', { query: 'FRANCAIS' })).blocks as unknown[]).length, 1);
+  assert.equal((data(call('search', { query: 'amphi e' })).blocks as unknown[]).length, 1);
+  assert.equal(
+    (data(call('search', { query: 'francais', done: true })).tasks as unknown[]).length,
+    1,
+  );
+  const result = data(call('search', { subject: 'francais' }));
+  assert.deepEqual(result.tasks, []);
+  assert.equal((result.blocks as unknown[]).length, 1);
+  assert.deepEqual(data(call('search', { query: 'francais', from: '2026-11-15' })).blocks, []);
+  assert.ok(refused(call('search', {})));
+  assert.match(refused(call('search', { subject: 'unknown' })), /matière/);
+});
+
+test('search sorts and caps each result list and signals truncation', () => {
+  const { call } = notebook({
+    tasks: Array.from({ length: 51 }, (_, i) =>
+      task({ id: `t${i}`, priority: i === 50 ? 1 : null, createdAt: 51 - i }),
+    ),
+  });
+  const result = data(call('search', { query: 'Lire' }));
+  assert.equal(result.truncated, true);
+  assert.equal((result.tasks as Task[]).length, 50);
+  assert.equal((result.tasks as Task[])[0]?.id, 't50');
+});
+
+test('workload sums overlapping blocks, includes empty days and counts late open tasks', () => {
+  const { call } = notebook({
+    subjects: [maths],
+    blocks: [block({ subjectId: maths.id }), block({ id: 'overlap', start: 630, end: 660 })],
+    tasks: [task({ date: '2026-11-13' }), task({ id: 'done', done: true })],
+  });
+  const result = data(call('get_workload'));
+  assert.equal(result.from, '2026-11-09');
+  assert.equal(result.to, '2026-11-15');
+  assert.equal(result.plannedMinutes, 90);
+  assert.deepEqual(result.subjects, [
+    { subject: 'Maths', minutes: 60 },
+    { subject: null, minutes: 30 },
+  ]);
+  assert.deepEqual(result.tasks, { total: 2, done: 1, open: 1, late: 1 });
+  const days = result.days as Array<Record<string, unknown>>;
+  assert.equal(days.length, 7);
+  assert.deepEqual(days[0], {
+    date: '2026-11-09',
+    weekday: 'lundi',
+    minutes: 0,
+    blocks: 0,
+    tasks: 0,
+    done: 0,
+  });
+  assert.deepEqual(days[5], {
+    date: '2026-11-14',
+    weekday: 'samedi',
+    minutes: 90,
+    blocks: 2,
+    tasks: 1,
+    done: 1,
+  });
+});
+
+test('recurring blocks follow weekdays every two weeks from the first Monday and retries add nothing', () => {
+  const { call, all } = notebook({ subjects: [maths] });
+  const input = {
+    from: '2026-11-11',
+    until: '2026-12-01',
+    weekdays: ['lundi', 'mercredi'],
+    everyWeeks: 2,
+    start: '09:00',
+    end: '10:00',
+    subject: 'Maths',
+  };
+  const first = data(call('add_recurring_block', input));
+  assert.deepEqual(
+    (first.blocks as Block[]).map((b) => b.date),
+    ['2026-11-11', '2026-11-23', '2026-11-25'],
+  );
+  assert.equal(all('blocks').length, 3);
+  assert.deepEqual(data(call('add_recurring_block', input)), first);
+  assert.equal(all('blocks').length, 3);
+});
+
+test('recurring blocks refuse empty, excessive, duplicate and invalid schedules without writes', () => {
+  const { call, all } = notebook({});
+  const input = {
+    from: '2026-11-14',
+    until: '2026-11-14',
+    weekdays: ['lundi'],
+    start: '09:00',
+    end: '10:00',
+  };
+  assert.match(refused(call('add_recurring_block', input)), /Aucun de ces jours/);
+  assert.match(refused(call('add_recurring_block', { ...input, until: '2030-01-01' })), /366/);
+  const everyDay = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  assert.match(
+    refused(call('add_recurring_block', { ...input, until: '2027-03-01', weekdays: everyDay })),
+    /108 créneaux, 100 au maximum/,
+  );
+  assert.ok(refused(call('add_recurring_block', { ...input, weekdays: ['samedi', 'samedi'] })));
+  assert.ok(refused(call('add_recurring_block', { ...input, weekdays: ['samedi'], end: '08:00' })));
+  assert.deepEqual(all('blocks'), []);
+});
+
+test('a batch sees earlier edits and returns each result in order', () => {
+  const { call, all } = notebook({ tasks: [task({})] });
+  const result = data(
+    call('batch_operations', {
+      operations: [
+        { tool: 'update_task', arguments: { id: 't1', title: 'Relire' } },
+        { tool: 'update_task', arguments: { id: 't1', done: true } },
+      ],
+    }),
+  );
+  assert.deepEqual(all('tasks'), [task({ title: 'Relire', done: true })]);
+  assert.deepEqual(
+    (result.results as Array<{ tool: string; task: Task }>).map((r) => [
+      r.tool,
+      r.task.title,
+      r.task.done,
+    ]),
+    [
+      ['update_task', 'Relire', false],
+      ['update_task', 'Relire', true],
+    ],
+  );
+});
+
+test('one invalid batch operation rolls back earlier edits and names its position', () => {
+  const { call, all } = notebook({ tasks: [task({})] });
+  const message = refused(
+    call('batch_operations', {
+      operations: [
+        { tool: 'delete_task', arguments: { id: 't1' } },
+        { tool: 'add_block', arguments: { start: 'bad' } },
+      ],
+    }),
+  );
+  assert.match(message, /Opération 2 \(add_block\).*Arguments invalides.*Rien n’a été fait/s);
+  assert.deepEqual(all('tasks'), [task({})]);
+  assert.deepEqual(all('blocks'), []);
+});
+
+test('a batch refuses read tools, itself and unknown tools', () => {
+  const { call } = notebook({});
+  for (const name of ['get_day', 'batch_operations', 'unknown']) {
+    assert.ok(
+      refused(call('batch_operations', { operations: [{ tool: name, arguments: {} }] })).includes(
+        name,
+      ),
+    );
+  }
+});
+
+test('adding a subject twice returns one subject with the next default color and creation time', () => {
+  const { call, all } = notebook({ subjects: [maths] });
+  const first = data(call('add_subject', { name: ' Français ' }));
+  assert.deepEqual(first, { subject: { id: 'new-1', name: 'Français', color: 'lilac' } });
+  assert.deepEqual(data(call('add_subject', { name: 'FRANCAIS', color: 'sky' })), first);
+  assert.equal(all('subjects').length, 2);
+  assert.deepEqual(all('subjects')[1], {
+    id: 'new-1',
+    name: 'Français',
+    color: 'lilac',
+    createdAt: 1000,
+  });
+  assert.equal(
+    (data(call('add_subject', { name: 'Histoire', color: 'peach' })).subject as Subject).color,
+    'peach',
+  );
+});
+
+test('updating a subject preserves its identity and refuses another subject name', () => {
+  const { call, all } = notebook({ subjects: [maths, french] });
+  assert.deepEqual(
+    data(call('update_subject', { subject: 'MATHS', name: 'Analyse', color: 'sky' })),
+    { subject: { id: maths.id, name: 'Analyse', color: 'sky' } },
+  );
+  assert.deepEqual(all('subjects')[0], { ...maths, name: 'Analyse', color: 'sky' });
+  assert.ok(refused(call('update_subject', { subject: maths.id, name: 'FRANCAIS' })));
+  assert.ok(refused(call('update_subject', { subject: 'absente', color: 'mint' })));
+  assert.deepEqual(all('subjects')[0], { ...maths, name: 'Analyse', color: 'sky' });
+  assert.deepEqual(data(call('update_subject', { subject: maths.id, name: 'ANALYSE' })), {
+    subject: { id: maths.id, name: 'ANALYSE', color: 'sky' },
+  });
+});
+
+test('a batch can create a subject and use it immediately, with all collections rolled back on refusal', () => {
+  const { call, all } = notebook({});
+  const operations = [
+    { tool: 'add_subject', arguments: { name: 'Physique' } },
+    {
+      tool: 'add_block',
+      arguments: { date: '2026-11-16', start: '09:00', end: '10:00', subject: 'Physique' },
+    },
+  ];
+  assert.ok(
+    refused(
+      call('batch_operations', {
+        operations: [...operations, { tool: 'delete_task', arguments: { id: 'missing' } }],
+      }),
+    ),
+  );
+  assert.deepEqual(all('subjects'), []);
+  assert.deepEqual(all('blocks'), []);
+  const result = data(call('batch_operations', { operations }));
+  assert.equal((result.results as unknown[]).length, 2);
+  assert.equal(all('blocks')[0]?.subjectId, all('subjects')[0]?.id);
+});
+
+test('a range includes its last day at the upper calendar boundary', () => {
+  const { call } = notebook({ tasks: [task({ date: '9999-12-31' })] });
+  const result = data(call('get_range', { from: '9999-12-31', to: '9999-12-31' }));
+  assert.equal((result.days as Array<{ date: string }>)[0]?.date, '9999-12-31');
 });
