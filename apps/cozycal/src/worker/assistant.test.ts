@@ -129,6 +129,7 @@ test('a day shows them blocks in order with clock times, priorities first, the n
       title: '',
       subject: null,
       remind: false,
+      room: null,
     },
     {
       id: 'late',
@@ -138,6 +139,7 @@ test('a day shows them blocks in order with clock times, priorities first, the n
       title: 'Révision',
       subject: 'Maths',
       remind: false,
+      room: null,
     },
   ]);
   assert.deepEqual(
@@ -211,6 +213,7 @@ test('adding a block stores minutes and finds their subject whatever the case or
     title: '',
     subject: 'Français',
     remind: false,
+    room: null,
   });
   assert.deepEqual(all('blocks'), [
     {
@@ -221,6 +224,7 @@ test('adding a block stores minutes and finds their subject whatever the case or
       title: '',
       subjectId: 's-fr',
       remind: false,
+      room: '',
     },
   ]);
 });
@@ -270,6 +274,25 @@ test('updating a block changes only the given fields and keeps fields it does no
   assert.deepEqual(all('blocks'), [{ ...stored, start: 570, subjectId: null }]);
   refused(call('update_block', { id: 'b1', end: '09:00' }));
   refused(call('update_block', { id: 'nope', title: 'x' }));
+});
+
+test('a block keeps its room, and null clears it', () => {
+  const { call, all } = notebook({});
+  const added = data(
+    call('add_block', { date: '2026-11-15', start: '14:00', end: '15:00', room: ' B204 ' }),
+  );
+  assert.equal((added.block as { room: string | null }).room, 'B204');
+  data(call('add_block', { date: '2026-11-15', start: '14:00', end: '15:00', room: 'C12' }));
+  assert.equal(all('blocks').length, 2, 'same hours in another room is another block');
+  const bulk = data(
+    call('add_blocks', {
+      blocks: [{ date: '2026-11-16', start: '08:00', end: '09:00', room: 'D1' }],
+    }),
+  );
+  assert.equal((bulk.blocks as { room: string | null }[])[0]?.room, 'D1');
+  const cleared = data(call('update_block', { id: 'new-1', room: null }));
+  assert.equal((cleared.block as { room: string | null }).room, null);
+  assert.equal(all('blocks')[0]?.room, '');
 });
 
 test('deleting a block removes it, and an unknown one is refused', () => {

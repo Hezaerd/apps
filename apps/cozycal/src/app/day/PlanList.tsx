@@ -28,8 +28,8 @@ export function PlanList({ blocks, subjects, onOpen }: PlanListProps) {
             >
               <span className="plan-item-title">{blockLabel(block, subject)}</span>
               <span className="plan-item-meta">
-                {formatTime(block.start)} – {formatTime(block.end)} ·{' '}
-                {formatDuration(block.end - block.start)}
+                {formatTime(block.start)} – {formatTime(block.end)} ·
+                {block.room ? ` ${block.room} ·` : ''} {formatDuration(block.end - block.start)}
               </span>
             </button>
           </li>

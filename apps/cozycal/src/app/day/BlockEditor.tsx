@@ -92,10 +92,12 @@ function BlockForm({
   const first = Math.min(hours.start, target.kind === 'edit' ? target.block.start : hours.start);
   const last = Math.max(hours.end, target.kind === 'edit' ? target.block.end : hours.end);
 
-  const initial = target.kind === 'edit' ? target.block : { title: '', subjectId: null, ...target };
+  const initial =
+    target.kind === 'edit' ? target.block : { title: '', subjectId: null, room: '', ...target };
 
   const [title, setTitle] = useState(initial.title);
   const [subjectId, setSubjectId] = useState<string | null>(initial.subjectId);
+  const [room, setRoom] = useState(initial.room ?? '');
   const [start, setStart] = useState(initial.start);
   const [end, setEnd] = useState(initial.end);
   const [remind, setRemind] = useState(target.kind === 'edit' && target.block.remind === true);
@@ -121,7 +123,7 @@ function BlockForm({
 
   function save(event: FormEvent) {
     event.preventDefault();
-    const values = { title: title.trim(), subjectId, start, end, remind };
+    const values = { title: title.trim(), subjectId, start, end, remind, room: room.trim() };
     if (target.kind === 'edit') {
       blocks.update(target.block.id, (draft) => {
         Object.assign(draft, values);
@@ -225,6 +227,18 @@ function BlockForm({
           </div>
         )}
       </fieldset>
+
+      <label className="field">
+        <span className="field-label">Salle</span>
+        <input
+          className="input"
+          value={room}
+          onChange={(event) => setRoom(event.target.value)}
+          enterKeyHint="done"
+          autoCapitalize="sentences"
+          placeholder="B204, amphi A…"
+        />
+      </label>
 
       <div className="field-row">
         <TimeSelect

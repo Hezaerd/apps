@@ -22,6 +22,7 @@ export interface PlannedBlock {
   title: string;
   subjectId: string | null;
   remind?: boolean;
+  room?: string;
 }
 
 /** How far a time zone is ahead of UTC at a given instant, in milliseconds. */
@@ -76,7 +77,7 @@ export function blockReminder(
   return {
     at: zonedTime(block.date, block.start - LEAD_MINUTES, timeZone),
     title: 'Bientôt l’heure',
-    body: `${name} commence à ${clockLabel(block.start)}.`,
+    body: `${name} commence à ${clockLabel(block.start)}.${block.room ? ` Salle : ${block.room}` : ''}`,
     url: `/day/${block.date}`,
   };
 }

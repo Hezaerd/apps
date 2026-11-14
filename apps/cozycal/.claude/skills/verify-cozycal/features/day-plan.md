@@ -1,6 +1,6 @@
 # Day plan blocks
 
-The "Mon horaire" section of a day page lets the user plan study slots: a title, an optional coloured subject, a start and end time, and an optional reminder. On iPad the slots sit on an hour grid and can be dragged; on iPhone they show as a list. Slots persist on the device and appear on the week and month pages.
+The "Mon horaire" section of a day page lets the user plan study slots: a title, an optional coloured subject, an optional room (« Salle »), a start and end time, and an optional reminder. On iPad the slots sit on an hour grid and can be dragged; on iPhone they show as a list. Slots persist on the device and appear on the week and month pages.
 
 ## Sub-features
 
@@ -28,6 +28,7 @@ Preconditions:
 
 - **Open dialog (button).** `preview_act { action: "click", locator: 'role=button[name="+ Ajouter un créneau"]' }`. A `dialog "Nouveau créneau"` appears with focus in `textbox "Quoi ?"`. Default times are the next half hour for today, or 9 h on another day.
 - **Title.** `preview_act { action: "type", locator: 'role=textbox[name="Quoi ?"]', text: "Chapitre 4" }`.
+- **Room.** `preview_act { action: "type", locator: 'role=textbox[name="Salle"]', text: "B204" }`. After saving, the grid block and the phone list item show `B204` after the times, and the `blocks` row has `room: "B204"`. An emptied field stores `room: ""` and the room disappears.
 - **New subject.** Coordinate-click `+ Nouvelle matière`, type `Maths` into `role=textbox[name="Nom de la matière"]`, coordinate-click swatch `Menthe`, then `Ajouter la matière`. Chip `Maths` is now `aria-pressed="true"`.
 - **Times.** Coordinate-click `combobox "Début"`, then coordinate-click option `9 h` in the open popup (see "Time pickers" in `SKILL.md`). Do the same on `combobox "Fin"` with `10 h 30`. The comboboxes now read `9 h` and `10 h 30`.
 - **Create.** Re-resolve the `Créer` centre (it moved when the subject row closed) and coordinate-click it. The dialog closes, and the grid shows a mint block `Chapitre 4` with `9 h – 10 h 30 · 1 h 30`.

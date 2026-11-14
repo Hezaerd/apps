@@ -49,6 +49,11 @@ test('a block without a reminder sends nothing, and an untitled one uses its sub
   assert.equal(untitled?.body, 'Biologie commence à 13 h 30.');
 });
 
+test('a block reminder says which room to go to', () => {
+  const reminder = blockReminder({ ...block, room: 'B204' }, 'Biologie', 'Europe/Paris');
+  assert.equal(reminder?.body, 'Chapitre 4 commence à 13 h 30. Salle : B204');
+});
+
 test('only reminders that came due since the last send go out, and never very late ones', () => {
   const all = [at(10), at(50), at(58), at(61)];
   const now = 60 * 60_000;
@@ -68,6 +73,12 @@ test('the calendar lists blocks with the subject, at the planned hour', () => {
   assert.ok(text.includes('DTEND:20261110T150000\r\n'));
   assert.ok(text.includes('SUMMARY:Biologie · Chapitre 4\r\n'));
   assert.ok(text.includes('DTSTAMP:20261101T000000Z\r\n'));
+  assert.ok(!text.includes('LOCATION'));
+});
+
+test('the calendar puts the room in the event location', () => {
+  const text = buildCalendar([{ ...block, room: 'Amphi A, bât. 2' }], new Map(), 0);
+  assert.ok(text.includes(String.raw`LOCATION:Amphi A\, bât. 2` + '\r\n'));
 });
 
 test('calendar text is escaped and long lines are folded', () => {

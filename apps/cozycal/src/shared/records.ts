@@ -39,6 +39,8 @@ export const Block = z
     subjectId: z.string().nullable(),
     /** Send a reminder a few minutes before the start. Absent on older blocks, meaning no. */
     remind: z.boolean().optional(),
+    /** Where it happens, as they wrote it (`B204`, `amphi A`). Absent or empty on a block with no room. */
+    room: z.string().optional(),
   })
   .refine((block) => block.start < block.end, 'a block ends after it starts');
 

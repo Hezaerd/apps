@@ -16,6 +16,7 @@ const WRITTEN_BY_THE_APP: Record<CollectionName, Record<string, unknown>> = {
     title: '',
     subjectId: 's1',
     remind: true,
+    room: 'B204',
   },
   dayNotes: { date: '2026-11-14', mood: null, proud: '', grateful: '', brainDump: '' },
   decorations: {
@@ -49,8 +50,8 @@ test('every row the app writes passes its collection schema', () => {
   }
 });
 
-test('a block from before reminders existed still parses', () => {
-  const { remind: _, ...legacy } = WRITTEN_BY_THE_APP.blocks;
+test('a block from before reminders and rooms existed still parses', () => {
+  const { remind: _, room: __, ...legacy } = WRITTEN_BY_THE_APP.blocks;
   assert.ok(COLLECTIONS.blocks.schema.safeParse(legacy).success);
 });
 

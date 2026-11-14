@@ -65,6 +65,7 @@ export function buildCalendar(
       `DTSTART:${floating(block.date, block.start)}`,
       `DTEND:${floating(block.date, block.end)}`,
       `SUMMARY:${escapeText(summary)}`,
+      ...(block.room ? [`LOCATION:${escapeText(block.room)}`] : []),
       'END:VEVENT',
     );
   }

@@ -140,6 +140,7 @@ function blockOut(block: Block, subjects: readonly Subject[]) {
     title: block.title,
     subject: subjects.find((subject) => subject.id === block.subjectId)?.name ?? null,
     remind: block.remind ?? false,
+    room: block.room || null,
   };
 }
 
@@ -222,7 +223,7 @@ function subjectIdFor(book: Book, subject: string | null | undefined): string | 
 const SLOT_TAKEN = (slot: number) =>
   `La priorité ${slot} est déjà prise ce jour-là. Propose une autre place, ou une tâche simple.`;
 
-/** The block already there with the same day, hours, title and subject, else a new one. */
+/** The block already there with the same day, hours, title, subject and room, else a new one. */
 function addBlock(input: z.output<typeof blockFields>, book: Book) {
   const start = toMinutes(input.start);
   const end = toMinutes(input.end);
@@ -231,6 +232,7 @@ function addBlock(input: z.output<typeof blockFields>, book: Book) {
   if (subjectId !== null && typeof subjectId !== 'string') return subjectId;
   const subjects = book.rows('subjects');
   const titleText = input.title ?? '';
+  const roomText = input.room ?? '';
   const same = book
     .rows('blocks', { date: input.date })
     .find(
@@ -238,7 +240,8 @@ function addBlock(input: z.output<typeof blockFields>, book: Book) {
         block.start === start &&
         block.end === end &&
         block.title === titleText &&
-        block.subjectId === subjectId,
+        block.subjectId === subjectId &&
+        (block.room ?? '') === roomText,
     );
   if (same) return blockOut(same, subjects);
   const block: Block = {
@@ -249,6 +252,7 @@ function addBlock(input: z.output<typeof blockFields>, book: Book) {
     title: titleText,
     subjectId,
     remind: input.remind ?? false,
+    room: roomText,
   };
   book.put('blocks', block);
   return blockOut(block, subjects);
@@ -311,6 +315,7 @@ const id = z
   .max(64)
   .describe('L’identifiant renvoyé par get_day, get_week ou list_open_tasks.');
 const title = z.string().trim().min(1).max(120);
+const room = z.string().trim().max(60);
 const slot = z
   .union(
     PRIORITY_SLOTS.map((value) => z.literal(value)) as [
@@ -332,6 +337,7 @@ const blockFields = z.strictObject({
   title: title.optional(),
   subject: subjectName.optional(),
   remind: z.boolean().optional(),
+  room: room.nullable().optional(),
 });
 const taskFields = z.strictObject({ title, date: dayOrToday, priority: slot.optional() });
 /** Enough for a week of them planning in one call. */
@@ -410,9 +416,9 @@ export const TOOLS: readonly Tool[] = [
     name: 'add_block',
     title: 'Ajouter un créneau',
     description:
-      'Ajoute un créneau à son planning. « subject » est facultatif. « remind » : une ' +
-      'notification 5 minutes avant, seulement si la personne l’a demandé. Si le même créneau existe ' +
-      'déjà, il est renvoyé tel quel. Pour plusieurs créneaux, utilise add_blocks.',
+      'Ajoute un créneau à son planning. « subject » et « room » (la salle) sont facultatifs. ' +
+      '« remind » : une notification 5 minutes avant, seulement si la personne l’a demandé. Si le même ' +
+      'créneau existe déjà, il est renvoyé tel quel. Pour plusieurs créneaux, utilise add_blocks.',
     effect: 'write',
     input: blockFields,
     run(input, book) {
@@ -438,8 +444,8 @@ export const TOOLS: readonly Tool[] = [
     name: 'update_block',
     title: 'Modifier un créneau',
     description:
-      'Change un créneau : jour, heures, titre, matière (null pour aucune) ou rappel. Seuls les ' +
-      'champs donnés changent.',
+      'Change un créneau : jour, heures, titre, matière (null pour aucune), salle (null pour ' +
+      'aucune) ou rappel. Seuls les champs donnés changent.',
     effect: 'write',
     input: z.strictObject({
       id,
@@ -449,6 +455,7 @@ export const TOOLS: readonly Tool[] = [
       title: z.string().trim().max(120).optional(),
       subject: subjectName.nullable().optional(),
       remind: z.boolean().optional(),
+      room: room.nullable().optional(),
     }),
     run(input, book) {
       const block = book.row('blocks', input.id);
@@ -464,6 +471,7 @@ export const TOOLS: readonly Tool[] = [
         title: input.title ?? block.title,
         subjectId,
         remind: input.remind ?? block.remind,
+        ...(input.room !== undefined && { room: input.room ?? '' }),
       };
       if (next.end <= next.start) return refuse(END_AFTER_START);
       book.put('blocks', next);

@@ -201,7 +201,8 @@ function ScheduleBlock({ block, subject, lane, grid, hours, onOpen }: ScheduleBl
     >
       <span className="sched-block-title">{blockLabel(block, subject)}</span>
       <span className="sched-block-meta">
-        {formatTime(start)} – {formatTime(end)} · {formatDuration(length)}
+        {formatTime(start)} – {formatTime(end)} ·{block.room ? ` ${block.room} ·` : ''}{' '}
+        {formatDuration(length)}
       </span>
       <span className="sched-block-grip" aria-hidden="true" />
     </button>
