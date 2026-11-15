@@ -113,7 +113,7 @@
 {"step":"mcp.after-replay","body":{"error":"invalid_token"},"status":401,"www-authenticate":"Bearer resource_metadata=\"http://localhost:5173/.well-known/oauth-protected-resource/mcp\", scope=\"notebook\", error=\"invalid_token\""}
 {"step":"oauth.account.consent","access-control-allow-origin":"http://localhost:5173","body":{"redirect":{"query":{"code":"<code.4>","iss":"http://localhost:5173","state":"smoke-state"},"url":"http://127.0.0.1:9/callback"}},"cache-control":"no-store","status":200}
 {"step":"oauth.account.token","body":{"access_token":"<oauth.account.token.access-token>","expires_in":3600,"refresh_token":"<oauth.account.token.refresh-token>","scope":"notebook","token_type":"Bearer"},"cache-control":"no-store","status":200}
-{"step":"oauth.grants","body":{"grants":[{"assistant":"une app sur ton ordinateur","id":"<grant-id>","since":"<time>"},{"assistant":"une app sur ton ordinateur","id":"<grant-id.2>","since":"<time>"}]},"cache-control":"no-store","status":200}
+{"step":"oauth.grants","body":{"grants":[{"assistant":"une app sur ton ordi","id":"<grant-id>","since":"<time>"},{"assistant":"une app sur ton ordi","id":"<grant-id.2>","since":"<time>"}]},"cache-control":"no-store","status":200}
 {"step":"oauth.grants.delete","body":{},"cache-control":"no-store","status":200}
 {"step":"oauth.grants.delete","body":{},"cache-control":"no-store","status":200}
 {"step":"oauth.grants.after-delete","body":{"grants":[]},"cache-control":"no-store","status":200}

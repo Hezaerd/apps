@@ -22,6 +22,13 @@
       "when": 1794678041970,
       "tag": "0002_noisy_wolverine",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1794714367442,
+      "tag": "0003_shorter_device_name",
+      "breakpoints": true
     }
   ]
 }

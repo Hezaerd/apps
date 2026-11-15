@@ -10,6 +10,6 @@ export function destinationName(destination: Destination): string {
     case 'site':
       return destination.host;
     case 'device':
-      return destination.app ?? 'une app sur ton ordinateur';
+      return destination.app ?? 'une app sur ton ordi';
   }
 }

@@ -28,10 +28,12 @@ export function AccountPage() {
 
   return (
     <main className="account">
-      <Link className="focus-back" to="/">
-        ‹ Ma journée
-      </Link>
-      <h1 className="page-title">Réglages</h1>
+      <header className="account-head">
+        <Link className="focus-back" to="/">
+          ‹ Ma journée
+        </Link>
+        <h1 className="page-title">Réglages</h1>
+      </header>
 
       <DisplayGroup />
 

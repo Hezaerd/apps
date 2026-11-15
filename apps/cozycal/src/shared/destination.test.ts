@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { destinationName } from './destination.ts';
 
 test('destination names describe where access goes', () => {
-  assert.equal(destinationName({ kind: 'device', app: null }), 'une app sur ton ordinateur');
+  assert.equal(destinationName({ kind: 'device', app: null }), 'une app sur ton ordi');
   assert.equal(
     destinationName({ kind: 'device', app: 'Claude Code (claude.ai)' }),
     'Claude Code (claude.ai)',
