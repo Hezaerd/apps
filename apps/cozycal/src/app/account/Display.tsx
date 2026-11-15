@@ -13,21 +13,17 @@ import {
 import { savePrefs, usePrefs } from '../data/prefs.ts';
 import { plainRow } from '../sync/rows.ts';
 import { TimeSelect } from '../ui/TimeSelect.tsx';
+import { SettingsGroup, SettingsRow } from './SettingsRow.tsx';
 
 const STARTS = [5, 6, 7, 8, 9, 10].map((hour) => hour * 60);
 const ENDS = [18, 19, 20, 21, 22, 23, 24].map((hour) => hour * 60);
 
-export function DisplayCard() {
+export function DisplayGroup() {
   const prefs = usePrefs();
 
   return (
-    <section className="card extras-card" aria-labelledby="display-title">
-      <h2 id="display-title" className="card-title">
-        Affichage
-      </h2>
-
-      <fieldset className="field">
-        <legend className="field-label">Police de lecture</legend>
+    <SettingsGroup title="Affichage">
+      <SettingsRow label="Police" className="settings-font">
         <div className="chips">
           <button
             type="button"
@@ -46,35 +42,32 @@ export function DisplayCard() {
             OpenDyslexic
           </button>
         </div>
-      </fieldset>
-
-      <label className="check-row">
+      </SettingsRow>
+      <SettingsRow as="label" label="Titres manuscrits" hint="Sinon, la police de lecture.">
         <input
           type="checkbox"
           checked={prefs.handTitles}
           onChange={(event) => savePrefs({ handTitles: event.target.checked })}
         />
-        <span>
-          Titres manuscrits
-          <small>Décoche pour des titres dans la police de lecture.</small>
-        </span>
-      </label>
-
-      <div className="field-row">
-        <TimeSelect
-          label="Ma journée commence à"
-          value={prefs.dayStart}
-          options={STARTS}
-          onChange={(minute) => savePrefs({ dayStart: minute })}
-        />
-        <TimeSelect
-          label="Et finit à"
-          value={prefs.dayEnd}
-          options={ENDS}
-          onChange={(minute) => savePrefs({ dayEnd: minute })}
-        />
-      </div>
-    </section>
+      </SettingsRow>
+      <SettingsRow label="Ma journée">
+        <div className="settings-hours">
+          <TimeSelect
+            label="Ma journée commence à"
+            value={prefs.dayStart}
+            options={STARTS}
+            onChange={(minute) => savePrefs({ dayStart: minute })}
+          />
+          <span>à</span>
+          <TimeSelect
+            label="Et finit à"
+            value={prefs.dayEnd}
+            options={ENDS}
+            onChange={(minute) => savePrefs({ dayEnd: minute })}
+          />
+        </div>
+      </SettingsRow>
+    </SettingsGroup>
   );
 }
 
@@ -108,29 +101,22 @@ async function exportData(): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
-export function DataCard() {
+export function DataRow() {
   const [busy, setBusy] = useState(false);
 
   return (
-    <section className="card extras-card" aria-labelledby="data-title">
-      <h2 id="data-title" className="card-title">
-        Mes données
-      </h2>
-      <p className="account-text">
-        Télécharge une copie de tout ton agenda dans un fichier. Les images n’y sont pas : elles
-        restent sur tes appareils et sur ton compte.
-      </p>
+    <SettingsRow label="Copie de mon agenda" hint="Un fichier, sans les images.">
       <button
         type="button"
-        className="button button-soft button-large"
+        className="button button-soft"
         disabled={busy}
         onClick={() => {
           setBusy(true);
           void exportData().finally(() => setBusy(false));
         }}
       >
-        Télécharger une copie
+        Télécharger
       </button>
-    </section>
+    </SettingsRow>
   );
 }

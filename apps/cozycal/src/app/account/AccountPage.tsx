@@ -3,8 +3,9 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { useSyncStatus } from '../sync/status.ts';
-import { DataCard, DisplayCard } from './Display.tsx';
-import { AssistantsCard, CalendarCard, RemindersCard } from './Extras.tsx';
+import { DataRow, DisplayGroup } from './Display.tsx';
+import { AssistantRows, CalendarRow, RemindersRow } from './Extras.tsx';
+import { SettingsGroup, SettingsRow } from './SettingsRow.tsx';
 import { AccountError, register, signIn, signOut, useAccount } from './session.ts';
 
 type Panel = 'choices' | 'signup' | 'recover';
@@ -32,41 +33,60 @@ export function AccountPage() {
       </Link>
       <h1 className="page-title">Réglages</h1>
 
-      <DisplayCard />
+      <DisplayGroup />
 
-      <h2 className="settings-heading">Mon compte</h2>
+      <SettingsGroup title="Mon compte">
+        {recoveryCode ? (
+          <div className="settings-account-content">
+            <RecoveryCode code={recoveryCode} onDone={() => setRecoveryCode(null)} />
+          </div>
+        ) : account === 'signed-in' ? (
+          <SignedIn />
+        ) : account === 'signed-out' ? (
+          <div className="settings-account-content">
+            <SignedOut onRecoveryCode={setRecoveryCode} />
+          </div>
+        ) : (
+          <SettingsRow label="Un instant…" />
+        )}
+      </SettingsGroup>
 
-      {recoveryCode ? (
-        <RecoveryCode code={recoveryCode} onDone={() => setRecoveryCode(null)} />
-      ) : account === 'signed-in' ? (
-        <SignedIn />
-      ) : account === 'signed-out' ? (
-        <SignedOut onRecoveryCode={setRecoveryCode} />
-      ) : (
-        <p className="account-text">Un instant…</p>
-      )}
-
-      <DataCard />
+      <SettingsGroup>
+        <DataRow />
+      </SettingsGroup>
     </main>
   );
 }
+
+const SYNC_TEXT = {
+  synced: { hint: 'Sur ton iPad et ton iPhone', status: 'À jour ✓' },
+  connecting: { hint: undefined, status: 'Connexion…' },
+  pending: { hint: undefined, status: 'Envoi…' },
+  offline: { hint: 'Tout est gardé sur cet appareil.', status: 'Hors ligne' },
+};
 
 function SignedIn() {
   const status = useSyncStatus();
   const [busy, setBusy] = useState(false);
 
-  let line = 'Tout est synchronisé.';
-  if (status.phase === 'connecting') line = 'Connexion en cours…';
-  else if (status.phase === 'offline') line = 'Hors ligne. Tout est gardé sur cet appareil.';
-  else if (status.pending > 0) line = 'Envoi de tes dernières modifications…';
-
+  const sync =
+    status.phase === 'connecting' || status.phase === 'offline'
+      ? status.phase
+      : status.pending > 0
+        ? 'pending'
+        : 'synced';
+  const text = SYNC_TEXT[sync];
   return (
     <>
-      <p className="account-text">Ton agenda se retrouve sur ton iPad et ton iPhone.</p>
-      <output className="card card-tint account-status">{line}</output>
+      <SettingsRow label="Synchronisation" hint={text.hint}>
+        <output className="settings-status">{text.status}</output>
+      </SettingsRow>
+      <RemindersRow />
+      <CalendarRow />
+      <AssistantRows />
       <button
         type="button"
-        className="button button-soft button-large"
+        className="settings-row settings-signout link-button"
         disabled={busy}
         onClick={() => {
           setBusy(true);
@@ -75,9 +95,6 @@ function SignedIn() {
       >
         Me déconnecter
       </button>
-      <RemindersCard />
-      <CalendarCard />
-      <AssistantsCard />
     </>
   );
 }

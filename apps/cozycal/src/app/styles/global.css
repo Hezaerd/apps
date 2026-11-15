@@ -1087,7 +1087,7 @@ a.button {
 .account {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   max-width: 460px;
   overflow-wrap: anywhere;
   margin: 0 auto;
@@ -1095,6 +1095,7 @@ a.button {
 }
 
 .account .page-title {
+  margin: 0;
   text-align: center;
 }
 
@@ -1373,21 +1374,6 @@ a.button {
   color: var(--ink-soft);
 }
 
-/* ---------- Reminders and calendar ---------- */
-
-.extras-card {
-  margin-top: 18px;
-  padding: 16px;
-}
-
-.extras-card .card-title {
-  font-size: var(--fs);
-}
-
-.extras-card .account-text {
-  margin-top: 0;
-}
-
 a.button {
   display: inline-flex;
   align-items: center;
@@ -1455,16 +1441,132 @@ a.button {
   font-family: 'OpenDyslexic', var(--font-read);
 }
 
-.settings-heading {
-  margin: 26px 0 4px;
-  font-size: var(--fs);
+.settings-section {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.settings-group-title {
+  margin: 6px 4px -6px;
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--accent);
 }
 
-.account .field,
-.account .field-row {
-  margin-top: 12px;
+.settings-group {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff8;
+  overflow: hidden;
+}
+
+.settings-group > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 14px;
+}
+
+.settings-label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.settings-label small {
+  display: block;
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+  line-height: 1.35;
+}
+
+.settings-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-row :is(.button, .chip, .link-button) {
+  min-height: 40px;
+  max-width: 100%;
+  padding: 0 12px;
+  font-size: var(--fs-small);
+}
+
+.settings-row input[type='checkbox'] {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.settings-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+}
+
+.settings-hours .field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.settings-hours .time-select-trigger {
+  width: auto;
+  min-height: 40px;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.settings-row-stack .settings-label {
+  flex-basis: 100%;
+}
+
+.settings-signout {
+  width: 100%;
+  color: var(--accent);
+  font-size: var(--fs);
+  font-weight: 500;
+  text-align: left;
+}
+
+.settings-status {
+  color: var(--ink-soft);
+  font-size: var(--fs-small);
+}
+
+.settings-account-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px;
+}
+
+@media (max-width: 430px) {
+  .settings-font > .settings-label {
+    flex-basis: 100%;
+  }
 }
 
 .task-move {

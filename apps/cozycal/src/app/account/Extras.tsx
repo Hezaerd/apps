@@ -2,18 +2,20 @@ import { useEffect, useState } from 'react';
 
 import { disableReminders, enableReminders, reminderState } from './reminders.ts';
 import type { ReminderState } from './reminders.ts';
+import { SettingsRow } from './SettingsRow.tsx';
 
-const REMINDER_TEXT: Record<ReminderState, string> = {
-  unsupported: 'Cet appareil ne peut pas recevoir de rappels.',
+const REMINDER_TEXT: Record<ReminderState | 'loading' | 'failed', string> = {
+  unsupported: 'Pas possible sur cet appareil.',
   'needs-install':
-    'Pour recevoir des rappels, ajoute d’abord Cozycal à ton écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ».',
-  blocked:
-    'Les notifications sont bloquées pour Cozycal. Tu peux les autoriser dans les Réglages de ton appareil.',
-  off: 'Reçois une notification 5 minutes avant un créneau, et quand le temps prévu est écoulé.',
-  on: 'Les rappels sont activés sur cet appareil.',
+    'Ajoute d’abord Cozycal à ton écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ».',
+  blocked: 'Bloqués. Autorise-les dans les Réglages de ton appareil.',
+  off: '5 minutes avant un créneau, et quand il est fini.',
+  on: 'Activés sur cet appareil.',
+  loading: 'Un instant…',
+  failed: "Ça n'a pas marché. Réessaie dans un instant.",
 };
 
-export function RemindersCard() {
+export function RemindersRow() {
   const [state, setState] = useState<ReminderState | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -38,35 +40,35 @@ export function RemindersCard() {
   }
 
   return (
-    <section className="card extras-card" aria-labelledby="reminders-title">
-      <h2 id="reminders-title" className="card-title">
-        Rappels
-      </h2>
-      <p className="account-text">{state ? REMINDER_TEXT[state] : 'Un instant…'}</p>
+    <SettingsRow
+      label="Rappels"
+      hint={
+        <span role={failed ? 'alert' : undefined}>
+          {REMINDER_TEXT[failed ? 'failed' : (state ?? 'loading')]}
+        </span>
+      }
+    >
       {state === 'off' && (
         <button
           type="button"
-          className="button button-large"
+          className="button"
           disabled={busy}
           onClick={() => run(enableReminders)}
         >
-          Activer les rappels
+          Activer
         </button>
       )}
       {state === 'on' && (
         <button
           type="button"
-          className="button button-soft button-large"
+          className="button button-soft"
           disabled={busy}
           onClick={() => run(disableReminders)}
         >
-          Désactiver sur cet appareil
+          Désactiver
         </button>
       )}
-      <p className="account-message" role="alert">
-        {failed ? "Ça n'a pas marché. Réessaie dans un instant." : ''}
-      </p>
-    </section>
+    </SettingsRow>
   );
 }
 
@@ -76,7 +78,13 @@ async function feed(method: 'GET' | 'POST' | 'DELETE'): Promise<string | null> {
   return ((await response.json()) as { url: string | null }).url;
 }
 
-export function CalendarCard() {
+const CALENDAR_TEXT = {
+  loading: 'Un instant…',
+  off: 'Tes créneaux dans l’app Calendrier, à jour tout seuls.',
+  on: 'Adresse privée : qui l’a voit ton horaire.',
+};
+
+export function CalendarRow() {
   // `undefined` until the server has answered.
   const [url, setUrl] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -111,54 +119,43 @@ export function CalendarCard() {
       await navigator.clipboard.writeText(url);
       setNote('Adresse copiée.');
     } catch {
-      setNote('Copie impossible ici. Utilise plutôt « Ouvrir dans Calendrier ».');
+      setNote('Copie impossible ici. Utilise plutôt « Ouvrir ».');
     }
   }
 
   return (
-    <section className="card extras-card" aria-labelledby="calendar-title">
-      <h2 id="calendar-title" className="card-title">
-        Calendrier Apple
-      </h2>
-      <p className="account-text">
-        {url
-          ? 'Tes créneaux apparaissent dans l’app Calendrier. Garde cette adresse pour toi : toute personne qui la connaît peut voir ton horaire.'
-          : 'Affiche tes créneaux dans l’app Calendrier de ton iPhone et de ton iPad. Ils s’y mettent à jour tout seuls.'}
-      </p>
+    <SettingsRow
+      label="Calendrier Apple"
+      stack={!!url}
+      hint={
+        <output>{note || CALENDAR_TEXT[url === undefined ? 'loading' : url ? 'on' : 'off']}</output>
+      }
+    >
       {url === null && (
-        <button
-          type="button"
-          className="button button-large"
-          disabled={busy}
-          onClick={() => run('POST')}
-        >
-          Créer mon calendrier
+        <button type="button" className="button" disabled={busy} onClick={() => run('POST')}>
+          Créer
         </button>
       )}
       {url && (
-        <div className="account-actions">
-          <a className="button button-large" href={url.replace(/^https?:/, 'webcal:')}>
-            Ouvrir dans Calendrier
+        <>
+          <a className="button" href={url.replace(/^https?:/, 'webcal:')}>
+            Ouvrir
           </a>
-          <button
-            type="button"
-            className="button button-soft button-large"
-            onClick={() => void copy()}
-          >
+          <button type="button" className="button button-soft" onClick={() => void copy()}>
             Copier l’adresse
           </button>
           <button
             type="button"
             className="link-button"
             disabled={busy}
+            aria-label="Arrêter le partage"
             onClick={() => run('DELETE')}
           >
-            Arrêter le partage
+            Arrêter
           </button>
-        </div>
+        </>
       )}
-      <output className="account-message">{note}</output>
-    </section>
+    </SettingsRow>
   );
 }
 
@@ -179,7 +176,12 @@ function sinceDay(time: number): string {
   });
 }
 
-export function AssistantsCard() {
+const ASSISTANT_TEXT = {
+  loading: { label: 'Assistants', hint: 'Un instant…' },
+  empty: { label: 'ChatGPT', hint: 'Se relie depuis l’app ChatGPT.' },
+};
+
+export function AssistantRows() {
   // `undefined` until the server has answered.
   const [list, setList] = useState<Grant[] | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -226,32 +228,30 @@ export function AssistantsCard() {
   }
 
   return (
-    <section className="card extras-card" aria-labelledby="assistants-title">
-      <h2 id="assistants-title" className="card-title">
-        Assistants
-      </h2>
-      {list?.length === 0 && (
-        <p className="account-text">
-          Tu peux relier Cozycal à ChatGPT. Tu pourras lui demander ton programme, ou lui faire
-          ajouter des tâches. Ça se lance depuis ChatGPT.
-        </p>
+    <>
+      {assistants.size === 0 && (
+        <SettingsRow
+          label={ASSISTANT_TEXT[list ? 'empty' : 'loading'].label}
+          hint={<output>{note || ASSISTANT_TEXT[list ? 'empty' : 'loading'].hint}</output>}
+        />
       )}
       {[...assistants].map(([assistant, held]) => (
-        <div key={assistant} className="account-actions">
-          <p className="account-text">
-            {assistant} peut voir et modifier ton agenda depuis le {sinceDay(held.since)}.
-          </p>
+        <SettingsRow
+          key={assistant}
+          label={assistant}
+          hint={<output>{note || `Relié depuis le ${sinceDay(held.since)}`}</output>}
+        >
           <button
             type="button"
-            className="button button-soft button-large"
+            className="button button-soft"
             disabled={busy}
+            aria-label={`Déconnecter ${assistant}`}
             onClick={() => disconnect(assistant, held.ids)}
           >
-            Déconnecter {assistant}
+            Déconnecter
           </button>
-        </div>
+        </SettingsRow>
       ))}
-      <output className="account-message">{note}</output>
-    </section>
+    </>
   );
 }
