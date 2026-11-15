@@ -176,12 +176,7 @@ function sinceDay(time: number): string {
   });
 }
 
-const ASSISTANT_TEXT = {
-  loading: { label: 'Assistants', hint: 'Un instant…' },
-  empty: { label: 'ChatGPT', hint: 'Se relie depuis l’app ChatGPT.' },
-};
-
-export function AssistantRows() {
+export function ConnectorRows() {
   // `undefined` until the server has answered.
   const [list, setList] = useState<Grant[] | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -227,31 +222,46 @@ export function AssistantRows() {
       .finally(() => setBusy(false));
   }
 
+  async function copy() {
+    const url = `${location.origin}/mcp`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setNote('Adresse copiée.');
+    } catch {
+      setNote(`Copie impossible ici. L’adresse : ${url}`);
+    }
+  }
+
   return (
     <>
-      {assistants.size === 0 && (
-        <SettingsRow
-          label={ASSISTANT_TEXT[list ? 'empty' : 'loading'].label}
-          hint={<output>{note || ASSISTANT_TEXT[list ? 'empty' : 'loading'].hint}</output>}
-        />
-      )}
-      {[...assistants].map(([assistant, held]) => (
-        <SettingsRow
-          key={assistant}
-          label={assistant}
-          hint={<output>{note || `Relié depuis le ${sinceDay(held.since)}`}</output>}
-        >
-          <button
-            type="button"
-            className="button button-soft"
-            disabled={busy}
-            aria-label={`Déconnecter ${assistant}`}
-            onClick={() => disconnect(assistant, held.ids)}
+      {[...assistants].map(([assistant, held]) => {
+        const name = assistant.charAt(0).toUpperCase() + assistant.slice(1);
+        return (
+          <SettingsRow
+            key={assistant}
+            label={name}
+            hint={`Relié depuis le ${sinceDay(held.since)}`}
           >
-            Déconnecter
-          </button>
-        </SettingsRow>
-      ))}
+            <button
+              type="button"
+              className="button button-soft"
+              disabled={busy}
+              aria-label={`Déconnecter ${name}`}
+              onClick={() => disconnect(name, held.ids)}
+            >
+              Déconnecter
+            </button>
+          </SettingsRow>
+        );
+      })}
+      <SettingsRow
+        label="Ajouter un assistant"
+        hint={<output>{note || 'Pour ChatGPT, Claude ou un autre assistant.'}</output>}
+      >
+        <button type="button" className="button button-soft" onClick={() => void copy()}>
+          Copier l’adresse
+        </button>
+      </SettingsRow>
     </>
   );
 }

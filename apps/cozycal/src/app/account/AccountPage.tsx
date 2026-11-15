@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 
 import { useSyncStatus } from '../sync/status.ts';
 import { DataRow, DisplayGroup } from './Display.tsx';
-import { AssistantRows, CalendarRow, RemindersRow } from './Extras.tsx';
+import { CalendarRow, ConnectorRows, RemindersRow } from './Extras.tsx';
 import { SettingsGroup, SettingsRow } from './SettingsRow.tsx';
 import { AccountError, register, signIn, signOut, useAccount } from './session.ts';
 
@@ -51,6 +51,12 @@ export function AccountPage() {
         )}
       </SettingsGroup>
 
+      {!recoveryCode && account === 'signed-in' && (
+        <SettingsGroup title="Connecteurs">
+          <ConnectorRows />
+        </SettingsGroup>
+      )}
+
       <SettingsGroup>
         <DataRow />
       </SettingsGroup>
@@ -83,7 +89,6 @@ function SignedIn() {
       </SettingsRow>
       <RemindersRow />
       <CalendarRow />
-      <AssistantRows />
       <button
         type="button"
         className="settings-row settings-signout link-button"
