@@ -29,6 +29,15 @@ test('a row is dirty until the server holds the same version', () => {
   assert.equal(isDirty({ hash: 'h1', updatedAt: 5 }, 'h2'), true);
 });
 
+test('an edit back to the contents the server holds is dirty until the server has its time', () => {
+  assert.equal(isDirty({ hash: 'h1', updatedAt: 9, serverAt: 5 }, 'h1'), true);
+  assert.equal(isDirty({ hash: 'h1', updatedAt: 9, serverAt: 9 }, 'h1'), false);
+});
+
+test('meta saved before serverAt existed compares contents only', () => {
+  assert.equal(isDirty({ hash: 'h1', updatedAt: 9 }, 'h1'), false);
+});
+
 test('a row deleted here is dirty until the server has deleted it too', () => {
   assert.equal(isDirty({ hash: 'h1', updatedAt: 5 }, DELETED), true);
   assert.equal(isDirty({ hash: DELETED, updatedAt: 5 }, DELETED), false);
@@ -50,5 +59,14 @@ test('data of unknown age never overrides what the server holds', () => {
 });
 
 test('a remote version identical to the local one changes nothing', () => {
-  assert.equal(mergeRemote({ hash: null, updatedAt: 12 }, 'h2', 'h2', 9), 'same');
+  assert.equal(mergeRemote({ hash: 'h2', updatedAt: 5, serverAt: 5 }, 'h2', 'h2', 9), 'same');
+  assert.equal(mergeRemote({ hash: null, updatedAt: 7 }, 'h2', 'h2', 9), 'same');
+});
+
+test('a newer unsent edit with the same contents is kept, so its time reaches the server', () => {
+  assert.equal(mergeRemote({ hash: null, updatedAt: 12 }, 'h2', 'h2', 9), 'keep-local');
+  assert.equal(
+    mergeRemote({ hash: 'h2', updatedAt: 12, serverAt: 5 }, 'h2', 'h2', 9),
+    'keep-local',
+  );
 });

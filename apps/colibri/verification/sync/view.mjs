@@ -57,6 +57,8 @@ export const step = (action, from, to) => {
       return 'the server closes a dropped socket';
     case 'ServerWrites':
       return 'the server writes a member row';
+    case 'ServerEditsRow':
+      return 'the server edits the row (a member leaves)';
     default:
       return action;
   }

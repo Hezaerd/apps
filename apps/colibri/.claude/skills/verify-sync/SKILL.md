@@ -1,6 +1,6 @@
 ---
 name: verify-sync
-description: "Model-check Colibri's device ↔ Home sync protocol (last write wins, cursors, push/ack, catch-up on reconnect) with TLA+/TLC. Use before and after any change to src/app/sync/engine.ts, src/app/sync/rows.ts, src/shared/protocol.ts, or the sync parts of src/worker/home.ts (commit, acceptPush, sendSince, webSocketMessage, upsertMember, nudge), and when someone asks whether sync can lose an edit or leave devices out of step."
+description: "Model-check Colibri's device ↔ Home sync protocol (last write wins, cursors, push/ack, catch-up on reconnect) with TLA+/TLC. Use before and after any change to src/app/sync/engine.ts, src/app/sync/rows.ts, src/shared/protocol.ts, or the sync parts of src/worker/home.ts (commit, acceptPush, sendSince, webSocketMessage, upsertMember, nudge, removeMember), and when someone asks whether sync can lose an edit or leave devices out of step."
 ---
 
 # Verify sync
@@ -14,16 +14,16 @@ Colibri promises two things about sync. A change that breaks either one goes unn
 
 ## Does my change touch it?
 
-The model covers this code. If your diff touches any of it, the check applies. It also applies if your diff changes what these functions read or write, even from elsewhere: the `rows` table, the `SocketState` attachment, `RowMeta`, the sync cursor, or the record schemas in `src/shared/records.ts` and the write helpers in `src/app/data/household.ts` (see "The server stores what was sent" below).
+The model covers this code. If your diff touches any of it, the check applies. It also applies if your diff changes what these functions read or write, even from elsewhere: the `rows` table, the `SocketState` attachment, `RowMeta`, the sync cursor, or the record schemas in `src/shared/records.ts` and the write helpers in `src/app/data/household.ts` and `src/app/data/groceries.ts` (see "The server stores what was sent" below).
 
 TLC reads `Sync.tla`, not the TypeScript. Running the check on a changed file without changing the model checks the old code. So first mirror your diff into `Sync.tla`: find the operators in the table below, and make them do what the code now does. A refactor you believe changes nothing is still mirrored, or checked line by line against its operator. Then run the check.
 
 | Code                                                                                                           | In the model                                                                 |
 | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `src/shared/protocol.ts`: messages, `ServerRow`, `PUSH_BATCH`, `PULL_PAGE`                                     | message records in `DevicePushes`, `ServerHandlesHello`, `ServerHandlesPush` |
-| `src/app/sync/rows.ts`: `isDirty`, `mergeRemote`, `hashRow`                                                    | `IsDirty`, `Merge`; a row's contents stand for its hash                      |
+| `src/app/sync/rows.ts`: `RowMeta`, `isDirty`, `mergeRemote`, `hashRow`                                         | `Meta`, `IsDirty`, `Merge`; a row's contents stand for its hash              |
 | `src/app/sync/engine.ts`: `clock`, `onLocalChanges`                                                            | `DeviceEdits`                                                                |
-| `engine.ts`: `applyRemote`                                                                                     | `ApplyOne`, `ApplyRemote`                                                    |
+| `engine.ts`: `applyRemote` (incl. the `applying` marker)                                                       | `ApplyOne`, `ApplyRemote`                                                    |
 | `engine.ts`: `push`                                                                                            | `CanPush`, `PushMsg`, `AfterPush`, `DevicePushes`                            |
 | `engine.ts`: `onMessage` (rows, ack, cursor skip)                                                              | `OnRows`, `AckMeta`, `AckCursor`, `OnAck`, `DeviceReceives`                  |
 | `engine.ts`: `connect` and its open/close handlers                                                             | `DeviceConnects`, `DeviceLosesSocket`                                        |
@@ -31,6 +31,7 @@ TLC reads `Sync.tla`, not the TypeScript. Running the check on a changed file wi
 | `home.ts`: `webSocketMessage` (push), `acceptPush`, `commit` (incl. `MAX_CLOCK_LEAD_MS`, the live update loop) | `ServerHandlesPush`, `Commit`, `CommitFrom`, `Broadcast`, `LiveTo`           |
 | `home.ts`: `webSocketClose`                                                                                    | `ServerDropsSocket`                                                          |
 | `home.ts`: `upsertMember`, `nudge` (their `commit` call)                                                       | `ServerWrites`                                                               |
+| `home.ts`: `removeMember` (its `commit` of chores, its socket closes)                                          | `ServerEditsRow`, `DeviceLosesSocket`                                        |
 
 Each operator in `Sync.tla` has a `code:` comment that names what it stands for.
 
@@ -45,7 +46,7 @@ git diff 37d0dcf -- src/app/sync src/shared/protocol.ts src/worker/home.ts src/w
 ## Run it
 
 ```sh
-pnpm verify:sync                      # every check, about 5 minutes on 16 cores
+pnpm verify:sync                      # every check, about 6 minutes on 16 cores
 pnpm verify:sync agreement newest     # only the checks named
 pnpm verify:sync newest --trace       # also print TLC's full output
 pnpm verify:sync --explain FILE       # print a saved TLC output as steps
@@ -58,16 +59,16 @@ Each check in `verification/sync/checks.json` says what TLC must report: `pass`,
 | Check                              | Config            | Expect                        | What it shows                                                                      |
 | ---------------------------------- | ----------------- | ----------------------------- | ---------------------------------------------------------------------------------- |
 | `agreement`                        | `Agreement.cfg`   | pass                          | Devices start offline, connect, edit with reverts, and reconnect, and still agree. |
-| `newest`                           | `Newest.cfg`      | pass                          | Newest edit wins, when each edit writes new contents. One clock runs 1 ahead.      |
+| `newest`                           | `Newest.cfg`      | pass                          | Newest edit wins with one clock 1 ahead, when each edit writes new contents.       |
 | `catch-up`                         | `CatchUp.cfg`     | pass                          | Server writes that race a device's hello are not skipped.                          |
 | `clamp`                            | `Clamp.cfg`       | pass                          | Devices agree when the server clamps a fast clock's times.                         |
 | `chart`                            | `Chart.cfg`       | pass                          | A model small enough for a statechart of the whole graph.                          |
 | `vacuity`                          | `Vacuity.cfg`     | breaks `NeverQuietAfterEdits` | Quiet states after edits exist, so the rules are not vacuous.                      |
-| `finding-same-content`             | `SameContent.cfg` | breaks `NewestEditWins`       | Known finding, below.                                                              |
+| `same-content`                     | `SameContent.cfg` | pass                          | Newest edit wins with reverts, repeated contents and a server edit. See below.     |
 | `mutant-*`                         | as listed         | breaks the rule named         | The rule fails when the code it guards is broken.                                  |
 | `mutant-ack-skips-unconditionally` | `CatchUp.cfg`     | pass                          | The ack's `cursor === range.from - 1` test never decides anything in the model.    |
 
-Bounds: 2 devices, 1 row that devices write, 2 or 3 contents plus deleted, up to 3 local edits, 3 sockets opened in all (so at most one reconnect), and real time 0 to 1 (a device's own edits still get increasing times from `clock()`). `catch-up` adds 1 server-only row with 2 server writes and allows 1 local edit. `Newest.cfg`, `SameContent.cfg`, `Clamp.cfg` and `Chart.cfg` start both devices online. `Newest.cfg` runs one clock 1 ahead, within `Lead`. `Clamp.cfg` runs one clock 2 ahead with `Lead = 0`. The other configs run with clocks that agree, and only those use `SYMMETRY DeviceSymmetry`. Symmetry is sound there because devices differ only by name, and socket ids are opaque. Never add it to a config where `AheadBy` is not 0.
+Bounds: 2 devices, 1 row that devices write, 2 or 3 contents plus deleted, up to 3 local edits, 3 sockets opened in all (so at most one reconnect), and real time 0 to 1 (a device's own edits still get increasing times from `clock()`). `catch-up` adds 1 server-only row with 2 server writes and allows 1 local edit. `same-content` adds 1 server edit of the shared row (`removeMember`). `newest` writes fresh contents only, because repeated contents with a skewed clock run for over 10 minutes; `same-content` covers repeated contents with clocks that agree. `Newest.cfg`, `SameContent.cfg`, `Clamp.cfg` and `Chart.cfg` start both devices online. `Newest.cfg` runs one clock 1 ahead, within `Lead`. `Clamp.cfg` runs one clock 2 ahead with `Lead = 0`. The other configs run with clocks that agree, and only those use `SYMMETRY DeviceSymmetry`. Symmetry is sound there because devices differ only by name, and socket ids are opaque. Never add it to a config where `AheadBy` is not 0.
 
 ## Read a result
 
@@ -83,20 +84,13 @@ Replay the trace against the code, one step for each action. Point at the line o
 - If every step can happen, it is a bug in the code. Report it with the trace told in the code's words, and the harm in one sentence. Do not weaken the rule or shrink the bounds to make it pass.
 - `error` or `timeout` is neither. Read the TLC output (`--trace`). Usually a spec edit failed to parse or the state space grew.
 
-## Known finding: same contents lose their time
+## Fixed: an edit back to the server's contents keeps its time
 
-`finding-same-content` breaks `NewestEditWins` at `37d0dcf`, and is expected to. TLC's shortest trace, in the code's words (one member, on a phone with a flaky connection):
+Up to `37d0dcf`, sync compared contents, not edits. An edit back to the contents the server already held got no time of its own, and was never sent. TLC's shortest trace: Alice renames a chore A, then B, then back to A, and their connection drops before B's ack arrives. The server still stores B, and every device, theirs too, ends on B. With two members, an older edit that reached the server later beat such an edit. Moving a grocery to the cart and back is the same pattern.
 
-1. Alice renames a chore to A. `push()` sends A at time 1. The server stores it and acks. On the ack, `onMessage` records that the server holds A (`engine.ts:214`).
-2. Alice renames it to B at time 2. `push()` sends B.
-3. Alice renames it back to A at time 3. This is their newest edit. `onLocalChanges` sees that A is the contents the server holds (`known?.hash === hash`, `engine.ts:125`), so it clears the row's dirty flag and stamps no new time.
-4. The socket drops before the ack for B arrives. The close handler drops the push in flight (`engine.ts:255`).
-5. The server still reads the push of B from the old socket. `commit` accepts it, because time 2 is newer than time 1 (`home.ts:357`), and sends B to them other devices.
-6. Alice's phone reconnects. The catch-up brings B. Their row is clean, so `mergeRemote` returns `take-remote`, and their phone shows B.
+The fix gives `RowMeta` a `serverAt`, the time of the version the server holds. A row is dirty when its contents differ from the server's or its time is newer (`isDirty`). `onLocalChanges` stamps every change, and recognizes the echo of `applyRemote`'s own write by the `applying` marker, not by its hash. `mergeRemote` keeps a newer unsent edit even when its contents match. The ack records the hash and the time it sent. Meta saved before `serverAt` existed reads it as `updatedAt`, which keeps the old behaviour for those rows until they change.
 
-Alice's last edit is lost: every device, theirs too, ends on B. Sync compares contents, not edits, so an edit back to contents that the server already holds has no time of its own. The same thing happens with two members. If Bob's older edit to that row reaches the server later, it beats an edit of Alice's that restored the server's contents. It is rare, because it needs an edit back to earlier contents within the life of a push, plus a lost ack or a late concurrent edit. But it breaks the last-write-wins promise in `src/shared/protocol.ts`, and nothing tells Alice that their edit was lost.
-
-`Newest.cfg` sets `FreshEdits = TRUE`, so that `newest` checks every other path. When this finding is fixed, set `finding-same-content` to `pass`, and set `FreshEdits = FALSE` in `Newest.cfg`.
+`same-content` checks the fix. `mutant-edit-back-unstamped` and `mutant-same-before-keep-local` put back the two halves of the old behaviour, and each must break `NewestEditWins`.
 
 ## When a change is intended
 
@@ -112,12 +106,12 @@ For upkeep after changes that skipped this skill, use `/hstack:maintain-formal-v
 
 ## Assumptions and what is left out
 
-- **One step per handler.** The server handles each socket message and each server write in one synchronous call. Device handlers are synchronous too. TanStack DB delivers the change event of `insert`/`update`/`delete` synchronously (see `emitEvents` with `forceEmit` in `@tanstack/db` `collection/changes.js`), so `applyRemote` and the `onLocalChanges` echo are one step. If a change adds an `await` to any of these, split the action.
+- **One step per handler.** The server handles each socket message and each server write in one synchronous call. Device handlers are synchronous too. TanStack DB delivers the change event of `insert`/`update`/`delete` synchronously (see `emitEvents` with `forceEmit` in `@tanstack/db` `collection/changes.js`), so `applyRemote` and the `onLocalChanges` echo are one step. The `applying` marker depends on it: it is set only while `applyRemote` writes. If a change adds an `await` to any of these, split the action, and find another way to tell the echo from an edit.
 - **Sockets** are FIFO while open. When a device sees its socket close, the server may still read what was sent before, and whatever it sends next is lost.
 - **Catch-up** is one page. `PULL_PAGE` paging and `PUSH_BATCH` limits are not modeled; neither bound is reached with 2 rows.
-- **No restarts.** The model keeps each device's memory forever. A reload or a killed app, where `MetaStore` (flushed after 50 ms), the cursor and the TanStack rows persist in separate IndexedDB transactions, is not covered. Neither are two tabs of one account, which share storage but run separate engines.
+- **No restarts.** The model keeps each device's memory forever. A reload or a killed app, where `MetaStore` (flushed after 50 ms), the cursor and the TanStack rows persist in separate IndexedDB transactions, is not covered. Neither are two tabs of one account, which share storage but run separate engines. Another tab's write reaches this tab's `onLocalChanges` as a change, and is stamped and pushed as an edit of this tab.
 - **Honest devices.** `rowPolicy.ts` refusals are not modeled.
-- **The server stores what was sent.** `acceptPush` stores `cleaned(row)`, the row after `schema.parse`, while the sender records the hash of what it sent and never gets its own row back. The model assumes the two are equal. They are at `37d0dcf`, because every device write goes through its schema first (`saveChore`, `assign`, `toggleDone` in `household.ts`, and `ChoreEditor` builds through `choreSchema.safeParse`), and the schemas give back what they are given once parsed. If a schema gains a default or a transform that changes a parsed row again, or a write skips the parse, the sender keeps a version that no other device has. That breaks Agreement outside the model.
+- **The server stores what was sent.** `acceptPush` stores `cleaned(row)`, the row after `schema.parse`, while the sender records the hash of what it sent and never gets its own row back. The model assumes the two are equal. They are at the sync commit, because every device write goes through its schema first (`saveChore`, `assign`, `toggleDone` in `household.ts`, `saveGrocery`, `saveClaim` in `groceries.ts`, and `ChoreEditor` builds through `choreSchema.safeParse`), and the schemas give back what they are given once parsed. If a schema gains a default or a transform that changes a parsed row again, or a write skips the parse, the sender keeps a version that no other device has. That breaks Agreement outside the model.
 - **Safety only.** The check does not show that sync ever finishes, only that it is right when it does. A change that leaves a push stuck forever passes.
 - **`NewestEditWins` is checked only with clocks within `Lead`.** `clamp` checks agreement with a fast clock, not which edit wins. What the clamp in `commit` is for, that a fast clock cannot win against every later edit, is not checked, and no mutant removes it.
 - Pass means: no counterexample within these bounds.

@@ -41,16 +41,27 @@ export interface RowMeta {
   hash: string | null;
   /** When the row last changed, here or on another device. Zero when unknown. */
   updatedAt: number;
+  /**
+   * The time of the version the server holds, as far as this device knows. Meta saved before
+   * this field existed lacks it, and reads as `updatedAt`.
+   */
+  serverAt?: number;
 }
 
-/** True when the local version differs from what the server holds. */
+/**
+ * True when the server does not hold the local version yet: its contents differ, or it has a
+ * newer time. An edit back to the contents the server holds must still go out with its time, or
+ * an older edit that reaches the server later would win over it.
+ */
 export function isDirty(meta: RowMeta | undefined, localHash: string): boolean {
-  return meta ? meta.hash !== localHash : localHash !== DELETED;
+  if (!meta) return localHash !== DELETED;
+  return meta.hash !== localHash || meta.updatedAt > (meta.serverAt ?? meta.updatedAt);
 }
 
 /**
  * What to do with a row version arriving from the server.
- * A local change that has not reached the server yet survives only if it is the newer one.
+ * A local change that has not reached the server yet survives only if it is the newer one, even
+ * when its contents match: the server must still learn its time.
  */
 export function mergeRemote(
   meta: RowMeta | undefined,
@@ -58,7 +69,7 @@ export function mergeRemote(
   remoteHash: string,
   remoteUpdatedAt: number,
 ): 'same' | 'keep-local' | 'take-remote' {
-  if (localHash === remoteHash) return 'same';
   if (isDirty(meta, localHash) && (meta?.updatedAt ?? 0) > remoteUpdatedAt) return 'keep-local';
+  if (localHash === remoteHash) return 'same';
   return 'take-remote';
 }
