@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Lexend:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --app-paper: #fffaf5;
+  --app-card: #ffffff;
+  --app-ink: #4a3540;
+  --app-soft: #8a7280;
+  --app-line: #f0e5dd;
+  --laura: #fbd3e2; --laura-ink: #a3416b;
+  --jules: #d3e8f8; --jules-ink: #2f6a9a;
+  --moi: #d3eedf; --moi-ink: #2f7a52;
+  --late: #c4553f;
+}
+* { box-sizing: border-box; }
+.bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 16px; font-family: var(--font-sans); }
+.group { display: flex; align-items: center; gap: 6px; }
+.label { font-size: 12px; color: var(--muted-foreground); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; background: var(--card); }
+.seg button { border: 0; background: transparent; color: var(--muted-foreground); padding: 5px 11px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; }
+.seg button.on { background: var(--primary); color: var(--primary-foreground); }
+.stage { display: flex; justify-content: center; }
+
+.phone { width: 390px; height: 800px; border-radius: 56px; background: #1b1418; padding: 11px; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+.pad { width: 712px; height: 520px; border-radius: 34px; background: #1b1418; padding: 14px; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+.screen { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--app-paper); color: var(--app-ink); font-family: Lexend, system-ui, sans-serif; letter-spacing: .01em; user-select: none; }
+.phone .screen { border-radius: 45px; }
+.pad .screen { border-radius: 22px; }
+.island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 122px; height: 35px; background: #000; border-radius: 20px; z-index: 30; }
+.status { height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 8px 32px 0; font-weight: 600; font-size: 15px; }
+.pad .status { height: 26px; padding: 2px 20px 0; font-size: 11px; }
+.batt { display: inline-block; width: 24px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; position: relative; vertical-align: -1px; margin-left: 6px; }
+.batt::after { content: ""; position: absolute; inset: 1.5px 6px 1.5px 1.5px; background: currentColor; border-radius: 1px; }
+.scroll { position: absolute; top: 54px; bottom: 84px; left: 0; right: 0; overflow: auto; padding: 2px 18px 28px; scrollbar-width: none; overscroll-behavior: contain; }
+.scroll::-webkit-scrollbar { display: none; }
+
+.hand { font-family: Caveat, cursive; font-weight: 700; }
+h1.hand { font-size: 38px; line-height: 1; margin: 6px 0 2px; }
+.sub { color: var(--app-soft); font-size: 14px; margin: 0 0 16px; }
+.hero { display: flex; justify-content: space-between; align-items: center; }
+.ring { width: 64px; height: 64px; position: relative; }
+.ring svg { transform: rotate(-90deg); }
+.ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 600; }
+
+.section { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--app-soft); margin: 18px 2px 8px; }
+.card { display: flex; align-items: center; gap: 12px; background: var(--app-card); border-radius: 18px; padding: 12px; margin-bottom: 10px; box-shadow: 0 1px 0 var(--app-line), 0 4px 14px rgba(74,53,64,.06); transition: transform 120ms cubic-bezier(.23,1,.32,1), opacity 200ms; cursor: pointer; }
+.card:active { transform: scale(.985); }
+.card.done { opacity: .55; }
+.card.done .t { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.tile { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 23px; flex: none; }
+.grow { flex: 1; min-width: 0; }
+.t { font-weight: 500; font-size: 16px; }
+.m { font-size: 12.5px; color: var(--app-soft); margin-top: 2px; }
+.check { width: 40px; height: 40px; border-radius: 50%; border: 2.5px solid #e2d3ca; display: grid; place-items: center; flex: none; background: #fff; transition: background 160ms, border-color 160ms, transform 160ms; cursor: pointer; }
+.check svg { opacity: 0; transform: scale(.5); transition: all 200ms cubic-bezier(.34,1.56,.64,1); }
+.check.on { background: var(--moi-ink); border-color: var(--moi-ink); }
+.check.on svg { opacity: 1; transform: scale(1); }
+.check:active { transform: scale(.9); }
+
+.row { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--app-line); cursor: pointer; }
+.row:last-child { border-bottom: 0; }
+.row .t { font-size: 15px; }
+.row.done .t { text-decoration: line-through; color: var(--app-soft); }
+.list { background: var(--app-card); border-radius: 18px; padding: 2px 12px; box-shadow: 0 1px 0 var(--app-line), 0 4px 14px rgba(74,53,64,.06); }
+.av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; }
+.nudge { border: 0; background: #fff3e6; color: #b0652a; font: inherit; font-size: 12.5px; font-weight: 500; padding: 7px 11px; border-radius: 999px; display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.nudge:active { transform: scale(.95); }
+.nudge.sent { background: #f2ece8; color: var(--app-soft); }
+.donetag { font-size: 12px; color: var(--app-soft); }
+
+.tally { background: var(--app-card); border-radius: 18px; padding: 14px; box-shadow: 0 1px 0 var(--app-line), 0 4px 14px rgba(74,53,64,.06); }
+.tl { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 14px; }
+.tl .name { width: 58px; }
+.tl .track { flex: 1; height: 10px; border-radius: 6px; background: #f5ede7; overflow: hidden; }
+.tl .fill { height: 100%; border-radius: 6px; transition: width 300ms cubic-bezier(.23,1,.32,1); }
+.tl .n { width: 22px; text-align: right; font-weight: 600; }
+
+.lane { background: var(--app-card); border-radius: 20px; margin-bottom: 12px; overflow: hidden; box-shadow: 0 1px 0 var(--app-line), 0 4px 14px rgba(74,53,64,.06); }
+.lane-h { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.lane-h .hand { font-size: 26px; flex: 1; }
+.lane .row { padding: 10px 14px; }
+.mini { width: 30px; height: 30px; border-width: 2px; }
+
+.tabbar { position: absolute; bottom: 0; left: 0; right: 0; height: 84px; border-top: 1px solid var(--app-line); background: rgba(255,250,245,.92); backdrop-filter: blur(14px); display: flex; justify-content: space-around; padding-top: 8px; z-index: 10; }
+.tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: #b9a6b0; width: 70px; }
+.tab.on { color: var(--app-ink); font-weight: 600; }
+.tab span { font-size: 21px; filter: grayscale(1); opacity: .55; }
+.tab.on span { filter: none; opacity: 1; }
+.home { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: #1b1418; z-index: 31; }
+
+.scrim { position: absolute; inset: 0; background: rgba(40,25,32,.32); opacity: 0; pointer-events: none; transition: opacity 260ms; z-index: 40; }
+.scrim.on { opacity: 1; pointer-events: auto; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--app-paper); border-radius: 28px 28px 0 0; padding: 10px 20px 40px; transform: translateY(105%); transition: transform 380ms cubic-bezier(.23,1,.32,1); z-index: 41; }
+.sheet.on { transform: none; }
+.pad .sheet { left: 50%; right: auto; bottom: auto; top: 50%; width: 380px; border-radius: 24px; padding: 18px 22px 22px; transform: translate(-50%, -40%) scale(.96); opacity: 0; transition: all 260ms cubic-bezier(.23,1,.32,1); pointer-events: none; }
+.pad .sheet.on { transform: translate(-50%, -50%); opacity: 1; pointer-events: auto; }
+.grab { width: 38px; height: 5px; border-radius: 3px; background: #e2d3ca; margin: 0 auto 14px; }
+.pad .grab { display: none; }
+.sheet h2 { font-family: Caveat, cursive; font-size: 32px; margin: 0; display: flex; gap: 10px; align-items: center; }
+.sheet .m { font-size: 13.5px; margin-bottom: 16px; }
+.chips { display: flex; gap: 8px; margin: 8px 0 18px; }
+.chip { flex: 1; border: 2px solid transparent; border-radius: 16px; padding: 10px 6px; text-align: center; font-size: 14px; font-weight: 500; cursor: pointer; transition: transform 120ms; }
+.chip:active { transform: scale(.96); }
+.chip.on { border-color: var(--app-ink); }
+.chip small { display: block; font-weight: 400; font-size: 11px; color: var(--app-soft); }
+.big { width: 100%; border: 0; border-radius: 16px; padding: 15px; font: inherit; font-size: 16px; font-weight: 600; background: var(--app-ink); color: #fff; cursor: pointer; margin-top: 4px; }
+.big.ghost { background: #fff3e6; color: #b0652a; }
+.big:active { transform: scale(.98); }
+
+.toast { opacity: 0; position: absolute; top: 58px; left: 12px; right: 12px; background: rgba(255,255,255,.96); backdrop-filter: blur(16px); border-radius: 22px; padding: 12px 14px; display: flex; gap: 11px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.15); transform: translateY(-160%); transition: transform 420ms cubic-bezier(.23,1,.32,1), opacity 300ms cubic-bezier(.23,1,.32,1); z-index: 50; font-size: 13.5px; }
+.pad .toast { top: 34px; left: auto; right: 16px; width: 330px; }
+.toast.on { transform: none; opacity: 1; }
+.toast .ico { width: 36px; height: 36px; border-radius: 9px; background: var(--app-ink); color: #fff; display: grid; place-items: center; font-family: Caveat, cursive; font-size: 22px; flex: none; }
+.toast b { display: block; font-size: 13px; }
+
+.padwrap { position: absolute; top: 26px; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: minmax(0,1fr) 168px; }
+.board { padding: 8px 10px 12px 14px; overflow: hidden; }
+.board-h { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+.board-h .hand { font-size: 30px; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.day { min-width: 0; background: var(--app-card); border-radius: 12px; padding: 6px 4px; min-height: 410px; box-shadow: 0 1px 0 var(--app-line); }
+.day.today { outline: 2px solid var(--app-ink); outline-offset: -2px; }
+.day-h { text-align: center; font-size: 11px; color: var(--app-soft); margin-bottom: 6px; }
+.day-h b { display: block; font-size: 17px; color: var(--app-ink); font-weight: 600; }
+.pill { border-radius: 9px; padding: 4px 5px; margin-bottom: 4px; font-size: 9.5px; overflow-wrap: anywhere; hyphens: auto; line-height: 1.25; cursor: pointer; display: flex; gap: 4px; align-items: flex-start; transition: transform 120ms; }
+.pill:active { transform: scale(.96); }
+.pill .e { font-size: 12px; }
+.pill.done { opacity: .5; text-decoration: line-through; }
+.pill.late { box-shadow: inset 0 0 0 1.5px var(--late); }
+.side { border-left: 1px solid var(--app-line); padding: 12px 14px; background: #fdf5ef; overflow: hidden; }
+.side .section { margin-top: 6px; }
+.side .tl { font-size: 12px; }
+.side .tl .name { width: 46px; }
+.legend { display: flex; flex-direction: column; gap: 6px; font-size: 12px; margin-top: 14px; color: var(--app-soft); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; vertical-align: -2px; margin-right: 6px; }
+.lt { box-shadow: inset 0 0 0 1.5px var(--late); background: #fff; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="group"><span class="label">Écran</span>
+    <div class="seg" id="view">
+      <button data-v="a" class="on">iPhone · leo d'abord</button>
+      <button data-v="b">iPhone · par personne</button>
+      <button data-v="pad">iPad · semaine</button>
+    </div>
+  </div>
+  <div class="group"><span class="label">Je suis</span>
+    <div class="seg" id="who">
+      <button data-w="laura" class="on">Laura</button>
+      <button data-w="jules">Jules</button>
+      <button data-w="leo">Léo</button>
+    </div>
+  </div>
+</div>
+<div class="stage" id="stage"></div>
+
+<script>
+const MEMBERS = {
+  laura: { ini: 'Ma', name: 'Laura', bg: 'var(--laura)', ink: 'var(--laura-ink)' },
+  jules: { ini: 'Fr', name: 'Jules', bg: 'var(--jules)', ink: 'var(--jules-ink)' },
+  leo:   { ini: 'Mo', name: 'Moi',   bg: 'var(--moi)',   ink: 'var(--moi-ink)' },
+};
+const ALL = [0, 1, 2, 3, 4, 5, 6];
+const CHORES = [
+  { id: 'vaisselle', title: 'Vider le lave-vaisselle', e: '🍽️', days: ALL, rot: ['laura', 'jules', 'moi'], time: '08:00' },
+  { id: 'chat', title: 'Nourrir le chat', e: '🐈', days: ALL, rot: ['jules', 'moi', 'laura'], time: '18:30' },
+  { id: 'table', title: 'Mettre la table', e: '🍴', days: ALL, rot: ['moi', 'laura', 'jules'], time: '19:30' },
+  { id: 'poubelles', title: 'Sortir les poubelles', e: '🗑️', days: [1, 4], rot: ['jules', 'moi'], time: '20:00' },
+  { id: 'linge', title: 'Lancer une machine', e: '🧺', days: [3, 0], rot: ['laura', 'moi'], time: '10:00' },
+  { id: 'sdb', title: 'Salle de bain', e: '🛁', days: [5], rot: ['moi', 'laura', 'jules'], time: '17:00' },
+  { id: 'aspi', title: "Passer l'aspirateur", e: '🧹', days: [6], rot: ['jules', 'moi', 'laura'], time: '11:00' },
+  { id: 'courses', title: 'Faire les courses', e: '🛒', days: [6], rot: ['laura', 'moi'], time: '10:00' },
+];
+const START = '2026-11-02';
+const TODAY = '2026-11-18';
+const WEEK = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22'];
+const DAYNAME = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+const SHORT = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
+
+const parse = (d) => new Date(d + 'T12:00:00');
+const dow = (d) => parse(d).getDay();
+const addDays = (d, n) => { const x = parse(d); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const key = (c, d) => `${c.id}:${d}`;
+
+function occurrenceIndex(chore, date) {
+  let n = -1;
+  for (let d = START; d <= date; d = addDays(d, 1)) if (chore.days.includes(dow(d))) n++;
+  return n;
+}
+const overrides = new Map();
+const completions = new Map();
+function assigneeOf(chore, date) {
+  return overrides.get(key(chore, date)) ?? chore.rot[occurrenceIndex(chore, date) % chore.rot.length];
+}
+function nextAfter(chore, date) {
+  for (let d = addDays(date, 1), i = 0; i < 14; d = addDays(d, 1), i++)
+    if (chore.days.includes(dow(d))) return assigneeOf(chore, d);
+}
+const onDay = (date) => CHORES.filter((c) => c.days.includes(dow(date)));
+
+for (const date of ['2026-11-16', '2026-11-17']) {
+  for (const c of onDay(date)) {
+    if (c.id === 'table' && date === '2026-11-17') continue;
+    const who = assigneeOf(c, date);
+    completions.set(key(c, date), { by: who, at: c.time });
+  }
+}
+{
+  const v = CHORES[0];
+  completions.set(key(v, TODAY), { by: assigneeOf(v, TODAY), at: '07:52' });
+}
+
+let view = 'a';
+let me = 'laura';
+let sheetFor = null;
+const nudged = new Set();
+let toastTimer;
+
+const av = (m, size = 30) => `<span class="av" style="width:${size}px;height:${size}px;background:${MEMBERS[m].bg};color:${MEMBERS[m].ink}">${MEMBERS[m].ini}</span>`;
+const nameFor = (m) => (m === me ? 'toi' : MEMBERS[m].name);
+const checkSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const bell = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
+
+function weekTally() {
+  const t = { laura: 0, jules: 0, leo: 0 };
+  for (const [k, v] of completions) if (WEEK.includes(k.split(':')[1])) t[v.by]++;
+  return t;
+}
+function tallyHtml() {
+  const t = weekTally();
+  const max = Math.max(1, ...Object.values(t));
+  return Object.keys(MEMBERS).map((m) => `
+    <div class="tl"><span class="name">${MEMBERS[m].name}</span>
+      <span class="track"><span class="fill" style="display:block;width:${(t[m] / max) * 100}%;background:${MEMBERS[m].ink}"></span></span>
+      <span class="n">${t[m]}</span></div>`).join('');
+}
+
+function metaFor(c, date) {
+  const k = key(c, date);
+  const done = completions.get(k);
+  if (done) return `Fait par ${nameFor(done.by)} · ${done.at}`;
+  if (overrides.has(k)) return `Échangé · vers ${c.time}`;
+  const next = nextAfter(c, date);
+  return `Vers ${c.time} · la prochaine fois : ${nameFor(next)}`;
+}
+
+function phoneShell(inner, tab = 0) {
+  const tabs = [['☀️', "Aujourd'hui"], ['🗓️', 'Semaine'], ['📋', 'Corvées'], ['⚙️', 'Réglages']];
+  return `<div class="phone"><div class="screen">
+    <div class="island"></div>
+    <div class="status"><span>9:41</span><span>●●●● <span class="batt"></span></span></div>
+    <div class="scroll">${inner}</div>
+    <div class="tabbar">${tabs.map(([e, l], i) => `<div class="tab ${i === tab ? 'on' : ''}"><span>${e}</span>${l}</div>`).join('')}</div>
+    <div class="home"></div>
+    ${overlay()}
+  </div></div>`;
+}
+
+function hero() {
+  const mine = onDay(TODAY).filter((c) => assigneeOf(c, TODAY) === me);
+  const doneMine = mine.filter((c) => completions.has(key(c, TODAY))).length;
+  const pct = mine.length ? doneMine / mine.length : 1;
+  const C = 2 * Math.PI * 27;
+  const left = mine.length - doneMine;
+  return `<div class="hero"><div>
+      <h1 class="hand">${DAYNAME[dow(TODAY)]} 18</h1>
+      <p class="sub">Salut${me === 'moi' ? '' : ' ' + MEMBERS[me].name}. ${left ? `Encore ${left} corvée${left > 1 ? 's' : ''} pour toi.` : 'Tout est fait pour toi. Bravo.'}</p>
+    </div>
+    <div class="ring"><svg width="64" height="64"><circle cx="32" cy="32" r="27" stroke="#f0e5dd" stroke-width="7" fill="none"/>
+      <circle cx="32" cy="32" r="27" stroke="${MEMBERS[me].ink}" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" style="transition:stroke-dashoffset 400ms cubic-bezier(.23,1,.32,1)"/></svg>
+      <b>${doneMine}/${mine.length}</b></div></div>`;
+}
+
+function card(c, date) {
+  const k = key(c, date);
+  const done = completions.has(k);
+  return `<div class="card ${done ? 'done' : ''}" data-open="${k}">
+    <div class="tile" style="background:${MEMBERS[me].bg}">${c.e}</div>
+    <div class="grow"><div class="t">${c.title}</div><div class="m">${metaFor(c, date)}</div></div>
+    <div class="check ${done ? 'on' : ''}" data-tick="${k}">${checkSvg}</div></div>`;
+}
+
+function otherRow(c, date) {
+  const k = key(c, date);
+  const who = assigneeOf(c, date);
+  const done = completions.get(k);
+  const right = done
+    ? `<span class="donetag">✓ ${done.at}</span>`
+    : `<button class="nudge ${nudged.has(k) ? 'sent' : ''}" data-nudge="${k}">${bell}${nudged.has(k) ? 'Relancé' : 'Relancer'}</button>`;
+  return `<div class="row ${done ? 'done' : ''}" data-open="${k}">${av(who)}
+    <div class="grow"><div class="t">${c.e} ${c.title}</div><div class="m">${MEMBERS[who].name} · vers ${c.time}</div></div>${right}</div>`;
+}
+
+function viewA() {
+  const today = onDay(TODAY);
+  const mine = today.filter((c) => assigneeOf(c, TODAY) === me);
+  const others = today.filter((c) => assigneeOf(c, TODAY) !== me);
+  const tomorrow = onDay(addDays(TODAY, 1)).filter((c) => assigneeOf(c, addDays(TODAY, 1)) === me);
+  return phoneShell(`${hero()}
+    <div class="section">À toi</div>
+    ${mine.length ? mine.map((c) => card(c, TODAY)).join('') : '<div class="m" style="padding:4px 4px 8px">Rien pour toi aujourd\'hui.</div>'}
+    <div class="section">Les autres</div>
+    <div class="list">${others.map((c) => otherRow(c, TODAY)).join('')}</div>
+    <div class="section">Demain pour toi</div>
+    <div class="list">${tomorrow.map((c) => `<div class="row">${av(me)}<div class="grow"><div class="t">${c.e} ${c.title}</div><div class="m">Jeudi · vers ${c.time}</div></div></div>`).join('') || '<div class="row"><div class="m">Rien de prévu.</div></div>'}</div>
+    <div class="section">Cette semaine</div>
+    <div class="tally">${tallyHtml()}</div>`);
+}
+
+function viewB() {
+  const today = onDay(TODAY);
+  const order = [me, ...Object.keys(MEMBERS).filter((m) => m !== me)];
+  const lanes = order.map((m) => {
+    const list = today.filter((c) => assigneeOf(c, TODAY) === m);
+    const left = list.filter((c) => !completions.has(key(c, TODAY))).length;
+    const rows = list.map((c) => {
+      const k = key(c, TODAY);
+      const done = completions.get(k);
+      const right = m === me || done
+        ? `<div class="check mini ${done ? 'on' : ''}" data-tick="${k}">${checkSvg}</div>`
+        : `<button class="nudge ${nudged.has(k) ? 'sent' : ''}" data-nudge="${k}">${bell}${nudged.has(k) ? 'Relancé' : 'Relancer'}</button>`;
+      return `<div class="row ${done ? 'done' : ''}" data-open="${k}"><span style="font-size:20px">${c.e}</span>
+        <div class="grow"><div class="t">${c.title}</div><div class="m">${done ? `Fait · ${done.at}` : `vers ${c.time}`}</div></div>${right}</div>`;
+    }).join('') || '<div class="row"><div class="m">Rien aujourd\'hui.</div></div>';
+    return `<div class="lane"><div class="lane-h" style="background:${MEMBERS[m].bg}">${av(m, 34)}
+      <span class="hand" style="color:${MEMBERS[m].ink}">${m === me ? 'Toi' : MEMBERS[m].name}</span>
+      <span class="m" style="margin:0">${left ? `${left} à faire` : 'tout fait'}</span></div>${rows}</div>`;
+  }).join('');
+  return phoneShell(`${hero()}${lanes}<div class="section">Cette semaine</div><div class="tally">${tallyHtml()}</div>`);
+}
+
+function viewPad() {
+  const cols = WEEK.map((d) => {
+    const pills = onDay(d).map((c) => {
+      const k = key(c, d);
+      const who = assigneeOf(c, d);
+      const done = completions.has(k);
+      const late = !done && d < TODAY;
+      return `<div class="pill ${done ? 'done' : ''} ${late ? 'late' : ''}" data-open="${k}" style="background:${MEMBERS[who].bg};color:${MEMBERS[who].ink}"><span class="e">${c.e}</span><span>${c.title}</span></div>`;
+    }).join('');
+    return `<div class="day ${d === TODAY ? 'today' : ''}"><div class="day-h">${SHORT[dow(d)]}<b>${parse(d).getDate()}</b></div>${pills}</div>`;
+  }).join('');
+  const mine = onDay(TODAY).filter((c) => assigneeOf(c, TODAY) === me);
+  return `<div class="pad"><div class="screen">
+    <div class="status"><span>9:41  mer. 18 nov.</span><span>100 % <span class="batt"></span></span></div>
+    <div class="padwrap">
+      <div class="board"><div class="board-h"><span class="hand">Semaine du 16 novembre</span><span class="m">‹  ›</span></div>
+        <div class="grid">${cols}</div></div>
+      <div class="side">
+        <div class="section">Aujourd'hui pour toi</div>
+        <div class="list" style="padding:0 8px">${mine.map((c) => {
+          const k = key(c, TODAY); const done = completions.has(k);
+          return `<div class="row ${done ? 'done' : ''}" data-open="${k}" style="padding:8px 2px"><div class="grow"><div class="t" style="font-size:12.5px">${c.e} ${c.title}</div></div><div class="check mini ${done ? 'on' : ''}" data-tick="${k}" style="width:26px;height:26px">${checkSvg}</div></div>`;
+        }).join('') || '<div class="row"><div class="m">Rien pour toi.</div></div>'}</div>
+        <div class="section">Cette semaine</div>
+        ${tallyHtml()}
+        <div class="legend">${Object.keys(MEMBERS).map((m) => `<span><i style="background:${MEMBERS[m].bg}"></i>${MEMBERS[m].name}</span>`).join('')}<span><i class="lt"></i>Oublié</span></div>
+      </div>
+    </div>
+    ${overlay()}
+  </div></div>`;
+}
+
+function overlay() {
+  let sheet = '';
+  if (sheetFor) {
+    const [cid, date] = sheetFor.split(':');
+    const c = CHORES.find((x) => x.id === cid);
+    const who = assigneeOf(c, date);
+    const done = completions.get(sheetFor);
+    const chips = Object.keys(MEMBERS).map((m) => `<div class="chip ${m === who ? 'on' : ''}" data-assign="${m}" style="background:${MEMBERS[m].bg};color:${MEMBERS[m].ink}">${MEMBERS[m].name}<small>${m === c.rot[occurrenceIndex(c, date) % c.rot.length] ? 'son tour' : ' '}</small></div>`).join('');
+    const d = parse(date);
+    sheet = `<div class="grab"></div>
+      <h2><span style="font-size:28px">${c.e}</span>${c.title}</h2>
+      <div class="m">${DAYNAME[d.getDay()]} ${d.getDate()} · vers ${c.time} · tour : ${c.rot.map((m) => MEMBERS[m].name).join(' → ')}</div>
+      <div class="section" style="margin-top:0">Qui s'en occupe</div>
+      <div class="chips">${chips}</div>
+      <button class="big" data-tick="${sheetFor}">${done ? `Annuler · fait par ${nameFor(done.by)}` : who === me ? "C'est fait" : `Je l'ai fait à la place de ${MEMBERS[who].name}`}</button>
+      ${!done && who !== me ? `<button class="big ghost" data-nudge="${sheetFor}">${nudged.has(sheetFor) ? 'Déjà relancé' : `Relancer ${MEMBERS[who].name}`}</button>` : ''}`;
+  }
+  return `<div class="scrim ${sheetFor ? 'on' : ''}" data-close></div>
+    <div class="sheet ${sheetFor ? 'on' : ''}">${sheet}</div>
+    <div class="toast" id="toast"><div class="ico">C</div><div><b id="toast-t"></b><span id="toast-b"></span></div></div>`;
+}
+
+function render() {
+  const stage = document.getElementById('stage');
+  const scroll = stage.querySelector('.scroll');
+  const top = scroll ? scroll.scrollTop : 0;
+  stage.innerHTML = view === 'a' ? viewA() : view === 'b' ? viewB() : viewPad();
+  const s = stage.querySelector('.scroll');
+  if (s) s.scrollTop = top;
+  document.querySelectorAll('#view button').forEach((b) => b.classList.toggle('on', b.dataset.v === view));
+  document.querySelectorAll('#who button').forEach((b) => b.classList.toggle('on', b.dataset.w === me));
+}
+
+function toast(title, body) {
+  const t = document.getElementById('toast');
+  document.getElementById('toast-t').textContent = title;
+  document.getElementById('toast-b').textContent = body;
+  requestAnimationFrame(() => t.classList.add('on'));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 2600);
+}
+
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-v],[data-w],[data-tick],[data-nudge],[data-open],[data-assign],[data-close]');
+  if (!el) return;
+  ev.stopPropagation();
+  const d = el.dataset;
+  if (d.v) { view = d.v; sheetFor = null; render(); return; }
+  if (d.w) { me = d.w; sheetFor = null; render(); return; }
+  if (d.close !== undefined) { sheetFor = null; render(); return; }
+  if (d.assign) {
+    overrides.set(sheetFor, d.assign);
+    const name = MEMBERS[d.assign].name;
+    render();
+    toast('Échange enregistré', `${name} s'en occupe. Toute la famille le voit.`);
+    return;
+  }
+  if (d.tick) {
+    const k = d.tick;
+    if (completions.has(k)) completions.delete(k);
+    else completions.set(k, { by: me, at: '9:41' });
+    sheetFor = null;
+    render();
+    return;
+  }
+  if (d.nudge) {
+    const k = d.nudge;
+    const [cid, date] = k.split(':');
+    const c = CHORES.find((x) => x.id === cid);
+    const who = assigneeOf(c, date);
+    if (nudged.has(k)) { toast('Déjà relancé', `Encore possible dans une heure.`); return; }
+    nudged.add(k);
+    sheetFor = null;
+    render();
+    toast(`Envoyé à ${MEMBERS[who].name}`, `« ${c.title} », de la part de ${MEMBERS[me].name}. Sur son iPhone et son iPad.`);
+    return;
+  }
+  if (d.open) { sheetFor = d.open; render(); }
+});
+
+render();
+</script>
+</body>
+</html>
