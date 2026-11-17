@@ -6,11 +6,9 @@ import {
   choreIdOfKey,
   dateOfKey,
   localDate,
-  nextOccurrence,
   occurrenceAt,
   occurrenceState,
   occurrencesOn,
-  tally,
 } from './plan.ts';
 import type { Household } from './plan.ts';
 import { choreSchema, memberIdSchema, parseIsoDate } from './records.ts';
@@ -83,41 +81,6 @@ test('archived chores leave the day but stay reachable by key', () => {
   assert.equal(occurrenceAt(archived, occurrenceKey('table', day))?.turn, leo);
   assert.equal(occurrenceAt(archived, occurrenceKey('table', date('2026-11-01'))), undefined);
   assert.equal(occurrenceAt(archived, occurrenceKey('ghost', day)), undefined);
-});
-
-test('the next occurrence skips to the next scheduled weekday and honours swaps', () => {
-  const monday = date('2026-11-16');
-  const thursday = date('2026-11-19');
-  const swap = { key: occurrenceKey('poubelles', thursday), assignee: laura, by: jules };
-  const next = nextOccurrence(household([poubelles], [swap]), poubelles, monday);
-  assert.equal(next?.date, thursday);
-  assert.equal(next?.turn, leo);
-  assert.equal(next?.assignee, laura);
-  assert.equal(nextOccurrence(household([table]), table, date('2026-11-21'))?.date, '2026-11-22');
-});
-
-test('the next occurrence of a chore that starts later is its first one', () => {
-  const later: Chore = { ...poubelles, start: date('2026-12-01') };
-  const next = nextOccurrence(household([later]), later, date('2026-11-16'));
-  assert.equal(next?.date, '2026-12-03');
-  assert.equal(next?.turn, jules);
-});
-
-test('the tally counts ticks by who ticked, only inside the given days', () => {
-  const week = ['2026-11-16', '2026-11-17'].map(date);
-  const completions: Completion[] = [
-    { key: occurrenceKey('table', date('2026-11-16')), by: laura, at: 1 },
-    { key: occurrenceKey('poubelles', date('2026-11-16')), by: laura, at: 2 },
-    { key: occurrenceKey('table', date('2026-11-17')), by: leo, at: 3 },
-    { key: occurrenceKey('table', date('2026-11-15')), by: jules, at: 4 },
-  ];
-  assert.deepEqual(
-    tally(completions, week),
-    new Map([
-      [laura, 2],
-      [leo, 1],
-    ]),
-  );
 });
 
 test('an unticked occurrence is late only once its day has passed', () => {

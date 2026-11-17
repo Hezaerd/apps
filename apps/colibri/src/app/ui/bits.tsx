@@ -1,17 +1,22 @@
 import { Checkbox } from '@base-ui/react/checkbox';
 
-import { tally } from '../../shared/plan.ts';
-import type { IsoDate, Member } from '../../shared/records.ts';
+import type { Member, MemberId } from '../../shared/records.ts';
 import type { HouseholdView } from '../data/household.ts';
-import { initials } from './format.ts';
 
-export function Avatar({ member, size }: { member: Member | undefined; size?: 'large' }) {
+export const toneOf = (member: Member | undefined): string => `tone-${member?.color ?? 'none'}`;
+
+export function displayName(home: HouseholdView, id: MemberId): string {
+  return id === home.me ? 'Toi' : (home.memberOf.get(id)?.name ?? '?');
+}
+
+export function Name({ home, id }: { home: HouseholdView; id: MemberId }) {
+  return <b className={`name ${toneOf(home.memberOf.get(id))}`}>{displayName(home, id)}</b>;
+}
+
+export function Avatar({ member }: { member: Member | undefined }) {
   return (
-    <span
-      className={`avatar tone-${member?.color ?? 'none'}${size ? ` avatar-${size}` : ''}`}
-      aria-hidden="true"
-    >
-      {member ? initials(member.name) : '?'}
+    <span className={`avatar ${toneOf(member)}`} aria-hidden="true">
+      {member ? [...member.name][0]!.toLocaleUpperCase('fr') : '?'}
     </span>
   );
 }
@@ -19,17 +24,17 @@ export function Avatar({ member, size }: { member: Member | undefined; size?: 'l
 export function Check({
   checked,
   label,
-  size,
+  member,
   onToggle,
 }: {
   checked: boolean;
   label: string;
-  size?: 'small';
+  member: Member | undefined;
   onToggle: () => void;
 }) {
   return (
     <Checkbox.Root
-      className={size ? `check check-${size}` : 'check'}
+      className={`check ${toneOf(member)}`}
       checked={checked}
       onCheckedChange={onToggle}
       aria-label={label}
@@ -40,26 +45,5 @@ export function Check({
         </svg>
       </Checkbox.Indicator>
     </Checkbox.Root>
-  );
-}
-
-export function Tally({ home, days }: { home: HouseholdView; days: readonly IsoDate[] }) {
-  const counts = tally(home.completions.values(), days);
-  const most = Math.max(1, ...counts.values());
-  return (
-    <ul className="tally">
-      {home.members.map((member) => {
-        const count = counts.get(member.id) ?? 0;
-        return (
-          <li key={member.id} className={`tone-${member.color}`}>
-            <span className="tally-name">{member.name}</span>
-            <span className="tally-track">
-              <span className="tally-fill" style={{ width: `${(count / most) * 100}%` }} />
-            </span>
-            <span className="tally-count">{count}</span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

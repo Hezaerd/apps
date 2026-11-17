@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; }
+.bar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; font-family: var(--font-sans); }
+.bar .label { font-size: 12px; color: var(--muted-foreground); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; background: var(--card); }
+.seg button { border: 0; background: transparent; color: var(--muted-foreground); padding: 5px 12px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; }
+.seg button.on { background: var(--primary); color: var(--primary-foreground); }
+.stage { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.cap { font-family: var(--font-sans); font-size: 11px; color: var(--muted-foreground); text-align: center; margin-top: 8px; }
+
+.app { font-family: "Instrument Sans", -apple-system, system-ui, sans-serif; font-feature-settings: "tnum"; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; user-select: none; }
+.app[data-mode="light"] { --bg: #fff; --ink: #16181b; --ink2: #6b7076; --ink3: #a9adb2; --rule: #ebebed; --fill: #f3f3f4; --toi: #0b7a55; --jules: #2456c9; --laura: #c2452a; --now: #ff3b30; --glass: rgba(255,255,255,.78); --glass-edge: rgba(0,0,0,.08); }
+.app[data-mode="dark"] { --bg: #0e0f10; --ink: #f2f3f4; --ink2: #9a9fa5; --ink3: #5a5e63; --rule: #222426; --fill: #1a1b1d; --toi: #3ecf9a; --jules: #7aa2ff; --laura: #ff8a6b; --now: #ff453a; --glass: rgba(34,35,37,.78); --glass-edge: rgba(255,255,255,.1); }
+
+.phone { width: 352px; height: 744px; border-radius: 50px; padding: 9px; background: #0a0a0a; box-shadow: 0 22px 50px rgba(0,0,0,.35); }
+.phone .app { position: relative; width: 100%; height: 100%; border-radius: 41px; overflow: hidden; }
+.island { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); width: 98px; height: 28px; border-radius: 16px; background: #000; z-index: 5; }
+.status { display: flex; justify-content: space-between; padding: 15px 30px 0; font-size: 14px; font-weight: 600; }
+.body { position: absolute; inset: 46px 0 0; overflow: auto; padding: 10px 20px 110px; scrollbar-width: none; }
+.body::-webkit-scrollbar { display: none; }
+
+.title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.title h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.025em; }
+.title h1 span { color: var(--ink3); font-weight: 600; }
+.me { width: 30px; height: 30px; border-radius: 50%; background: var(--toi); color: var(--bg); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+
+.strip { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; margin: 0 -6px 22px; }
+.strip small { display: block; font-size: 11px; color: var(--ink3); font-weight: 500; margin-bottom: 5px; }
+.strip b { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-size: 15px; font-weight: 500; }
+.strip .past b { color: var(--ink3); }
+.strip .today b { background: var(--ink); color: var(--bg); font-weight: 600; }
+
+.lbl { font-size: 13px; color: var(--ink2); font-weight: 500; margin-bottom: 4px; }
+.roster { border-top: 1px solid var(--rule); margin-bottom: 26px; }
+.r { display: grid; grid-template-columns: 62px 1fr auto; align-items: center; gap: 8px; height: 40px; border-bottom: 1px solid var(--rule); font-size: 15px; }
+.who { font-weight: 600; }
+.r.mine .what { font-weight: 600; }
+.ticks { display: flex; gap: 3px; }
+.ticks i { width: 9px; height: 14px; border-radius: 2.5px; background: var(--fill); }
+.ticks i.f { background: currentColor; }
+.ticks i.t { box-shadow: inset 0 0 0 1.5px currentColor; background: transparent; }
+
+.line { display: grid; grid-template-columns: 46px 1fr auto; column-gap: 10px; align-items: center; min-height: 52px; border-bottom: 1px solid var(--rule); cursor: pointer; }
+.time { font-size: 13px; color: var(--ink2); font-weight: 500; }
+.what { font-size: 16px; font-weight: 500; letter-spacing: -.005em; }
+.sub { font-size: 12.5px; color: var(--ink2); margin-top: 1px; }
+.line.other .what { color: var(--ink2); font-weight: 400; }
+.line.done .what { color: var(--ink3); text-decoration: line-through; text-decoration-thickness: 1px; }
+.line.done .time { color: var(--ink3); }
+.box { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink3); display: grid; place-items: center; transition: background 140ms, box-shadow 140ms; }
+.box svg { opacity: 0; transform: scale(.5); transition: all 180ms cubic-bezier(.3,1.4,.6,1); }
+.line.done .box { background: var(--toi); box-shadow: none; }
+.line.done .box svg { opacity: 1; transform: none; }
+.link { border: 0; background: none; padding: 6px 0 6px 10px; font: inherit; font-size: 14px; font-weight: 600; color: var(--jules); cursor: pointer; }
+.okay { font-size: 12.5px; color: var(--ink3); }
+.now { display: grid; grid-template-columns: 46px 1fr; column-gap: 10px; align-items: center; height: 20px; border-bottom: 1px solid var(--rule); }
+.now span { font-size: 11px; font-weight: 700; color: var(--now); }
+.now i { height: 1.5px; background: var(--now); position: relative; }
+.now i::before { content: ""; position: absolute; left: -3px; top: -3px; width: 7.5px; height: 7.5px; border-radius: 50%; background: var(--now); }
+
+.dock { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; padding: 4px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 0 0 1px var(--glass-edge), 0 10px 30px rgba(0,0,0,.14); font-size: 14px; font-weight: 600; }
+.dock span { padding: 10px 16px; border-radius: 999px; color: var(--ink2); }
+.dock span.on { background: var(--ink); color: var(--bg); }
+.homebar { position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%); width: 120px; height: 4.5px; border-radius: 3px; background: var(--ink); opacity: .9; }
+
+.pad { width: 100%; max-width: 712px; border-radius: 28px; padding: 10px; background: #0a0a0a; box-shadow: 0 22px 50px rgba(0,0,0,.35); }
+.pad .app { border-radius: 19px; padding: 22px 22px 24px; }
+.pad .title h1 { font-size: 26px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { font-size: 12px; font-weight: 500; color: var(--ink3); padding: 0 0 8px; text-align: center; }
+th b { display: block; font-size: 15px; color: var(--ink); font-weight: 500; margin-top: 2px; }
+th.today b { font-weight: 700; }
+th:first-child, td:first-child { width: 132px; text-align: left; }
+td { height: 44px; border-top: 1px solid var(--rule); text-align: center; padding: 0; position: relative; }
+td:first-child { font-size: 15px; font-weight: 500; }
+td.today, th.today { background: var(--fill); }
+th.today { border-radius: 8px 8px 0 0; }
+tr.gap td { height: 26px; font-size: 13px; color: var(--ink2); font-weight: 500; border-top: 0; vertical-align: bottom; padding-bottom: 5px; background: none; }
+.span { position: absolute; inset: 7px 3px; border-radius: 8px; display: flex; align-items: center; padding: 0 10px; font-size: 13.5px; font-weight: 600; z-index: 1; }
+.span::before { content: ""; position: absolute; inset: 0; border-radius: 8px; background: currentColor; opacity: .13; }
+.cell { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 12px; font-weight: 700; position: relative; }
+.cell::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: currentColor; opacity: .13; }
+.cell.f { color: var(--bg) !important; }
+.cell.f::before { opacity: 1; background: var(--c); }
+.cell.f span { position: relative; }
+.mark { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; z-index: 2; }
+.mark.f { background: currentColor; }
+.own { display: flex; justify-content: space-between; padding-right: 12px; }
+.own b { font-weight: 600; font-size: 13.5px; }
+.legend { display: flex; gap: 18px; margin-top: 16px; font-size: 13px; color: var(--ink2); }
+.legend b { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <span class="label">Apparence</span>
+  <span class="seg" id="mode"><button data-mode="light" class="on">Clair</button><button data-mode="dark">Sombre</button></span>
+</div>
+<div class="stage">
+  <div>
+    <div class="phone"><div class="app" data-mode="light">
+      <div class="island"></div>
+      <div class="status"><span>14:20</span><span></span></div>
+      <div class="body">
+        <div class="title"><h1>Mardi <span>17 nov.</span></h1><div class="me">T</div></div>
+        <div class="strip">
+          <div class="past"><small>L</small><b>16</b></div><div class="today"><small>M</small><b>17</b></div><div><small>M</small><b>18</b></div><div><small>J</small><b>19</b></div><div><small>V</small><b>20</b></div><div><small>S</small><b>21</b></div><div><small>D</small><b>22</b></div>
+        </div>
+
+        <div class="lbl">Cette semaine</div>
+        <div class="roster">
+          <div class="r mine"><span class="who" style="color:var(--toi)">Toi</span><span class="what">Vaisselle</span><span class="ticks" style="color:var(--toi)"><i class="f"></i><i class="t" id="wk"></i><i></i><i></i><i></i><i></i><i></i></span></div>
+          <div class="r"><span class="who" style="color:var(--jules)">Jules</span><span class="what">Poubelles</span><span class="ticks" style="color:var(--jules)"><i class="f"></i><i></i></span></div>
+          <div class="r"><span class="who" style="color:var(--laura)">Laura</span><span class="what">Linge</span><span class="ticks" style="color:var(--laura)"><i></i><i></i></span></div>
+        </div>
+
+        <div class="lbl">Aujourd'hui</div>
+        <div style="border-top:1px solid var(--rule)">
+          <div class="line done" data-tick><span class="time">08:00</span><div><div class="what">Nourrir le chat</div></div><span class="box"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></span></div>
+          <div class="line other done"><span class="time">10:00</span><div><div class="what">Lancer une machine</div><div class="sub"><b style="color:var(--laura);font-weight:600">Laura</b></div></div><span class="okay">fait 10:05</span></div>
+          <div class="now"><span>14:20</span><i></i></div>
+          <div class="line" data-tick><span class="time">19:30</span><div><div class="what">Mettre la table</div></div><span class="box"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></span></div>
+          <div class="line" data-tick data-week><span class="time">20:00</span><div><div class="what">Vaisselle</div><div class="sub">Ta semaine, jour 2 sur 7</div></div><span class="box"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></span></div>
+          <div class="line other"><span class="time">20:00</span><div><div class="what">Sortir les poubelles</div><div class="sub"><b style="color:var(--jules);font-weight:600">Jules</b> · sa semaine</div></div><button class="link">Relancer</button></div>
+        </div>
+      </div>
+      <div class="dock"><span class="on">Aujourd'hui</span><span>Semaine</span><span>Corvées</span></div>
+      <div class="homebar"></div>
+    </div></div>
+    <div class="cap">iPhone · Aujourd'hui</div>
+  </div>
+
+  <div style="width:100%">
+    <div class="pad"><div class="app" data-mode="light">
+      <div class="title"><h1>Semaine 47 <span>16 – 22 nov.</span></h1><div class="dock" style="position:static;transform:none;box-shadow:0 0 0 1px var(--glass-edge)"><span>Aujourd'hui</span><span class="on">Semaine</span><span>Corvées</span></div></div>
+      <table>
+        <tr><th></th><th>lun<b>16</b></th><th class="today">mar<b>17</b></th><th>mer<b>18</b></th><th>jeu<b>19</b></th><th>ven<b>20</b></th><th>sam<b>21</b></th><th>dim<b>22</b></th></tr>
+        <tr class="gap"><td colspan="8">Une semaine chacun</td></tr>
+        <tr><td><span class="own">Vaisselle<b style="color:var(--toi)">Toi</b></span></td><td colspan="7" style="color:var(--toi)"><div class="span"></div><div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(7,1fr)"><span style="position:relative"><i class="mark f"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span></div></td></tr>
+        <tr><td><span class="own">Poubelles<b style="color:var(--jules)">Jules</b></span></td><td colspan="7" style="color:var(--jules)"><div class="span"></div><div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(7,1fr)"><span style="position:relative"><i class="mark f"></i></span><span></span><span></span><span style="position:relative"><i class="mark"></i></span><span></span><span></span><span></span></div></td></tr>
+        <tr><td><span class="own">Linge<b style="color:var(--laura)">Laura</b></span></td><td colspan="7" style="color:var(--laura)"><div class="span"></div><div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(7,1fr)"><span></span><span></span><span style="position:relative"><i class="mark"></i></span><span></span><span></span><span></span><span style="position:relative"><i class="mark"></i></span></div></td></tr>
+        <tr class="gap"><td colspan="8">Chacun son tour</td></tr>
+        <tr><td>Mettre la table</td>
+          <td><span class="cell f" style="--c:var(--laura)"><span>M</span></span></td><td class="today"><span class="cell" style="color:var(--toi)">T</span></td><td><span class="cell" style="color:var(--jules)">F</span></td><td><span class="cell" style="color:var(--laura)">M</span></td><td><span class="cell" style="color:var(--toi)">T</span></td><td><span class="cell" style="color:var(--jules)">F</span></td><td><span class="cell" style="color:var(--laura)">M</span></td></tr>
+        <tr><td>Nourrir le chat</td>
+          <td><span class="cell f" style="--c:var(--jules)"><span>F</span></span></td><td class="today"><span class="cell f" style="--c:var(--toi)"><span>T</span></span></td><td><span class="cell" style="color:var(--laura)">M</span></td><td><span class="cell" style="color:var(--jules)">F</span></td><td><span class="cell" style="color:var(--toi)">T</span></td><td><span class="cell" style="color:var(--laura)">M</span></td><td><span class="cell" style="color:var(--jules)">F</span></td></tr>
+        <tr><td>Salle de bain</td><td></td><td class="today"></td><td></td><td></td><td><span class="cell" style="color:var(--jules)">F</span></td><td></td><td></td></tr>
+        <tr><td>Aspirateur</td><td></td><td class="today"></td><td></td><td></td><td></td><td><span class="cell" style="color:var(--toi)">T</span></td><td></td></tr>
+      </table>
+      <div class="legend"><span><b style="color:var(--toi)">T</b> Toi</span><span><b style="color:var(--jules)">F</b> Jules</span><span><b style="color:var(--laura)">M</b> Laura</span><span>Plein : fait</span></div>
+    </div></div>
+    <div class="cap">iPad · Semaine</div>
+  </div>
+</div>
+<script>
+const apps = document.querySelectorAll('.app');
+document.getElementById('mode').addEventListener('click', (e) => {
+  const v = e.target.dataset.mode; if (!v) return;
+  document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b === e.target));
+  apps.forEach((a) => a.setAttribute('data-mode', v));
+});
+document.querySelectorAll('[data-tick]').forEach((line) => line.addEventListener('click', () => {
+  line.classList.toggle('done');
+  if (line.hasAttribute('data-week')) { const t = document.getElementById('wk'); t.classList.toggle('f'); t.classList.toggle('t'); }
+}));
+</script>
+</body>
+</html>

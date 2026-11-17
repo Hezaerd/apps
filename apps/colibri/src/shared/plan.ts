@@ -1,6 +1,6 @@
 import { parseIsoDate } from './records.ts';
 import type { Chore, Completion, IsoDate, MemberId, OccurrenceKey, Override } from './records.ts';
-import { addDays, choresOn, occurrenceKey, occursOn, turnOf } from './rotation.ts';
+import { choresOn, occurrenceKey, turnOf } from './rotation.ts';
 
 export interface Household {
   chores: readonly Chore[];
@@ -67,38 +67,10 @@ export function occurrencesOn(household: Household, date: IsoDate): Occurrence[]
   );
 }
 
-export function nextOccurrence(
-  household: Household,
-  chore: Chore,
-  date: IsoDate,
-): Occurrence | undefined {
-  const tomorrow = addDays(date, 1);
-  const from = tomorrow > chore.start ? tomorrow : chore.start;
-  for (let offset = 0; offset < 7; offset += 1) {
-    const day = addDays(from, offset);
-    if (occursOn(chore, day)) return occurrenceOf(household, chore, day);
-  }
-  return undefined;
-}
-
 /** A past occurrence nobody ticked is `late`, which the week shows as forgotten. */
 export function occurrenceState(occurrence: Occurrence, today: IsoDate): 'done' | 'late' | 'open' {
   if (occurrence.completion) return 'done';
   return occurrence.date < today ? 'late' : 'open';
-}
-
-/** Ticks per member over the given days, whoever's turn each one was. */
-export function tally(
-  completions: Iterable<Completion>,
-  days: readonly IsoDate[],
-): Map<MemberId, number> {
-  const counted = new Set<string>(days);
-  const counts = new Map<MemberId, number>();
-  for (const completion of completions) {
-    if (!counted.has(dateOfKey(completion.key))) continue;
-    counts.set(completion.by, (counts.get(completion.by) ?? 0) + 1);
-  }
-  return counts;
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -106,4 +78,8 @@ const pad = (value: number) => String(value).padStart(2, '0');
 /** The calendar date on the device's clock, which is the household's day. */
 export function localDate(now: Date): IsoDate {
   return parseIsoDate(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+}
+
+export function localClock(now: Date): string {
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }

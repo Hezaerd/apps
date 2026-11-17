@@ -7,4 +7,4 @@ at colibri.hezaerd.com.
 The name comes from the hummingbird legend: during a forest fire, the hummingbird carries drops of
 water and says « je fais ma part ».
 
-`design/mockup.html` is the clickable mockup the app follows. Open it in a browser.
+`design/roster.html` is the mockup the app follows, in light and dark. Open it in a browser. `design/icon.svg` is the source of the app icons in `public/`.

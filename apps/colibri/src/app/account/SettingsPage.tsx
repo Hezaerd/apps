@@ -1,4 +1,5 @@
 import { useLiveQuery } from '@tanstack/react-db';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 
@@ -6,7 +7,7 @@ import { MEMBER_COLORS } from '../../shared/records.ts';
 import type { Member } from '../../shared/records.ts';
 import type { HomeData } from '../data/db.ts';
 import { useSyncStatus } from '../sync/status.ts';
-import { Avatar } from '../ui/bits.tsx';
+import { toneOf } from '../ui/bits.tsx';
 import { NotificationsRow } from './NotificationsRow.tsx';
 import { AccountError, register, signIn, signOut, useAccount } from './session.ts';
 
@@ -26,19 +27,20 @@ function explain(error: unknown): string {
   return "Ça n'a pas marché. Réessaie dans un instant.";
 }
 
+/** Named for the hue each stored key shows, which no longer matches every key's own name. */
 const COLOR_NAMES: Record<Member['color'], string> = {
-  rose: 'Rose',
-  ciel: 'Ciel',
-  menthe: 'Menthe',
-  lilas: 'Lilas',
-  beurre: 'Beurre',
-  peche: 'Pêche',
+  rose: 'Vermillon',
+  ciel: 'Bleu',
+  menthe: 'Vert',
+  lilas: 'Violet',
+  beurre: 'Ocre',
+  peche: 'Framboise',
 };
 
 const SYNC_TEXT = {
   off: 'Non connecté',
   connecting: 'Connexion…',
-  synced: 'À jour ✓',
+  synced: 'À jour',
   offline: 'Hors ligne, tout est gardé ici',
 };
 
@@ -47,8 +49,13 @@ export function SettingsPage() {
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
 
   return (
-    <main className="page settings">
-      <h1 className="hand title">Réglages</h1>
+    <main className="page">
+      <header className="title">
+        <h1>Réglages</h1>
+        <Link to="/" className="text-button">
+          Fermer
+        </Link>
+      </header>
       {recoveryCode ? (
         <RecoveryCode code={recoveryCode} onDone={() => setRecoveryCode(null)} />
       ) : account.status === 'signed-in' ? (
@@ -56,7 +63,7 @@ export function SettingsPage() {
       ) : account.status === 'signed-out' ? (
         <SignedOut onRecoveryCode={setRecoveryCode} />
       ) : (
-        <p className="sub">Un instant…</p>
+        <p className="soft">Un instant…</p>
       )}
     </main>
   );
@@ -69,27 +76,38 @@ function SignedIn({ userId, data }: { userId: string; data: HomeData }) {
 
   return (
     <>
-      <h2 className="section">La maison</h2>
-      <ul className="list">
-        {sorted.map((member) => (
-          <li key={member.id} className="row static">
-            <Avatar member={member} />
-            <span className="grow">
-              <span className="t">{member.name}</span>
-              {member.id === userId && <span className="m">C'est toi</span>}
+      <section>
+        <h2 className="lbl">La maison</h2>
+        <ul className="list">
+          {sorted.map((member) => (
+            <li key={member.id} className={`item ${toneOf(member)}`}>
+              <span className="body">
+                <span className="what name">{member.name}</span>
+              </span>
+              {member.id === userId && <span className="end">C'est toi</span>}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h2 className="lbl">Cet appareil</h2>
+        <ul className="list">
+          <NotificationsRow userId={userId} />
+          <li className="item">
+            <span className="body">
+              <span className="what">Synchronisation</span>
+            </span>
+            <span className="end">
+              {status.pending > 0 && status.phase === 'synced' ? 'Envoi…' : SYNC_TEXT[status.phase]}
             </span>
           </li>
-        ))}
-      </ul>
-      <h2 className="section">Notifications</h2>
-      <NotificationsRow userId={userId} />
-      <h2 className="section">Synchronisation</h2>
-      <p className={`panel sync sync-${status.phase}`}>
-        {status.pending > 0 && status.phase === 'synced' ? 'Envoi…' : SYNC_TEXT[status.phase]}
-      </p>
-      <button type="button" className="big soft" onClick={() => void signOut()}>
-        Se déconnecter
-      </button>
+        </ul>
+      </section>
+      <div className="actions">
+        <button type="button" className="text-button quiet" onClick={() => void signOut()}>
+          Se déconnecter
+        </button>
+      </div>
     </>
   );
 }
@@ -114,27 +132,31 @@ function SignedOut({ onRecoveryCode }: { onRecoveryCode: (code: string) => void 
   }
 
   return (
-    <section className="panel">
+    <section>
       {panel === 'choices' && (
-        <div className="stack">
-          <p className="soft">
-            Chaque membre de la maison a sa clé d'accès, sur son iPhone et son iPad.
-          </p>
-          <button
-            type="button"
-            className="big"
-            disabled={busy}
-            onClick={() => void attempt(signIn)}
-          >
-            Se connecter avec ma clé d'accès
-          </button>
-          <button type="button" className="big soft" onClick={() => setPanel('signup')}>
-            Rejoindre la maison
-          </button>
-          <button type="button" className="link" onClick={() => setPanel('recover')}>
-            J'ai perdu ma clé d'accès
-          </button>
-        </div>
+        <>
+          <div className="prose">
+            <p className="soft">
+              Chaque membre de la maison a sa clé d'accès, sur son iPhone et son iPad.
+            </p>
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => void attempt(signIn)}
+            >
+              Se connecter avec ma clé d'accès
+            </button>
+            <button type="button" className="text-button" onClick={() => setPanel('signup')}>
+              Rejoindre la maison
+            </button>
+            <button type="button" className="text-button quiet" onClick={() => setPanel('recover')}>
+              J'ai perdu ma clé d'accès
+            </button>
+          </div>
+        </>
       )}
       {panel === 'signup' && (
         <SignUpForm
@@ -176,9 +198,9 @@ function SignUpForm(props: {
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="form" onSubmit={submit}>
       <label className="field">
-        <span className="section">Code d'invitation</span>
+        <span className="lbl">Code d'invitation</span>
         <input
           className="input"
           value={setupCode}
@@ -188,7 +210,7 @@ function SignUpForm(props: {
         />
       </label>
       <label className="field">
-        <span className="section">Prénom</span>
+        <span className="lbl">Prénom</span>
         <input
           className="input"
           value={name}
@@ -199,13 +221,11 @@ function SignUpForm(props: {
         />
       </label>
       <fieldset className="field">
-        <legend className="section">Ma couleur</legend>
-        <div className="colors">
+        <legend className="lbl">Ma couleur</legend>
+        <div className="choices">
           {MEMBER_COLORS.map((option) => (
-            <label
-              key={option}
-              className={`color-chip tone-${option}${option === color ? ' on' : ''}`}
-            >
+            <label key={option} className={`choice tone-${option}`}>
+              {COLOR_NAMES[option]}
               <input
                 type="radio"
                 name="color"
@@ -213,17 +233,22 @@ function SignUpForm(props: {
                 checked={option === color}
                 onChange={() => setColor(option)}
               />
-              {COLOR_NAMES[option]}
             </label>
           ))}
         </div>
       </fieldset>
-      <button type="submit" className="big" disabled={props.busy || !name.trim() || !setupCode}>
-        Créer ma clé d'accès
-      </button>
-      <button type="button" className="link" onClick={props.onBack}>
-        Retour
-      </button>
+      <div className="form-actions">
+        <button
+          type="submit"
+          className="primary"
+          disabled={props.busy || !name.trim() || !setupCode}
+        >
+          Créer ma clé d'accès
+        </button>
+        <button type="button" className="text-button quiet" onClick={props.onBack}>
+          Retour
+        </button>
+      </div>
     </form>
   );
 }
@@ -241,9 +266,9 @@ function RecoveryForm(props: {
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="form" onSubmit={submit}>
       <label className="field">
-        <span className="section">Code de secours</span>
+        <span className="lbl">Code de secours</span>
         <input
           className="input"
           value={code}
@@ -253,28 +278,34 @@ function RecoveryForm(props: {
           required
         />
       </label>
-      <button type="submit" className="big" disabled={props.busy || !code}>
-        Créer une nouvelle clé d'accès
-      </button>
-      <button type="button" className="link" onClick={props.onBack}>
-        Retour
-      </button>
+      <div className="form-actions">
+        <button type="submit" className="primary" disabled={props.busy || !code}>
+          Créer une nouvelle clé d'accès
+        </button>
+        <button type="button" className="text-button quiet" onClick={props.onBack}>
+          Retour
+        </button>
+      </div>
     </form>
   );
 }
 
 function RecoveryCode({ code, onDone }: { code: string; onDone: () => void }) {
   return (
-    <section className="panel stack">
-      <h2 className="panel-title">Ton code de secours</h2>
-      <p className="soft">
-        Garde-le en lieu sûr. Il te permet de créer une nouvelle clé d'accès si tu perds la tienne.
-        Il ne s'affiche qu'une fois.
-      </p>
+    <section>
+      <h2 className="lbl">Ton code de secours</h2>
+      <div className="prose">
+        <p>
+          Garde-le en lieu sûr. Il te permet de créer une nouvelle clé d'accès si tu perds la
+          tienne. Il ne s'affiche qu'une fois.
+        </p>
+      </div>
       <output className="recovery">{code}</output>
-      <button type="button" className="big" onClick={onDone}>
-        C'est noté
-      </button>
+      <div className="form-actions">
+        <button type="button" className="primary" onClick={onDone}>
+          C'est noté
+        </button>
+      </div>
     </section>
   );
 }

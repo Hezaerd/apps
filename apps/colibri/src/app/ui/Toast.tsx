@@ -36,13 +36,8 @@ export function Toaster() {
   );
   return createPortal(
     <output className={visible ? 'toast on' : 'toast'}>
-      <span className="toast-icon hand" aria-hidden="true">
-        C
-      </span>
-      <span>
-        <b>{title}</b>
-        {body}
-      </span>
+      <b>{title}</b>
+      {body}
     </output>,
     document.body,
   );

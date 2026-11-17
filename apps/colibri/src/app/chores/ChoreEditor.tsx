@@ -10,6 +10,7 @@ import { EMOJIS } from '../../shared/suggestions.ts';
 import type { HomeData } from '../data/db.ts';
 import { saveChore } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
+import { displayName, toneOf } from '../ui/bits.tsx';
 import { DAY_NAMES, WEEK_ORDER } from '../ui/format.ts';
 import { Sheet, SheetClose, SheetTitle } from '../ui/Sheet.tsx';
 
@@ -135,14 +136,14 @@ function ChoreForm({
   ];
 
   return (
-    <form className="editor" onSubmit={submit}>
+    <form className="form" onSubmit={submit}>
       <SheetTitle className="sheet-title">
         <span aria-hidden="true">{emoji}</span>
         {editing ? 'Modifier' : 'Nouvelle corvée'}
       </SheetTitle>
 
       <label className="field">
-        <span className="section">Nom</span>
+        <span className="lbl">Nom</span>
         <input
           className="input"
           value={title}
@@ -155,7 +156,7 @@ function ChoreForm({
       </label>
 
       <fieldset className="field">
-        <legend className="section">Symbole</legend>
+        <legend className="lbl">Symbole</legend>
         <div className="emoji-grid">
           {EMOJIS.map((option) => (
             <button
@@ -172,13 +173,12 @@ function ChoreForm({
       </fieldset>
 
       <fieldset className="field">
-        <legend className="section">Jours</legend>
-        <div className="days">
+        <legend className="lbl">Jours</legend>
+        <div className="seg">
           {WEEK_ORDER.map((day) => (
             <button
               key={day}
               type="button"
-              className="day-chip"
               aria-pressed={days.includes(day)}
               aria-label={DAY_NAMES[day]}
               onClick={() => toggleDay(day)}
@@ -190,22 +190,20 @@ function ChoreForm({
       </fieldset>
 
       <fieldset className="field">
-        <legend className="section">À tour de rôle</legend>
-        <div className="turns">
+        <legend className="lbl">À tour de rôle</legend>
+        <div className="seg">
           {home.members.map((member) => {
             const place = rotation.indexOf(member.id);
             return (
               <button
                 key={member.id}
                 type="button"
-                className={`turn-chip tone-${member.color}`}
+                className={toneOf(member)}
                 aria-pressed={place >= 0}
                 onClick={() => toggleTurn(member.id)}
               >
-                <span className="turn-place" aria-hidden="true">
-                  {place >= 0 ? place + 1 : ''}
-                </span>
-                {member.name}
+                {place >= 0 && <span className="place">{place + 1}</span>}
+                {displayName(home, member.id)}
               </button>
             );
           })}
@@ -214,8 +212,8 @@ function ChoreForm({
       </fieldset>
 
       <fieldset className="field">
-        <legend className="section">Tours</legend>
-        <div className="turns">
+        <legend className="lbl">Tours</legend>
+        <div className="seg">
           {(
             [
               ['each', 'Chacun son tour'],
@@ -225,7 +223,6 @@ function ChoreForm({
             <button
               key={value}
               type="button"
-              className="turn-chip"
               aria-pressed={turns === value}
               onClick={() => setTurns(value)}
             >
@@ -237,98 +234,95 @@ function ChoreForm({
 
       {turns === 'week' && weekRotation && (
         <fieldset className="field">
-          <legend className="section">Cette semaine :</legend>
-          <div className="turns">
-            {rotation.map((id) => {
-              const member = home.memberOf.get(id);
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className={`turn-chip tone-${member?.color}`}
-                  aria-pressed={weekOwnerOf(weekRotation, today) === id}
-                  onClick={() => setRotation(shiftWeekOwner(weekRotation, today, id).rotation)}
-                >
-                  {member?.name ?? '?'}
-                </button>
-              );
-            })}
+          <legend className="lbl">Cette semaine</legend>
+          <div className="seg">
+            {rotation.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={toneOf(home.memberOf.get(id))}
+                aria-pressed={weekOwnerOf(weekRotation, today) === id}
+                onClick={() => setRotation(shiftWeekOwner(weekRotation, today, id).rotation)}
+              >
+                {displayName(home, id)}
+              </button>
+            ))}
           </div>
         </fieldset>
       )}
 
-      <div className="field-row">
-        <Select.Root items={items} value={time} onValueChange={setTime}>
-          <div className="field">
-            <Select.Label className="section">Heure</Select.Label>
-            <Select.Trigger className="input select-trigger">
-              <Select.Value />
-              <Select.Icon className="select-icon">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path
-                    d="m4 6 4 4 4-4"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </Select.Icon>
-            </Select.Trigger>
-          </div>
-          <Select.Portal>
-            <Select.Positioner
-              className="select-positioner"
-              align="start"
-              sideOffset={6}
-              alignItemWithTrigger={false}
-            >
-              <Select.Popup className="select-popup">
-                <Select.List>
-                  {items.map((item) => (
-                    <Select.Item key={item.label} value={item.value} className="select-item">
-                      <Select.ItemText>{item.label}</Select.ItemText>
-                      <Select.ItemIndicator aria-hidden="true">✓</Select.ItemIndicator>
-                    </Select.Item>
-                  ))}
-                </Select.List>
-              </Select.Popup>
-            </Select.Positioner>
-          </Select.Portal>
-        </Select.Root>
-
-        <div className="field toggle">
-          <span className="section" id="remind-label">
-            Rappel à l'heure
-          </span>
-          <Switch.Root
-            className="switch"
-            nativeButton
-            render={<button type="button" aria-labelledby="remind-label" />}
-            checked={remind}
-            onCheckedChange={setRemind}
-          >
-            <Switch.Thumb className="switch-thumb" />
-          </Switch.Root>
+      <Select.Root items={items} value={time} onValueChange={setTime}>
+        <div className="field field-line">
+          <Select.Label className="lbl">Heure</Select.Label>
+          <Select.Trigger className="input select-trigger">
+            <Select.Value />
+            <Select.Icon className="select-icon">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="m4 6 4 4 4-4"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </Select.Icon>
+          </Select.Trigger>
         </div>
+        <Select.Portal>
+          <Select.Positioner
+            className="select-positioner"
+            align="end"
+            sideOffset={6}
+            alignItemWithTrigger={false}
+          >
+            <Select.Popup className="select-popup">
+              <Select.List>
+                {items.map((item) => (
+                  <Select.Item key={item.label} value={item.value} className="select-item">
+                    <Select.ItemText>{item.label}</Select.ItemText>
+                    <Select.ItemIndicator aria-hidden="true">✓</Select.ItemIndicator>
+                  </Select.Item>
+                ))}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+
+      <div className="field field-line">
+        <span className="lbl" id="remind-label">
+          Rappel à l'heure
+        </span>
+        <Switch.Root
+          className="switch"
+          nativeButton
+          render={<button type="button" aria-labelledby="remind-label" />}
+          checked={remind}
+          onCheckedChange={setRemind}
+        >
+          <Switch.Thumb className="switch-thumb" />
+        </Switch.Root>
       </div>
 
-      <button type="submit" className="big" disabled={!candidate.success}>
-        {editing ? 'Enregistrer' : 'Ajouter'}
-      </button>
-      <div className="editor-actions">
-        <SheetClose className="link">Annuler</SheetClose>
-        {editing && (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              saveChore(data, { ...editing, archived: !editing.archived });
-              onClose();
-            }}
-          >
-            {editing.archived ? 'Désarchiver' : 'Archiver'}
-          </button>
-        )}
+      <div className="form-actions">
+        <button type="submit" className="primary" disabled={!candidate.success}>
+          {editing ? 'Enregistrer' : 'Ajouter'}
+        </button>
+        <div className="split">
+          <SheetClose className="text-button quiet">Annuler</SheetClose>
+          {editing && (
+            <button
+              type="button"
+              className="text-button quiet"
+              onClick={() => {
+                saveChore(data, { ...editing, archived: !editing.archived });
+                onClose();
+              }}
+            >
+              {editing.archived ? 'Désarchiver' : 'Archiver'}
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

@@ -39,17 +39,17 @@ export function NotificationsRow({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="panel setting" data-state={state ?? 'loading'}>
-      <span className="grow">
-        <span className="t">Notifications sur cet appareil</span>
-        <span className="m" role={failed ? 'alert' : undefined}>
+    <li className="item" data-state={state ?? 'loading'}>
+      <span className="body">
+        <span className="what">Notifications</span>
+        <span className="sub" role={failed ? 'alert' : undefined}>
           {HINTS[failed ? 'failed' : (state ?? 'loading')]}
         </span>
       </span>
       {state === 'off' && (
         <button
           type="button"
-          className="setting-button"
+          className="text-button"
           disabled={busy}
           onClick={() => run(enableNotifications)}
         >
@@ -59,13 +59,13 @@ export function NotificationsRow({ userId }: { userId: string }) {
       {state === 'on' && (
         <button
           type="button"
-          className="setting-button soft"
+          className="text-button quiet"
           disabled={busy}
           onClick={() => run(disableNotifications)}
         >
           Désactiver
         </button>
       )}
-    </div>
+    </li>
   );
 }

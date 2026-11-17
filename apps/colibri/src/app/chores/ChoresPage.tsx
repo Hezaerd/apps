@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
-import type { Chore } from '../../shared/records.ts';
+import type { Chore, IsoDate } from '../../shared/records.ts';
+import { weekOwnerOf } from '../../shared/rotation.ts';
 import { SUGGESTIONS } from '../../shared/suggestions.ts';
 import type { Suggestion } from '../../shared/suggestions.ts';
 import { WithAccount } from '../account/WithAccount.tsx';
@@ -8,6 +9,7 @@ import type { HomeData } from '../data/db.ts';
 import { saveChore, useHousehold } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
+import { Name } from '../ui/bits.tsx';
 import { daysLabel } from '../ui/format.ts';
 import { ChoreEditor, newChoreId } from './ChoreEditor.tsx';
 import type { EditorTarget } from './ChoreEditor.tsx';
@@ -42,51 +44,58 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
 
   return (
     <main className="page">
-      <h1 className="hand title">Corvées</h1>
+      <header className="title">
+        <h1>Corvées</h1>
+        <button
+          type="button"
+          className="text-button"
+          disabled={!home.ready}
+          onClick={() => setTarget({ kind: 'new', id: newChoreId() })}
+        >
+          Nouvelle
+        </button>
+      </header>
 
       {home.ready && home.chores.length === 0 && (
-        <section className="suggest">
-          <p className="sub">Par quoi commencer ? Touche une corvée pour l'ajouter.</p>
-          <div className="suggest-grid">
+        <section>
+          <h2 className="lbl">Par quoi commencer ? Touche une corvée pour l'ajouter.</h2>
+          <ul className="list">
             {SUGGESTIONS.map((suggestion) => (
-              <button
-                key={suggestion.title}
-                type="button"
-                className="suggest-item"
-                disabled={everyone.length === 0}
-                onClick={() => addSuggestion(suggestion)}
-              >
-                <span aria-hidden="true">{suggestion.emoji}</span>
-                {suggestion.title}
-              </button>
+              <li key={suggestion.title}>
+                <button
+                  type="button"
+                  className="item"
+                  disabled={everyone.length === 0}
+                  onClick={() => addSuggestion(suggestion)}
+                >
+                  <span className="body">
+                    <span className="what">{suggestion.title}</span>
+                    <span className="sub">
+                      {[daysLabel(suggestion.days), suggestion.time].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  <span className="end">Ajouter</span>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       )}
 
       {active.length > 0 && (
         <ul className="list">
           {active.map((chore) => (
-            <ChoreRow key={chore.id} home={home} chore={chore} onOpen={setTarget} />
+            <ChoreRow key={chore.id} home={home} chore={chore} today={today} onOpen={setTarget} />
           ))}
         </ul>
       )}
-
-      <button
-        type="button"
-        className="big add"
-        disabled={!home.ready}
-        onClick={() => setTarget({ kind: 'new', id: newChoreId() })}
-      >
-        Nouvelle corvée
-      </button>
 
       {archived.length > 0 && (
         <details className="archived">
           <summary>Archivées ({archived.length})</summary>
           <ul className="list">
             {archived.map((chore) => (
-              <ChoreRow key={chore.id} home={home} chore={chore} onOpen={setTarget} />
+              <ChoreRow key={chore.id} home={home} chore={chore} today={today} onOpen={setTarget} />
             ))}
           </ul>
         </details>
@@ -106,29 +115,38 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
 function ChoreRow({
   home,
   chore,
+  today,
   onOpen,
 }: {
   home: HouseholdView;
   chore: Chore;
+  today: IsoDate;
   onOpen: (target: EditorTarget) => void;
 }) {
-  const order = chore.rotation.map((id) => home.memberOf.get(id)?.name ?? '?').join(' → ');
-  const facts = [daysLabel(chore.days), chore.time, order].filter(Boolean).join(' · ');
+  const owner = chore.turns === 'week' ? weekOwnerOf(chore, today) : undefined;
+  const facts = [daysLabel(chore.days), chore.time, chore.remind && chore.time && 'rappel'];
   return (
     <li>
-      <button type="button" className="row" onClick={() => onOpen({ kind: 'edit', chore })}>
-        <span className="tile tile-small" aria-hidden="true">
-          {chore.emoji}
-        </span>
-        <span className="grow">
-          <span className="t">{chore.title}</span>
-          <span className="m">{facts}</span>
-        </span>
-        {chore.remind && chore.time && (
-          <span className="soft" aria-label="Rappel">
-            🔔
+      <button type="button" className="item" onClick={() => onOpen({ kind: 'edit', chore })}>
+        <span className="body">
+          <span className="what">{chore.title}</span>
+          <span className="sub">
+            {facts.filter(Boolean).join(' · ')}
+            {' · '}
+            {owner ? (
+              <>
+                <Name home={home} id={owner} /> cette semaine
+              </>
+            ) : (
+              chore.rotation.map((id, index) => (
+                <Fragment key={id}>
+                  {index > 0 && ' → '}
+                  <Name home={home} id={id} />
+                </Fragment>
+              ))
+            )}
           </span>
-        )}
+        </span>
       </button>
     </li>
   );

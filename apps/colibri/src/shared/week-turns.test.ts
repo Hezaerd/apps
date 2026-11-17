@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { decideNudge } from './nudges.ts';
-import { byKey, occurrenceOf, tally } from './plan.ts';
+import { byKey, occurrenceOf } from './plan.ts';
 import { choreSchema, memberSchema, parseIsoDate } from './records.ts';
 import { planReminders, zonedTime } from './reminders.ts';
 import {
@@ -77,7 +77,6 @@ test('a one day override wins without changing the rest of the week or completio
   const completions = byKey([{ key, by: a!, at: 1 }]);
   const occurrence = occurrenceOf({ ...home(), overrides, completions }, weekly, day);
   assert.equal(occurrence?.completion?.by, a);
-  assert.equal(tally(completions.values(), [day]).get(a!), 1);
 });
 
 test('an old row defaults to occurrence turns and retains its reminder plan', () => {

@@ -1,6 +1,6 @@
 import { Outlet, createRootRoute } from '@tanstack/react-router';
 
-import { TabBar } from '../ui/TabBar.tsx';
+import { Dock } from '../ui/Dock.tsx';
 import { Toaster } from '../ui/Toast.tsx';
 import { UpdateButton } from '../ui/UpdateButton.tsx';
 
@@ -12,7 +12,7 @@ function Shell() {
   return (
     <div className="shell">
       <Outlet />
-      <TabBar />
+      <Dock />
       <UpdateButton />
       <Toaster />
     </div>

@@ -13,6 +13,13 @@
   "rules": {
     "react/react-in-jsx-scope": "off",
     "typescript/no-explicit-any": "error",
+    "jsx-a11y/control-has-associated-label": [
+      "error",
+      {
+        "depth": 4,
+        "ignoreElements": ["audio", "canvas", "embed", "input", "textarea", "tr", "video"]
+      }
+    ],
     "import/no-unassigned-import": [
       "warn",
       {

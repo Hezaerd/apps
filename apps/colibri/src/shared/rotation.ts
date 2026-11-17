@@ -64,6 +64,13 @@ export function weekOf(date: IsoDate): IsoDate[] {
   return Array.from({ length: 7 }, (_, day) => addDays(monday, day));
 }
 
+/** The ISO 8601 week number, which French calendars print. */
+export function isoWeek(date: IsoDate): number {
+  const thursday = addDays(weekOf(date)[0]!, 3);
+  const firstThursday = addDays(weekOf(parseIsoDate(`${thursday.slice(0, 4)}-01-04`))[0]!, 3);
+  return (utcTime(thursday) - utcTime(firstThursday)) / (7 * DAY_MS) + 1;
+}
+
 function weekIndex(chore: Pick<Chore, 'start'>, date: IsoDate): number {
   return (utcTime(weekOf(date)[0]!) - utcTime(weekOf(chore.start)[0]!)) / (7 * DAY_MS);
 }

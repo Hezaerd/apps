@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import { occurrenceAt } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
@@ -7,7 +7,10 @@ import type { HomeData } from '../data/db.ts';
 import { assign, toggleDone } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
 import type { HouseholdView } from '../data/household.ts';
+import { turnNote } from '../../shared/roster.ts';
+import { displayName, Name, toneOf } from '../ui/bits.tsx';
 import { dayTitle } from '../ui/format.ts';
+import { noteText } from '../ui/Roster.tsx';
 import { Sheet, SheetTitle } from '../ui/Sheet.tsx';
 import { NudgeButton } from './Nudge.tsx';
 
@@ -53,8 +56,10 @@ function Details({
 }) {
   const { chore, assignee, turn, completion } = occurrence;
   const today = useToday();
-  const order = chore.rotation.map((id) => home.memberOf.get(id)?.name ?? '?').join(' → ');
-  const facts = [dayTitle(occurrence.date), chore.time && `vers ${chore.time}`, `tour : ${order}`];
+  const note = noteText(home, turnNote(occurrence, home.me));
+  const week = chore.turns === 'week';
+  let whose = turn === home.me ? 'Ton tour' : `Le tour de ${displayName(home, turn)}`;
+  if (week) whose = turn === home.me ? 'Ta semaine' : `La semaine de ${displayName(home, turn)}`;
 
   let action = "C'est fait";
   if (completion) action = `Annuler · fait par ${nameFor(home, completion.by)}`;
@@ -66,35 +71,64 @@ function Details({
         <span aria-hidden="true">{chore.emoji}</span>
         {chore.title}
       </SheetTitle>
-      <p className="sheet-facts">{facts.filter(Boolean).join(' · ')}</p>
-      <h3 className="section">Qui s'en occupe</h3>
-      <div className="who">
-        {home.members.map((member) => (
-          <button
-            key={member.id}
-            type="button"
-            className={`who-chip tone-${member.color}`}
-            aria-pressed={member.id === assignee}
-            onClick={() => assign(data, occurrence, member.id, home.me)}
-          >
-            {member.name}
-            <small>{member.id === turn ? 'son tour' : ' '}</small>
-          </button>
-        ))}
+      <p className="sheet-facts">
+        {[
+          dayTitle(occurrence.date),
+          chore.time,
+          note && note.charAt(0).toUpperCase() + note.slice(1),
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+      <dl className="facts">
+        <div>
+          <dt>Tours</dt>
+          <dd>{week ? 'Une semaine chacun' : 'Chacun son tour'}</dd>
+        </div>
+        <div>
+          <dt>Ordre</dt>
+          <dd>
+            {chore.rotation.map((id, index) => (
+              <Fragment key={id}>
+                {index > 0 && ' → '}
+                <Name home={home} id={id} />
+              </Fragment>
+            ))}
+          </dd>
+        </div>
+      </dl>
+      <fieldset>
+        <legend className="lbl">Qui s'en occupe</legend>
+        <div className="seg">
+          {home.members.map((member) => (
+            <button
+              key={member.id}
+              type="button"
+              className={toneOf(member)}
+              aria-pressed={member.id === assignee}
+              onClick={() => assign(data, occurrence, member.id, home.me)}
+            >
+              {displayName(home, member.id)}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <p className="hint">{whose}</p>
+      <div className="actions">
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            toggleDone(data, occurrence, home.me);
+            onClose();
+          }}
+        >
+          {action}
+        </button>
+        {!completion && assignee !== home.me && occurrence.date === today && (
+          <NudgeButton home={home} occurrence={occurrence} variant="sheet" onSent={onClose} />
+        )}
       </div>
-      <button
-        type="button"
-        className="big"
-        onClick={() => {
-          toggleDone(data, occurrence, home.me);
-          onClose();
-        }}
-      >
-        {action}
-      </button>
-      {!completion && assignee !== home.me && occurrence.date === today && (
-        <NudgeButton home={home} occurrence={occurrence} size="big" onSent={onClose} />
-      )}
     </>
   );
 }

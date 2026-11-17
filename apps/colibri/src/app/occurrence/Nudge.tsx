@@ -5,6 +5,7 @@ import type { NudgeRefusal } from '../../shared/nudges.ts';
 import type { Occurrence } from '../../shared/plan.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { useMinute } from '../data/today.ts';
+import { toneOf } from '../ui/bits.tsx';
 import { clockTime } from '../ui/format.ts';
 import { showToast } from '../ui/Toast.tsx';
 
@@ -54,13 +55,6 @@ function toastFor(outcome: Outcome, name: string, title: string): [title: string
   }
 }
 
-const bell = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" />
-    <path d="M10 20a2 2 0 0 0 4 0" />
-  </svg>
-);
-
 /**
  * « Relancer » for an occurrence that is someone else's and not done yet. While any member's
  * nudge of it is under an hour old, it reads « Relancé à HH:MM » on every device.
@@ -68,12 +62,12 @@ const bell = (
 export function NudgeButton({
   home,
   occurrence,
-  size,
+  variant,
   onSent,
 }: {
   home: HouseholdView;
   occurrence: Occurrence;
-  size: 'big' | 'small';
+  variant: 'row' | 'sheet';
   onSent?: () => void;
 }) {
   const minute = useMinute();
@@ -90,23 +84,20 @@ export function NudgeButton({
     if ('ok' in outcome) onSent?.();
   }
 
-  if (size === 'big') {
-    return (
-      <button type="button" className="big ghost" disabled={busy} onClick={() => void send()}>
-        {sentAt ? `Relancé à ${sentAt}` : `Relancer ${name}`}
-      </button>
-    );
-  }
+  const label = sentAt
+    ? `Relancé à ${sentAt}`
+    : variant === 'row'
+      ? 'Relancer'
+      : `Relancer ${name}`;
   return (
     <button
       type="button"
-      className={sentAt ? 'nudge sent' : 'nudge'}
+      className={`${variant === 'row' ? 'nudge' : 'text-button'} ${sentAt ? 'sent' : toneOf(home.memberOf.get(occurrence.assignee))}`}
       disabled={busy}
-      aria-label={sentAt ? `Relancé à ${sentAt}` : `Relancer ${name}`}
+      aria-label={variant === 'row' && !sentAt ? `Relancer ${name}` : undefined}
       onClick={() => void send()}
     >
-      {bell}
-      {sentAt ? `Relancé à ${sentAt}` : 'Relancer'}
+      {label}
     </button>
   );
 }

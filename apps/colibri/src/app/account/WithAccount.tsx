@@ -21,17 +21,16 @@ export function WithAccount({
   if (account.status === 'unknown') return null;
   return (
     <main className="page">
-      <h1 className="hand title">Bienvenue</h1>
-      <section className="panel welcome">
-        <p className="welcome-emoji" aria-hidden="true">
-          🏡
-        </p>
+      <header className="title">
+        <h1>Bienvenue</h1>
+      </header>
+      <div className="prose">
         <p>Colibri partage les corvées de la maison, à tour de rôle.</p>
         <p className="soft">Crée ton compte ou connecte-toi pour voir les tiennes.</p>
-        <Link to="/reglages" className="big">
-          Créer mon compte ou me connecter
-        </Link>
-      </section>
+      </div>
+      <Link to="/reglages" className="primary">
+        Créer mon compte ou me connecter
+      </Link>
     </main>
   );
 }

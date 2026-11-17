@@ -6,7 +6,7 @@
   "ignorePatterns": [
     "pnpm-lock.yaml",
     "src/app/routeTree.gen.ts",
-    "design/mockup.html",
+    "design/roster.html",
     "migrations/*/meta/**",
     "migrations/home/migrations.js"
   ]

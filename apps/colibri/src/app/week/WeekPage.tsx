@@ -1,28 +1,26 @@
 import { useRef, useState } from 'react';
 
-import { occurrenceState, occurrencesOn } from '../../shared/plan.ts';
+import { occurrenceState } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
-import type { IsoDate, OccurrenceKey } from '../../shared/records.ts';
-import { addDays, weekdayOf, weekOf } from '../../shared/rotation.ts';
+import type { IsoDate, MemberId, OccurrenceKey } from '../../shared/records.ts';
+import { dayTimeline, memberMarks, weekPlan } from '../../shared/roster.ts';
+import type { WeekPlan } from '../../shared/roster.ts';
+import { addDays, isoWeek, weekdayOf, weekOf } from '../../shared/rotation.ts';
 import { WithAccount } from '../account/WithAccount.tsx';
 import type { HomeData } from '../data/db.ts';
-import { toggleDone, useHousehold } from '../data/household.ts';
+import { useHousehold } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
-import { nameFor, OccurrenceSheet } from '../occurrence/OccurrenceSheet.tsx';
-import { Avatar, Check, Tally } from '../ui/bits.tsx';
-import { DAY_SHORT, clockTime, dayAndMonth, dayOfMonth, dayTitle } from '../ui/format.ts';
+import { OccurrenceSheet } from '../occurrence/OccurrenceSheet.tsx';
+import { displayName, toneOf } from '../ui/bits.tsx';
+import { DAY_NAMES, DAY_SHORT, dayOfMonth, dayTitle, weekRange } from '../ui/format.ts';
+import { RosterLines, TimelineRow } from '../ui/Roster.tsx';
 import { useWidth } from '../ui/useWidth.ts';
 
 const BOARD_FROM = 760;
 
 export function WeekPage() {
   return <WithAccount>{({ userId, data }) => <Week userId={userId} data={data} />}</WithAccount>;
-}
-
-interface Day {
-  date: IsoDate;
-  occurrences: Occurrence[];
 }
 
 function Week({ userId, data }: { userId: string; data: HomeData }) {
@@ -33,27 +31,26 @@ function Week({ userId, data }: { userId: string; data: HomeData }) {
   const frame = useRef<HTMLDivElement>(null);
   const width = useWidth(frame);
 
-  const dates = weekOf(monday);
-  const days = dates.map((date) => ({ date, occurrences: occurrencesOn(home, date) }));
-  const thisWeek = dates.includes(today);
+  const plan = weekPlan(home, monday, home.me);
+  const thisWeek = plan.dates.includes(today);
   const board = width !== null && width >= BOARD_FROM;
 
   const header = (
-    <header className="week-head">
-      <h1 className="hand title">Semaine du {dayAndMonth(monday)}</h1>
-      <nav className="week-nav" aria-label="Changer de semaine">
-        {!thisWeek && (
-          <button
-            type="button"
-            className="pill-button"
-            onClick={() => setMonday(weekOf(today)[0]!)}
-          >
-            Cette semaine
-          </button>
-        )}
+    <header className="title week-head">
+      <h1>Semaine {isoWeek(monday)}</h1>
+      <p className="range">{weekRange(plan.dates[0]!, plan.dates[6]!)}</p>
+      {!thisWeek && (
         <button
           type="button"
-          className="arrow"
+          className="text-button back"
+          onClick={() => setMonday(weekOf(today)[0]!)}
+        >
+          Cette semaine
+        </button>
+      )}
+      <nav className="week-nav" aria-label="Changer de semaine">
+        <button
+          type="button"
           aria-label="Semaine précédente"
           onClick={() => setMonday(addDays(monday, -7))}
         >
@@ -61,7 +58,6 @@ function Week({ userId, data }: { userId: string; data: HomeData }) {
         </button>
         <button
           type="button"
-          className="arrow"
           aria-label="Semaine suivante"
           onClick={() => setMonday(addDays(monday, 7))}
         >
@@ -75,41 +71,28 @@ function Week({ userId, data }: { userId: string; data: HomeData }) {
     // Measured outside the page, whose own width is capped for reading.
     <div ref={frame}>
       <main className={board ? 'page page-board' : 'page'}>
+        {header}
         {width !== null &&
           (board ? (
-            <div className="board-wrap">
-              <div className="board">
-                {header}
-                <div className="board-grid">
-                  {days.map((day) => (
-                    <BoardDay
-                      key={day.date}
-                      home={home}
-                      day={day}
-                      today={today}
-                      onOpen={setOpenKey}
-                    />
-                  ))}
-                </div>
-              </div>
-              <aside className="side">
-                <h2 className="section">Aujourd'hui pour toi</h2>
-                <MineToday home={home} data={data} today={today} onOpen={setOpenKey} />
-                <h2 className="section">{thisWeek ? 'Cette semaine' : 'Cette semaine-là'}</h2>
-                <Tally home={home} days={dates} />
-                <Legend home={home} />
-              </aside>
-            </div>
+            <Rota home={home} plan={plan} today={today} onOpen={setOpenKey} />
           ) : (
             <>
-              {header}
-              {days.map((day) => (
-                <ListDay key={day.date} home={home} day={day} today={today} onOpen={setOpenKey} />
+              {plan.roster.length > 0 && (
+                <section>
+                  <h2 className="lbl">Une semaine chacun</h2>
+                  <RosterLines home={home} lines={plan.roster} today={today} />
+                </section>
+              )}
+              {plan.dates.map((date) => (
+                <DayList
+                  key={date}
+                  home={home}
+                  data={data}
+                  date={date}
+                  today={today}
+                  onOpen={setOpenKey}
+                />
               ))}
-              <h2 className="section">{thisWeek ? 'Cette semaine' : 'Cette semaine-là'}</h2>
-              <div className="panel">
-                <Tally home={home} days={dates} />
-              </div>
             </>
           ))}
         <OccurrenceSheet
@@ -123,130 +106,164 @@ function Week({ userId, data }: { userId: string; data: HomeData }) {
   );
 }
 
-type DayProps = {
-  home: HouseholdView;
-  day: Day;
-  today: IsoDate;
-  onOpen: (key: OccurrenceKey) => void;
-};
-
-function BoardDay({ home, day, today, onOpen }: DayProps) {
-  return (
-    <section className={day.date === today ? 'board-day today' : 'board-day'}>
-      <h2 className="board-day-head">
-        {DAY_SHORT[weekdayOf(day.date)]}
-        <b>{dayOfMonth(day.date)}</b>
-      </h2>
-      {day.occurrences.map((occurrence) => {
-        const member = home.memberOf.get(occurrence.assignee);
-        const state = occurrenceState(occurrence, today);
-        return (
-          <button
-            key={occurrence.key}
-            type="button"
-            className={`pill tone-${member?.color ?? 'none'} ${state}`}
-            onClick={() => onOpen(occurrence.key)}
-            aria-label={`${occurrence.chore.title}, ${member?.name ?? '?'}${state === 'done' ? ', fait' : state === 'late' ? ', oublié' : ''}`}
-          >
-            <span className="pill-emoji" aria-hidden="true">
-              {occurrence.chore.emoji}
-            </span>
-            <span>{occurrence.chore.title}</span>
-          </button>
-        );
-      })}
-    </section>
-  );
-}
-
-function ListDay({ home, day, today, onOpen }: DayProps) {
-  return (
-    <section className={day.date === today ? 'list-day today' : 'list-day'}>
-      <h2 className="hand list-day-head">
-        {dayTitle(day.date)}
-        {day.date === today && <small>aujourd'hui</small>}
-      </h2>
-      <ul className="list">
-        {day.occurrences.map((occurrence) => {
-          const member = home.memberOf.get(occurrence.assignee);
-          const state = occurrenceState(occurrence, today);
-          let meta = member?.name ?? '?';
-          if (occurrence.chore.time) meta += ` · vers ${occurrence.chore.time}`;
-          if (occurrence.completion) {
-            meta = `Fait par ${nameFor(home, occurrence.completion.by)} · ${clockTime(occurrence.completion.at)}`;
-          }
-          return (
-            <li key={occurrence.key}>
-              <button
-                type="button"
-                className={`row ${state}`}
-                onClick={() => onOpen(occurrence.key)}
-              >
-                <Avatar member={member} />
-                <span className="grow">
-                  <span className="t">
-                    {occurrence.chore.emoji} {occurrence.chore.title}
-                  </span>
-                  <span className="m">{meta}</span>
-                </span>
-                {state === 'late' && <span className="late-tag">Oublié</span>}
-              </button>
-            </li>
-          );
-        })}
-        {day.occurrences.length === 0 && <li className="row-note">Rien de prévu.</li>}
-      </ul>
-    </section>
-  );
-}
-
-function MineToday({
+function DayList({
   home,
   data,
+  date,
   today,
   onOpen,
 }: {
   home: HouseholdView;
   data: HomeData;
+  date: IsoDate;
   today: IsoDate;
   onOpen: (key: OccurrenceKey) => void;
 }) {
-  const mine = occurrencesOn(home, today).filter((occurrence) => occurrence.assignee === home.me);
+  const { timed, untimed } = dayTimeline(home, date);
+  const all = [...timed, ...untimed];
   return (
-    <ul className="list list-tight">
-      {mine.map((occurrence) => (
-        <li key={occurrence.key} className={occurrence.completion ? 'mine done' : 'mine'}>
-          <button type="button" className="row" onClick={() => onOpen(occurrence.key)}>
-            <span className="t">
-              {occurrence.chore.emoji} {occurrence.chore.title}
-            </span>
-          </button>
-          <Check
-            checked={occurrence.completion !== undefined}
-            label={occurrence.chore.title}
-            size="small"
-            onToggle={() => toggleDone(data, occurrence, home.me)}
+    <section className="day-list">
+      <h2 className="lbl">
+        {date === today ? `Aujourd'hui, ${dayTitle(date).toLowerCase()}` : dayTitle(date)}
+      </h2>
+      <ul className="timeline">
+        {all.map((occurrence) => (
+          <TimelineRow
+            key={occurrence.key}
+            home={home}
+            data={data}
+            occurrence={occurrence}
+            today={today}
+            onOpen={onOpen}
           />
-        </li>
-      ))}
-      {home.ready && mine.length === 0 && <li className="row-note">Rien pour toi.</li>}
-    </ul>
+        ))}
+        {home.ready && all.length === 0 && <li className="note">Rien de prévu.</li>}
+      </ul>
+    </section>
   );
 }
 
-function Legend({ home }: { home: HouseholdView }) {
+function describe(home: HouseholdView, occurrence: Occurrence, today: IsoDate): string {
+  const state = occurrenceState(occurrence, today);
+  const who = displayName(home, occurrence.assignee);
+  const what = `${occurrence.chore.title}, ${dayTitle(occurrence.date)}, ${who}`;
+  return state === 'done' ? `${what}, fait` : state === 'late' ? `${what}, oublié` : what;
+}
+
+function Rota({
+  home,
+  plan,
+  today,
+  onOpen,
+}: {
+  home: HouseholdView;
+  plan: WeekPlan;
+  today: IsoDate;
+  onOpen: (key: OccurrenceKey) => void;
+}) {
+  const marks = memberMarks(
+    home.members.map((member) => ({ ...member, name: displayName(home, member.id) })),
+  );
+  const tone = (id: MemberId) => toneOf(home.memberOf.get(id));
+  const todayClass = (date: IsoDate) => (date === today ? 'today' : undefined);
+
   return (
-    <ul className="legend">
-      {home.members.map((member) => (
-        <li key={member.id}>
-          <i className={`tone-${member.color}`} aria-hidden="true" />
-          {member.name}
-        </li>
-      ))}
-      <li>
-        <i className="legend-late" aria-hidden="true" />
-        Oublié
-      </li>
-    </ul>
+    <>
+      <table className="rota">
+        <thead>
+          <tr>
+            <th aria-label="Corvée" />
+            {plan.dates.map((date) => (
+              <th key={date} className={todayClass(date)} aria-label={DAY_NAMES[weekdayOf(date)]}>
+                {DAY_SHORT[weekdayOf(date)]}
+                <b>{dayOfMonth(date)}</b>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {plan.roster.length > 0 && (
+          <tbody>
+            <tr className="gap">
+              <td colSpan={8}>Une semaine chacun</td>
+            </tr>
+            {plan.roster.map((line) => (
+              <tr key={line.chore.id}>
+                <td>
+                  <span className="own">
+                    <span>{line.chore.title}</span>
+                    <b className={`name ${tone(line.owner)}`}>{displayName(home, line.owner)}</b>
+                  </span>
+                </td>
+                <td colSpan={7} className={tone(line.owner)}>
+                  <div className="span" />
+                  <div className="span-days">
+                    {line.days.map((occurrence, index) => (
+                      <span key={plan.dates[index]}>
+                        {occurrence && (
+                          <button
+                            type="button"
+                            className={[
+                              'mark',
+                              tone(occurrence.assignee),
+                              occurrence.completion ? 'f' : '',
+                              occurrenceState(occurrence, today) === 'late' ? 'late' : '',
+                            ].join(' ')}
+                            aria-label={describe(home, occurrence, today)}
+                            onClick={() => onOpen(occurrence.key)}
+                          />
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        )}
+        {plan.turns.length > 0 && (
+          <tbody>
+            <tr className="gap">
+              <td colSpan={8}>Chacun son tour</td>
+            </tr>
+            {plan.turns.map((row) => (
+              <tr key={row.chore.id}>
+                <td>{row.chore.title}</td>
+                {row.days.map((occurrence, index) => (
+                  <td key={plan.dates[index]} className={todayClass(plan.dates[index]!)}>
+                    {occurrence && (
+                      <button
+                        type="button"
+                        className={[
+                          'cell',
+                          tone(occurrence.assignee),
+                          { done: 'f', late: 'late', open: '' }[occurrenceState(occurrence, today)],
+                        ].join(' ')}
+                        aria-label={describe(home, occurrence, today)}
+                        onClick={() => onOpen(occurrence.key)}
+                      >
+                        <span>{marks.get(occurrence.assignee) ?? '?'}</span>
+                      </button>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        )}
+      </table>
+      <p className="legend">
+        {home.members
+          .toSorted((a, b) => Number(b.id === home.me) - Number(a.id === home.me))
+          .map((member) => (
+            <span key={member.id} className={toneOf(member)}>
+              <b>{marks.get(member.id)}</b> {displayName(home, member.id)}
+            </span>
+          ))}
+        <span>Plein : fait</span>
+        <span>
+          <span className="late">Rouge</span> : oublié
+        </span>
+      </p>
+    </>
   );
 }

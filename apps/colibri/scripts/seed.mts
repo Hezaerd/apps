@@ -12,15 +12,45 @@ import { addDays, assigneeOf, choresOn, occurrenceKey, weekOf } from '../src/sha
 import { SUGGESTIONS } from '../src/shared/suggestions.ts';
 import { base, closeSockets, signUp, socket } from './client.mts';
 
-const ROTATIONS = {
-  vaisselle: ['laura', 'jules', 'moi'],
-  chat: ['jules', 'moi', 'laura'],
-  table: ['moi', 'laura', 'jules'],
-  poubelles: ['jules', 'moi'],
-  linge: ['laura', 'moi'],
-  sdb: ['moi', 'laura', 'jules'],
-  aspi: ['jules', 'moi', 'laura'],
-  courses: ['laura', 'moi'],
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+
+// The week turns start two weeks back, so this week is the third rotation entry's: Léo, Jules, Laura.
+const CHORES = {
+  vaisselle: {
+    title: 'Vaisselle',
+    emoji: '🍽️',
+    days: EVERY_DAY,
+    time: '20:00',
+    turns: 'week',
+    rotation: ['laura', 'jules', 'moi'],
+  },
+  poubelles: {
+    title: 'Poubelles',
+    emoji: '🗑️',
+    days: [1, 4],
+    time: '20:00',
+    turns: 'week',
+    rotation: ['jules', 'moi'],
+  },
+  linge: {
+    title: 'Linge',
+    emoji: '🧺',
+    days: [3, 0],
+    time: '10:00',
+    turns: 'week',
+    rotation: ['laura', 'moi'],
+  },
+  chat: { ...SUGGESTIONS[1], rotation: ['jules', 'moi', 'laura'] },
+  table: { ...SUGGESTIONS[2], rotation: ['laura', 'jules', 'moi'] },
+  sdb: { ...SUGGESTIONS[5], rotation: ['moi', 'laura', 'jules'] },
+  aspi: { ...SUGGESTIONS[6], rotation: ['jules', 'moi', 'laura'] },
+  courses: {
+    title: 'Faire les courses',
+    emoji: '🛒',
+    days: [6],
+    turns: 'each',
+    rotation: ['laura', 'moi'],
+  },
 };
 
 let pushId = 0;
@@ -65,10 +95,11 @@ async function main() {
   const monday = weekOf(today)[0];
   const start = addDays(monday, -14);
   const now = Date.now();
-  const chores = Object.entries(ROTATIONS).map(([id, rotation], index) =>
-    Object.assign({ id }, SUGGESTIONS[index], {
+  const chores = Object.entries(CHORES).map(([id, chore]) =>
+    Object.assign({ turns: 'each' }, chore, {
+      id,
       start,
-      rotation: rotation.map((name) => members[name].id),
+      rotation: chore.rotation.map((name) => members[name].id),
       remind: id === 'table',
       archived: false,
     }),
@@ -86,25 +117,22 @@ async function main() {
     for (const chore of choresOn(chores, day)) {
       const key = occurrenceKey(chore.id, day);
       const forgotten = day === addDays(today, -1) && skipped++ === 0;
-      if (forgotten || (day === today && chore.id !== 'vaisselle')) continue;
+      if (forgotten || (day === today && chore.id !== 'chat')) continue;
       const member = byId.get(assigneeOf(chore, day, empty));
-      const at = new Date(`${day}T${chore.time}:00`).getTime() - 8 * 60_000;
+      const at = new Date(`${day}T${chore.time ?? '12:00'}:00`).getTime() - 8 * 60_000;
       ticks.get(member).push({ c: 'completions', k: key, v: { key, by: member.id, at }, u: now });
     }
   }
   for (const [member, rows] of ticks) if (rows.length > 0) await push(member, rows);
 
-  const swapped = choresOn(chores, today).find(
-    (chore) => assigneeOf(chore, today, empty) === members.jules.id,
-  );
-  assert.ok(swapped, 'Jules has a chore today to give to Léo');
-  const key = occurrenceKey(swapped.id, today);
+  // Tomorrow's Vaisselle goes to Laura, so Léo's week shows one day in their colour.
+  const key = occurrenceKey('vaisselle', addDays(today, 1));
   await push(members.leo, [
-    { c: 'overrides', k: key, v: { key, assignee: members.leo.id, by: members.leo.id }, u: now },
+    { c: 'overrides', k: key, v: { key, assignee: members.laura.id, by: members.leo.id }, u: now },
   ]);
 
   console.log(
-    `seed: ${chores.length} chores, swapped ${key} to Léo, a device for Laura, on ${base.origin}`,
+    `seed: ${chores.length} chores, swapped ${key} to Laura, a device for Laura, on ${base.origin}`,
   );
   for (const member of Object.values(members)) {
     console.log(`${member.name}\t${member.id}\t${member.client.cookieHeader()}`);
