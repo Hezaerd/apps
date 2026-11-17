@@ -16,3 +16,8 @@ function subscribe(onChange: () => void): () => void {
 export function useToday(): IsoDate {
   return useSyncExternalStore(subscribe, () => localDate(new Date()));
 }
+
+/** The current minute, for labels that expire, such as « Relancé à 18:02 ». */
+export function useMinute(): number {
+  return useSyncExternalStore(subscribe, () => Math.floor(Date.now() / 60_000) * 60_000);
+}

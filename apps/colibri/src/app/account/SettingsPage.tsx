@@ -7,6 +7,7 @@ import type { Member } from '../../shared/records.ts';
 import type { HomeData } from '../data/db.ts';
 import { useSyncStatus } from '../sync/status.ts';
 import { Avatar } from '../ui/bits.tsx';
+import { NotificationsRow } from './NotificationsRow.tsx';
 import { AccountError, register, signIn, signOut, useAccount } from './session.ts';
 
 const ERRORS: Record<string, string> = {
@@ -80,6 +81,8 @@ function SignedIn({ userId, data }: { userId: string; data: HomeData }) {
           </li>
         ))}
       </ul>
+      <h2 className="section">Notifications</h2>
+      <NotificationsRow userId={userId} />
       <h2 className="section">Synchronisation</h2>
       <p className={`panel sync sync-${status.phase}`}>
         {status.pending > 0 && status.phase === 'synced' ? 'Envoi…' : SYNC_TEXT[status.phase]}

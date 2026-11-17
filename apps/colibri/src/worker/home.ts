@@ -1,20 +1,52 @@
 import { DurableObject } from 'cloudflare:workers';
 
-import { and, eq, gt, max } from 'drizzle-orm';
+import { buildPushPayload } from '@block65/webcrypto-web-push';
+import { and, eq, gt, isNotNull, max } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 
 import migrations from '../../migrations/home/migrations.js';
+import { decideNudge } from '../shared/nudges.ts';
+import type { NudgeRefusal } from '../shared/nudges.ts';
+import { byKey } from '../shared/plan.ts';
 import { PULL_PAGE, clientMessageSchema } from '../shared/protocol.ts';
 import type { ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
 import { memberIdSchema } from '../shared/records.ts';
-import type { Member, MemberId } from '../shared/records.ts';
-import { rows } from './homeSchema.ts';
-import { refusalOf, refusedReply } from './rowPolicy.ts';
+import type {
+  Chore,
+  CollectionName,
+  Completion,
+  Member,
+  MemberId,
+  Nudge,
+  Override,
+} from '../shared/records.ts';
+import { DEFAULT_ZONE, planReminders } from '../shared/reminders.ts';
+import type { Push, ReminderHousehold } from '../shared/reminders.ts';
+import { devices, facts, rows } from './homeSchema.ts';
+import { cleaned, refusalOf, refusedReply } from './rowPolicy.ts';
 
 /** Set by the Worker after it checks the session. A client's own copy never reaches here. */
 export const MEMBER_HEADER = 'X-Colibri-Member';
+
+/** A browser's push subscription, as it describes itself. */
+export type PushDevice = Pick<typeof devices.$inferSelect, 'endpoint' | 'p256dh' | 'auth'>;
+
+export type NudgeResult = { ok: true; nudge: Nudge } | ({ ok: false } & NudgeRefusal);
+
+/** Collections whose changes can move a reminder. */
+const REMINDING = new Set<string>(['members', 'chores', 'overrides', 'completions']);
+
+/** Push services ask who is sending. A web address is enough; no personal contact is shared. */
+const SENDER = 'https://colibri.hezaerd.com';
+
+/** Sent when a device turns notifications on, which also proves that sending works. */
+const GREETING: Push = {
+  title: 'Colibri',
+  body: 'Les notifications sont activées sur cet appareil.',
+  url: '/',
+};
 
 /** Kept on each sync socket, so it survives hibernation. */
 interface SocketState {
@@ -45,6 +77,73 @@ export class Home extends DurableObject<Env> {
       null,
       null,
     );
+  }
+
+  /** Turns notifications on for a browser. An endpoint another member had moves to this one. */
+  async subscribe(device: PushDevice, memberId: MemberId): Promise<void> {
+    this.db
+      .insert(devices)
+      .values({ ...device, memberId, createdAt: Date.now() })
+      .onConflictDoUpdate({
+        target: devices.endpoint,
+        set: { p256dh: device.p256dh, auth: device.auth, memberId },
+      })
+      .run();
+    if (this.fact('lastSent') === null) this.setFact('lastSent', String(Date.now()));
+    await this.deliver(device, GREETING);
+    await this.planAlarm();
+  }
+
+  async unsubscribe(endpoint: string, memberId: MemberId): Promise<void> {
+    this.db
+      .delete(devices)
+      .where(and(eq(devices.endpoint, endpoint), eq(devices.memberId, memberId)))
+      .run();
+    await this.planAlarm();
+  }
+
+  /**
+   * Sends `from`'s « Relancer » to whoever holds the occurrence. The decision and its row are made
+   * before the first await, so two taps at once cannot both pass the cooldown.
+   */
+  async nudge(key: string, from: MemberId): Promise<NudgeResult> {
+    const now = Date.now();
+    const decision = decideNudge(this.household(), {
+      key,
+      from,
+      now,
+      timeZone: this.timeZone(),
+      reachable: new Set(this.devices().map((device) => device.memberId)),
+      last: this.storedRow('nudges', key)?.v as Nudge | undefined,
+    });
+    if (!decision.ok) return decision;
+    const { nudge, push } = decision;
+    const stored = this.storedRow('nudges', nudge.key);
+    this.commit(
+      [{ c: 'nudges', k: nudge.key, v: nudge, u: Math.max(now, (stored?.u ?? 0) + 1) }],
+      null,
+      null,
+    );
+    await Promise.all(this.devicesOf(nudge.to).map((device) => this.deliver(device, push)));
+    return { ok: true, nudge };
+  }
+
+  /** The zone that reminders and quiet hours follow. Devices never send theirs. */
+  async setTimeZone(timeZone: string): Promise<void> {
+    this.setFact('timeZone', timeZone);
+    await this.planAlarm();
+  }
+
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    const { due } = planReminders(this.household(), this.timeZone(), now, this.lastSent(now));
+    this.setFact('lastSent', String(now));
+    await Promise.all(
+      due.flatMap((reminder) =>
+        this.devicesOf(reminder.to).map((device) => this.deliver(device, reminder)),
+      ),
+    );
+    await this.planAlarm();
   }
 
   override fetch(request: Request): Response {
@@ -114,7 +213,7 @@ export class Home extends DurableObject<Env> {
     const refused: ServerRow[] = [];
     for (const row of incoming) {
       const reason = refusalOf(row, memberId);
-      if (reason === null) allowed.push(row);
+      if (reason === null) allowed.push(cleaned(row));
       else {
         console.warn('row refused', reason, memberId, row.c, row.k);
         refused.push(refusedReply(row, this.storedRow(row.c, row.k)));
@@ -130,6 +229,94 @@ export class Home extends DurableObject<Env> {
       range: first && last ? { from: first.s, to: last.s } : null,
       newer: [...refused, ...newer],
     });
+  }
+
+  private fact(key: string): string | null {
+    return this.db.select().from(facts).where(eq(facts.k, key)).get()?.v ?? null;
+  }
+
+  private setFact(key: string, value: string): void {
+    this.db
+      .insert(facts)
+      .values({ k: key, v: value })
+      .onConflictDoUpdate({ target: facts.k, set: { v: value } })
+      .run();
+  }
+
+  private timeZone(): string {
+    return this.fact('timeZone') ?? DEFAULT_ZONE;
+  }
+
+  private lastSent(now: number): number {
+    return Number(this.fact('lastSent') ?? now);
+  }
+
+  private devices() {
+    return this.db.select().from(devices).all();
+  }
+
+  private devicesOf(memberId: MemberId) {
+    return this.db.select().from(devices).where(eq(devices.memberId, memberId)).all();
+  }
+
+  /** The live rows of one collection, which the row policy checked on the way in. */
+  private live<T>(collection: CollectionName): T[] {
+    return this.db
+      .select({ v: rows.v })
+      .from(rows)
+      .where(and(eq(rows.c, collection), isNotNull(rows.v)))
+      .all()
+      .map((row) => row.v as T);
+  }
+
+  private household(): ReminderHousehold {
+    return {
+      members: this.live<Member>('members'),
+      chores: this.live<Chore>('chores'),
+      overrides: byKey(this.live<Override>('overrides')),
+      completions: byKey(this.live<Completion>('completions')),
+    };
+  }
+
+  /** Sets the one alarm to the next reminder, or clears it when no device would receive it. */
+  private async planAlarm(): Promise<void> {
+    const now = Date.now();
+    const next =
+      this.devices().length > 0
+        ? planReminders(this.household(), this.timeZone(), now, this.lastSent(now)).next
+        : null;
+    if (next === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.max(next, now));
+  }
+
+  private async deliver(device: PushDevice, push: Push): Promise<void> {
+    try {
+      const payload = await buildPushPayload(
+        {
+          data: JSON.stringify({ title: push.title, body: push.body, url: push.url }),
+          options: { ttl: 900, urgency: 'high' },
+        },
+        {
+          endpoint: device.endpoint,
+          expirationTime: null,
+          keys: { p256dh: device.p256dh, auth: device.auth },
+        },
+        {
+          subject: SENDER,
+          publicKey: this.env.VAPID_PUBLIC_KEY,
+          privateKey: this.env.VAPID_PRIVATE_KEY,
+        },
+      );
+      const response = await fetch(device.endpoint, payload);
+      // The browser has dropped this subscription: stop sending to it.
+      if (response.status === 404 || response.status === 410) {
+        this.db.delete(devices).where(eq(devices.endpoint, device.endpoint)).run();
+      } else if (!response.ok) {
+        console.error('push refused', response.status, await response.text());
+      }
+    } catch (error) {
+      console.error('push failed', error);
+    }
   }
 
   private storedRow(collection: string, key: string): ServerRow | undefined {
@@ -159,27 +346,30 @@ export class Home extends DurableObject<Env> {
           .select({ s: max(rows.s) })
           .from(rows)
           .get()?.s ?? 0;
-      for (const row of incoming) {
+      const latest = Date.now() + MAX_CLOCK_LEAD_MS;
+      for (const { u: pushed, ...row } of incoming) {
+        const u = Math.min(pushed, latest);
         const stored = tx
           .select(wireColumns)
           .from(rows)
           .where(and(eq(rows.c, row.c), eq(rows.k, row.k)))
           .get();
-        if (stored && stored.u > row.u) {
+        if (stored && stored.u > u) {
           newer.push(stored);
           continue;
         }
         seq += 1;
         tx.insert(rows)
-          .values({ c: row.c, k: row.k, v: row.v, u: row.u, s: seq, by })
-          .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u: row.u, s: seq, by } })
+          .values({ c: row.c, k: row.k, v: row.v, u, s: seq, by })
+          .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u, s: seq, by } })
           .run();
-        accepted.push({ c: row.c, k: row.k, v: row.v, u: row.u, s: seq });
+        accepted.push({ c: row.c, k: row.k, v: row.v, u, s: seq });
       }
     });
 
     const last = accepted.at(-1);
     if (!last) return { accepted, newer };
+    if (accepted.some((row) => REMINDING.has(row.c))) this.ctx.waitUntil(this.planAlarm());
     // A device takes the cursor of a live update as its own. Before its catch-up it lacks rows
     // below that cursor, and would skip them for good after a reconnect.
     const update: ServerMessage = { t: 'rows', rows: accepted, cursor: last.s, more: false };
@@ -197,5 +387,8 @@ export class Home extends DurableObject<Env> {
     return { accepted, newer };
   }
 }
+
+/** A device clock this far ahead of the server cannot win against every later edit. */
+const MAX_CLOCK_LEAD_MS = 5 * 60_000;
 
 const wireColumns = { c: rows.c, k: rows.k, v: rows.v, u: rows.u, s: rows.s };

@@ -5,6 +5,7 @@
  * Prints each member's session cookie to set in a browser at the printed address.
  */
 import assert from 'node:assert/strict';
+import { createECDH, randomBytes } from 'node:crypto';
 
 import { localDate } from '../src/shared/plan.ts';
 import { addDays, assigneeOf, choresOn, occurrenceKey, weekOf } from '../src/shared/rotation.ts';
@@ -44,6 +45,21 @@ async function main() {
       member.socket = await socket(member.client);
     }),
   );
+
+  // Laura can be nudged and Jules cannot. Their device's host resolves nowhere, which the dev server
+  // allows, so no push leaves the machine.
+  const browserKey = createECDH('prime256v1');
+  browserKey.generateKeys();
+  const device = await members.laura.client.http('/api/push/subscribe', 'POST', {
+    subscription: {
+      endpoint: 'https://push.invalid/laura',
+      keys: {
+        p256dh: browserKey.getPublicKey().toString('base64url'),
+        auth: randomBytes(16).toString('base64url'),
+      },
+    },
+  });
+  assert.equal(device.status, 200, 'Laura has a device for notifications');
 
   const today = localDate(new Date());
   const monday = weekOf(today)[0];
@@ -87,7 +103,9 @@ async function main() {
     { c: 'overrides', k: key, v: { key, assignee: members.leo.id, by: members.leo.id }, u: now },
   ]);
 
-  console.log(`seed: ${chores.length} chores, swapped ${key} to Léo, on ${base.origin}`);
+  console.log(
+    `seed: ${chores.length} chores, swapped ${key} to Léo, a device for Laura, on ${base.origin}`,
+  );
   for (const member of Object.values(members)) {
     console.log(`${member.name}\t${member.id}\t${member.client.cookieHeader()}`);
   }

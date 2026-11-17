@@ -17,6 +17,8 @@ export default defineConfig({
       ASSETS: bindings.assets(),
       DB: bindings.d1({ id: '5d0b47fe-aa84-47d3-8a84-3ec946565687', name: 'colibri' }),
       SETUP_CODE: bindings.secret(),
+      VAPID_PUBLIC_KEY: bindings.secret(),
+      VAPID_PRIVATE_KEY: bindings.secret(),
       // Passkey requests per IP and minute. Cozycal already uses namespace 1001 on this account.
       AUTH_LIMIT: bindings.rateLimit({ namespace: '1002', simple: { limit: 20, period: 60 } }),
     },

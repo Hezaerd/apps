@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { byKey } from './plan.ts';
+import { choreSchema, memberIdSchema, memberSchema, parseIsoDate } from './records.ts';
+import type { Chore, Completion, Override } from './records.ts';
+import { STALE_MS, dayIn, minuteIn, planReminders } from './reminders.ts';
+import type { ReminderHousehold } from './reminders.ts';
+import { occurrenceKey } from './rotation.ts';
+
+const PARIS = 'Europe/Paris';
+const laura = memberIdSchema.parse('laura');
+const jules = memberIdSchema.parse('jules');
+const leo = memberIdSchema.parse('moi');
+const members = [
+  memberSchema.parse({ id: laura, name: 'Laura', color: 'rose' }),
+  memberSchema.parse({ id: jules, name: 'Jules', color: 'ciel' }),
+  memberSchema.parse({ id: leo, name: 'Moi', color: 'menthe' }),
+];
+
+const table = choreSchema.parse({
+  id: 'table',
+  title: 'Mettre la table',
+  emoji: '🍴',
+  days: [0, 1, 2, 3, 4, 5, 6],
+  start: '2026-01-05',
+  rotation: [laura, jules, leo],
+  time: '19:30',
+  remind: true,
+  archived: false,
+});
+
+function household(
+  chores: Chore[],
+  overrides: Override[] = [],
+  completions: Completion[] = [],
+): ReminderHousehold {
+  return { members, chores, overrides: byKey(overrides), completions: byKey(completions) };
+}
+
+const day = parseIsoDate('2026-11-16');
+const key = occurrenceKey('table', day);
+const at = Date.parse('2026-11-16T18:30:00Z');
+
+test('a reminder goes to the member whose turn it is, at the chore time in Paris', () => {
+  const { due, next } = planReminders(household([table]), PARIS, at, at - 60_000);
+  assert.deepEqual(due, [
+    {
+      at,
+      key,
+      to: laura,
+      title: '🍴 Mettre la table',
+      body: "C'est ton tour · 19:30",
+      url: '/?open=table%3A2026-11-16',
+    },
+  ]);
+  assert.equal(next, at);
+  const after = planReminders(household([table]), PARIS, at, at);
+  assert.deepEqual(after.due, [], 'a sent reminder is not sent again');
+  assert.equal(after.next, Date.parse('2026-11-17T18:30:00Z'), 'the next one is tomorrow');
+});
+
+test('a swap moves the reminder to the swapped-in member', () => {
+  const { due } = planReminders(
+    household([table], [{ key, assignee: jules, by: leo }]),
+    PARIS,
+    at,
+    at - 60_000,
+  );
+  assert.deepEqual(
+    due.map((reminder) => reminder.to),
+    [jules],
+  );
+});
+
+test('a ticked occurrence is not reminded and the plan moves to the next one', () => {
+  const { due, next } = planReminders(
+    household([table], [], [{ key, by: laura, at: at - 3_600_000 }]),
+    PARIS,
+    at,
+    at - 60_000,
+  );
+  assert.deepEqual(due, []);
+  assert.equal(next, Date.parse('2026-11-17T18:30:00Z'));
+});
+
+test('19:30 stays 19:30 in Paris across both clock changes of 2026', () => {
+  for (const [before, after] of [
+    ['2026-03-28T18:30:00Z', '2026-03-29T17:30:00Z'],
+    ['2026-10-24T17:30:00Z', '2026-10-25T18:30:00Z'],
+  ] as const) {
+    const sent = Date.parse(before);
+    const { next } = planReminders(household([table]), PARIS, sent, sent);
+    assert.equal(next, Date.parse(after), `the reminder after ${before} is at ${after}`);
+    for (const instant of [sent, next ?? 0]) assert.equal(minuteIn(instant, PARIS), 19 * 60 + 30);
+    assert.equal(dayIn(next ?? 0, PARIS), after.slice(0, 10));
+  }
+});
+
+test('a chore without a time or with reminders off plans nothing', () => {
+  const { time: _, ...untimed } = table;
+  const quiet = { ...table, id: 'quiet', remind: false };
+  const plan = planReminders(household([untimed, quiet]), PARIS, at, at - 60_000);
+  assert.deepEqual(plan, { due: [], next: null });
+});
+
+test('a reminder more than 15 minutes late is dropped, one just under is still sent', () => {
+  const late = planReminders(household([table]), PARIS, at + STALE_MS + 60_000, at - 60_000);
+  assert.deepEqual(late.due, []);
+  assert.equal(late.next, Date.parse('2026-11-17T18:30:00Z'));
+  const close = planReminders(household([table]), PARIS, at + STALE_MS - 60_000, at - 60_000);
+  assert.deepEqual(
+    close.due.map((reminder) => reminder.key),
+    [key],
+  );
+});
+
+test('a chore that starts later still gets its first reminder', () => {
+  const later = { ...table, start: parseIsoDate('2027-02-01') };
+  const { next } = planReminders(household([later]), PARIS, at, at);
+  assert.equal(next, Date.parse('2027-02-01T18:30:00Z'));
+});

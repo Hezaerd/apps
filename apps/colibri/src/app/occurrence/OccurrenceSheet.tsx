@@ -5,9 +5,11 @@ import type { Occurrence } from '../../shared/plan.ts';
 import type { MemberId, OccurrenceKey } from '../../shared/records.ts';
 import type { HomeData } from '../data/db.ts';
 import { assign, toggleDone } from '../data/household.ts';
+import { useToday } from '../data/today.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { dayTitle } from '../ui/format.ts';
 import { Sheet, SheetTitle } from '../ui/Sheet.tsx';
+import { NudgeButton } from './Nudge.tsx';
 
 export function nameFor(home: HouseholdView, id: MemberId): string {
   return id === home.me ? 'toi' : (home.memberOf.get(id)?.name ?? '?');
@@ -50,6 +52,7 @@ function Details({
   onClose: () => void;
 }) {
   const { chore, assignee, turn, completion } = occurrence;
+  const today = useToday();
   const order = chore.rotation.map((id) => home.memberOf.get(id)?.name ?? '?').join(' → ');
   const facts = [dayTitle(occurrence.date), chore.time && `vers ${chore.time}`, `tour : ${order}`];
 
@@ -89,6 +92,9 @@ function Details({
       >
         {action}
       </button>
+      {!completion && assignee !== home.me && occurrence.date === today && (
+        <NudgeButton home={home} occurrence={occurrence} size="big" onSent={onClose} />
+      )}
     </>
   );
 }

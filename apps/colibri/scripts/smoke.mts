@@ -20,6 +20,13 @@ async function main() {
   const signedOut = await anonymous.http('/api/sync');
   assert.equal(signedOut.status, 401, '/api/sync without a session is refused');
   assert.deepEqual(signedOut.body, { error: 'signed_out' });
+  const pushRoutes = ['/api/nudge', '/api/push/subscribe'];
+  const refused = await Promise.all(pushRoutes.map((path) => anonymous.http(path, 'POST', {})));
+  assert.deepEqual(
+    refused.map((response) => response.status),
+    [401, 401],
+    'nudges and subscriptions without a session are refused',
+  );
 
   const wrong = await anonymous.http('/api/auth/register/options', 'POST', {
     setupCode: 'definitely-wrong',

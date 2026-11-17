@@ -1,4 +1,4 @@
-// Loaded by the generated service worker: shows reminders sent by the server.
+// Loaded by the generated service worker: shows the reminders and nudges the server sends.
 
 self.addEventListener('push', (event) => {
   let message = {};
@@ -8,7 +8,7 @@ self.addEventListener('push', (event) => {
     // A push with no readable content still has to show something on iOS.
   }
   event.waitUntil(
-    self.registration.showNotification(message.title || 'Cozycal', {
+    self.registration.showNotification(message.title || 'Colibri', {
       body: message.body || '',
       icon: '/icon-192.png',
       data: { url: message.url || '/' },

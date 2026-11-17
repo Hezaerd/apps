@@ -85,6 +85,15 @@ export const completionSchema = z.object({
 });
 export type Completion = z.infer<typeof completionSchema>;
 
+/** The latest « Relancer » of an occurrence. Only the server writes it, so nobody can forge one. */
+export const nudgeSchema = z.object({
+  key: occurrenceKeySchema,
+  from: memberIdSchema,
+  to: memberIdSchema,
+  at: z.number().finite().nonnegative(),
+});
+export type Nudge = z.infer<typeof nudgeSchema>;
+
 /**
  * Every synced collection and who may write its rows: only the server (`server`), any member
  * (`member`), or only the member the row names in `by` (`author`).
@@ -94,6 +103,7 @@ export const COLLECTIONS = {
   chores: { schema: choreSchema, key: 'id', writer: 'member' },
   overrides: { schema: overrideSchema, key: 'key', writer: 'author' },
   completions: { schema: completionSchema, key: 'key', writer: 'author' },
+  nudges: { schema: nudgeSchema, key: 'key', writer: 'server' },
 } as const satisfies Record<
   string,
   { schema: z.ZodType; key: string; writer: 'server' | 'member' | 'author' }

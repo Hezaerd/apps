@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 
 import { nextOccurrence, occurrencesOn } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
+import { parseOccurrenceKey } from '../../shared/records.ts';
 import type { OccurrenceKey } from '../../shared/records.ts';
 import { addDays, weekdayOf, weekOf } from '../../shared/rotation.ts';
 import { WithAccount } from '../account/WithAccount.tsx';
@@ -9,6 +10,7 @@ import type { HomeData } from '../data/db.ts';
 import { toggleDone, useHousehold } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
+import { NudgeButton } from '../occurrence/Nudge.tsx';
 import { nameFor, OccurrenceSheet } from '../occurrence/OccurrenceSheet.tsx';
 import { Avatar, Check, Tally } from '../ui/bits.tsx';
 import { DAY_NAMES, clockTime, dayTitle } from '../ui/format.ts';
@@ -17,13 +19,25 @@ export function TodayPage() {
   return <WithAccount>{({ userId, data }) => <Today userId={userId} data={data} />}</WithAccount>;
 }
 
+function keyOrNull(value: string | undefined): OccurrenceKey | null {
+  try {
+    return value === undefined ? null : parseOccurrenceKey(value);
+  } catch {
+    return null;
+  }
+}
+
 const RING_RADIUS = 27;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 function Today({ userId, data }: { userId: string; data: HomeData }) {
   const home = useHousehold(data, userId);
   const today = useToday();
-  const [openKey, setOpenKey] = useState<OccurrenceKey | null>(null);
+  // The open sheet lives in the address, so a notification's `/?open=<key>` opens it.
+  const openKey = keyOrNull(useSearch({ from: '/' }).open);
+  const navigate = useNavigate({ from: '/' });
+  const setOpenKey = (key: OccurrenceKey | null) =>
+    void navigate({ search: key ? { open: key } : {}, replace: true });
 
   const me = home.memberOf.get(home.me);
   const plan = occurrencesOn(home, today);
@@ -84,7 +98,7 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
           <h2 className="section">Les autres</h2>
           <ul className="list">
             {others.map((occurrence) => (
-              <li key={occurrence.key}>
+              <li key={occurrence.key} className="row-split">
                 <button
                   type="button"
                   className={occurrence.completion ? 'row done' : 'row'}
@@ -98,6 +112,9 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
                     <span className="m">{otherMeta(home, occurrence)}</span>
                   </span>
                 </button>
+                {!occurrence.completion && (
+                  <NudgeButton home={home} occurrence={occurrence} size="small" />
+                )}
               </li>
             ))}
           </ul>

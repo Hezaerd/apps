@@ -1,5 +1,7 @@
+import { memberIdSchema } from '../shared/records.ts';
 import { currentUser, handleAuth } from './auth.ts';
 import { MEMBER_HEADER } from './home.ts';
+import { handlePush } from './push.ts';
 
 export { Home } from './home.ts';
 
@@ -24,6 +26,13 @@ export default {
       const forwarded = new Request(request);
       forwarded.headers.set(MEMBER_HEADER, userId);
       return home.fetch(forwarded);
+    }
+
+    if (pathname.startsWith('/api/push/') || pathname === '/api/nudge') {
+      const userId = await currentUser(request, env);
+      if (!userId) return Response.json({ error: 'signed_out' }, { status: 401 });
+      const route = `${request.method} ${pathname}`;
+      return handlePush(request, env, home, memberIdSchema.parse(userId), route);
     }
 
     return Response.json({ error: 'not_found' }, { status: 404 });

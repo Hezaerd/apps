@@ -1,0 +1,382 @@
+import assert from 'node:assert/strict';
+import { createDecipheriv, createECDH, hkdfSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+
+import { memberIdSchema } from '../shared/records.ts';
+import type { Chore, MemberId } from '../shared/records.ts';
+import type { Home as HomeClass } from './home.ts';
+
+const laura = memberIdSchema.parse('laura');
+const jules = memberIdSchema.parse('jules');
+const leo = memberIdSchema.parse('moi');
+
+const table: Chore = {
+  id: 'table',
+  title: 'Mettre la table',
+  emoji: '🍴',
+  days: [0, 1, 2, 3, 4, 5, 6],
+  start: '2026-11-02' as Chore['start'],
+  rotation: [leo, jules, laura],
+  time: '19:30',
+  remind: true,
+  archived: false,
+};
+const today = 'table:2026-11-16';
+const tomorrow = 'table:2026-11-17';
+const reminderAt = Date.parse('2026-11-16T18:30:00Z');
+const tomorrowAt = Date.parse('2026-11-17T18:30:00Z');
+const tablePayload = {
+  title: '🍴 Mettre la table',
+  body: "C'est ton tour · 19:30",
+  url: '/?open=table%3A2026-11-16',
+};
+
+async function loadHome(): Promise<typeof HomeClass> {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === 'cloudflare:workers')
+        return {
+          url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
+          shortCircuit: true,
+        };
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      if (url.endsWith('/worker/home.ts'))
+        return {
+          format: 'module',
+          source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }),
+          shortCircuit: true,
+        };
+      if (url.endsWith('.sql'))
+        return {
+          format: 'module',
+          source: `export default ${JSON.stringify(readFileSync(new URL(url), 'utf8'))}`,
+          shortCircuit: true,
+        };
+      if (url.endsWith('/meta/_journal.json'))
+        return {
+          format: 'module',
+          source: `export default ${readFileSync(new URL(url), 'utf8')}`,
+          shortCircuit: true,
+        };
+      return next(url, context);
+    },
+  });
+  const { Home } = await import('./home.ts');
+  hooks.deregister();
+  return Home;
+}
+
+const Home = await loadHome();
+
+/** A browser on the other side of a push service, which can read what it is sent. */
+function receiver(endpoint: string) {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const auth = Buffer.alloc(16, endpoint.length);
+  return {
+    device: {
+      endpoint,
+      p256dh: ecdh.getPublicKey().toString('base64url'),
+      auth: auth.toString('base64url'),
+    },
+    decrypt(encrypted: Buffer): unknown {
+      const salt = encrypted.subarray(0, 16);
+      const keyLength = encrypted[20]!;
+      const key = encrypted.subarray(21, 21 + keyLength);
+      const ikm = hkdfSync(
+        'sha256',
+        ecdh.computeSecret(key),
+        auth,
+        Buffer.concat([Buffer.from('WebPush: info\0'), ecdh.getPublicKey(), key]),
+        32,
+      );
+      const cek = hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16);
+      const nonce = hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12);
+      const cipher = createDecipheriv('aes-128-gcm', Buffer.from(cek), Buffer.from(nonce));
+      cipher.setAuthTag(encrypted.subarray(-16));
+      const plain = Buffer.concat([
+        cipher.update(encrypted.subarray(21 + keyLength, -16)),
+        cipher.final(),
+      ]);
+      return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString());
+    },
+  };
+}
+
+type Receiver = ReturnType<typeof receiver>;
+
+async function household(t: TestContext, start: number) {
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+
+  const receivers = new Map<string, Receiver>();
+  const statuses = new Map<string, number>();
+  const received: { endpoint: string; payload: unknown }[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const target = receivers.get(url);
+    assert.ok(target, `pushes go only to subscribed endpoints, not ${url}`);
+    const body = Buffer.from(await new Response(init.body).arrayBuffer());
+    received.push({ endpoint: url, payload: target.decrypt(body) });
+    return new Response(null, { status: statuses.get(url) ?? 201 });
+  });
+
+  const db = new DatabaseSync(':memory:');
+  let alarm: number | null = null;
+  const pending: Promise<unknown>[] = [];
+  const live: unknown[] = [];
+  const socket = {
+    deserializeAttachment: () => ({ caughtUp: true, memberId: laura }),
+    serializeAttachment() {},
+    send: (message: string) => live.push(JSON.parse(message)),
+    close() {},
+  };
+  let ready: Promise<unknown> | undefined;
+  const ctx = {
+    storage: {
+      async setAlarm(at: number) {
+        alarm = at;
+      },
+      async deleteAlarm() {
+        alarm = null;
+      },
+      sql: {
+        exec(query: string, ...params: (string | number | null)[]) {
+          const values = db.prepare(query).all(...params);
+          const arrays = values.map((value) => Object.values(value));
+          return { toArray: () => values, raw: () => ({ toArray: () => arrays }) };
+        },
+      },
+      transactionSync: <T>(run: () => T): T => run(),
+    },
+    waitUntil: (work: Promise<unknown>) => pending.push(work),
+    blockConcurrencyWhile(run: () => Promise<unknown>) {
+      ready = run();
+    },
+    getWebSockets: () => [socket],
+  };
+  const vapid = createECDH('prime256v1');
+  vapid.generateKeys();
+  const home = new Home(
+    ctx as unknown as DurableObjectState,
+    {
+      VAPID_PUBLIC_KEY: vapid.getPublicKey().toString('base64url'),
+      VAPID_PRIVATE_KEY: vapid.getPrivateKey().toString('base64url'),
+    } as Env,
+  );
+  await ready;
+  for (const [id, name, color] of [
+    [laura, 'Laura', 'rose'],
+    [jules, 'Jules', 'ciel'],
+    [leo, 'Moi', 'menthe'],
+  ] as const)
+    home.upsertMember({ id, name, color });
+
+  let pushId = 0;
+  const h = {
+    home,
+    db,
+    received,
+    live,
+    statuses,
+    alarm: () => alarm,
+    at(instant: number) {
+      now = instant;
+    },
+    settle: () => Promise.all(pending.splice(0)),
+    /** Writes rows as `member`'s device would, through the sync socket. */
+    async sync(member: MemberId, rows: { c: string; k: string; v: unknown; u?: number }[]) {
+      pushId += 1;
+      const sender = {
+        ...socket,
+        deserializeAttachment: () => ({ caughtUp: true, memberId: member }),
+      };
+      home.webSocketMessage(
+        sender as unknown as WebSocket,
+        JSON.stringify({ t: 'push', id: pushId, rows: rows.map((row) => ({ u: now, ...row })) }),
+      );
+      await h.settle();
+    },
+    async subscribe(member: MemberId, endpoint: string) {
+      const target = receivers.get(endpoint) ?? receiver(endpoint);
+      receivers.set(endpoint, target);
+      await home.subscribe(target.device, member);
+      received.length = 0;
+    },
+    stored(c: string, k: string): unknown {
+      const row = db.prepare('select v from rows where c = ? and k = ?').get(c, k) as
+        | { v: string | null }
+        | undefined;
+      return row?.v == null ? null : JSON.parse(row.v);
+    },
+    owners: () =>
+      db
+        .prepare('select endpoint, member_id as member from devices order by endpoint')
+        .all()
+        .map((row) => `${row.endpoint} ${row.member}`),
+    sentTo: () => received.map((push) => push.endpoint).toSorted(),
+  };
+  t.after(() => db.close());
+  await h.sync(laura, [{ c: 'chores', k: table.id, v: table }]);
+  return h;
+}
+
+test('a due reminder goes only to the assignee’s devices, and only once', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T17:00:00Z'));
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(laura, 'https://push.test/laura-ipad');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  assert.equal(h.alarm(), reminderAt, 'the alarm waits for 19:30 Paris');
+
+  h.at(reminderAt);
+  await h.home.alarm();
+  assert.deepEqual(
+    h.received.toSorted((a, b) => a.endpoint.localeCompare(b.endpoint)),
+    [
+      { endpoint: 'https://push.test/laura-ipad', payload: tablePayload },
+      { endpoint: 'https://push.test/laura-phone', payload: tablePayload },
+    ],
+  );
+  assert.equal(h.alarm(), tomorrowAt);
+  await h.home.alarm();
+  assert.equal(h.received.length, 2, 'a second wake sends nothing again');
+});
+
+test('the reminder follows a swap and stops once someone ticks it', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T17:00:00Z'));
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.sync(leo, [{ c: 'overrides', k: today, v: { key: today, assignee: jules, by: leo } }]);
+  h.at(reminderAt);
+  await h.home.alarm();
+  assert.deepEqual(h.sentTo(), ['https://push.test/jules-phone']);
+
+  h.at(tomorrowAt - 3_600_000);
+  await h.sync(jules, [{ c: 'completions', k: tomorrow, v: { key: tomorrow, by: jules, at: 1 } }]);
+  assert.equal(h.alarm(), Date.parse('2026-11-18T18:30:00Z'), 'a tick moves the alarm on');
+});
+
+test('a nudge reaches only the target’s devices and every device sees it', async (t) => {
+  const at = Date.parse('2026-11-16T17:02:00Z');
+  const h = await household(t, at);
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(laura, 'https://push.test/laura-ipad');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  h.live.length = 0;
+
+  const nudge = { key: today, from: jules, to: laura, at };
+  assert.deepEqual(await h.home.nudge(today, jules), { ok: true, nudge });
+  const payload = {
+    title: 'Colibri',
+    body: 'Jules te relance : Mettre la table',
+    url: tablePayload.url,
+  };
+  assert.deepEqual(
+    h.received.toSorted((a, b) => a.endpoint.localeCompare(b.endpoint)),
+    [
+      { endpoint: 'https://push.test/laura-ipad', payload },
+      { endpoint: 'https://push.test/laura-phone', payload },
+    ],
+  );
+  assert.deepEqual(
+    h.live.flatMap((message) =>
+      (message as { rows: { c: string; k: string; v: unknown }[] }).rows.map(({ c, k, v }) => ({
+        c,
+        k,
+        v,
+      })),
+    ),
+    [{ c: 'nudges', k: today, v: nudge }],
+    'the nudge goes live to every synced device',
+  );
+});
+
+test('each refused nudge says why', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T17:02:00Z'));
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  const poubelles = { ...table, id: 'poubelles', days: [1, 4] as Chore['days'] };
+  await h.sync(laura, [{ c: 'chores', k: poubelles.id, v: poubelles }]);
+
+  const unknown = ['nope', 'table:2026-13-40', 'poubelles:2026-11-15', 'ailleurs:2026-11-16'];
+  assert.deepEqual(
+    await Promise.all(unknown.map((key) => h.home.nudge(key, jules))),
+    unknown.map(() => ({ ok: false, code: 'unknown_occurrence' })),
+  );
+  assert.deepEqual(await h.home.nudge(today, laura), { ok: false, code: 'self' });
+  assert.deepEqual(await h.home.nudge(tomorrow, jules), { ok: false, code: 'no_devices' });
+  assert.deepEqual(
+    await h.home.nudge('table:2026-11-19', jules),
+    { ok: false, code: 'not_today' },
+    'only today’s chores can be nudged',
+  );
+
+  const quiet = { ok: false, code: 'quiet_hours' };
+  h.at(Date.parse('2026-11-16T21:00:00Z'));
+  assert.deepEqual(await h.home.nudge(today, jules), quiet, '22:00 Paris is quiet');
+  h.at(Date.parse('2026-11-17T05:59:00Z'));
+  assert.deepEqual(await h.home.nudge(today, jules), quiet, '06:59 Paris is quiet');
+  const sent = Date.parse('2026-11-16T06:00:00Z');
+  h.at(sent);
+  assert.equal((await h.home.nudge(today, jules)).ok, true, '07:00 Paris is allowed');
+  h.at(sent + 59 * 60_000);
+  assert.deepEqual(await h.home.nudge(today, leo), {
+    ok: false,
+    code: 'cooldown',
+    until: sent + 3_600_000,
+  });
+  h.at(sent + 3_600_000);
+  assert.equal((await h.home.nudge(today, leo)).ok, true, 'an hour later it is allowed again');
+
+  await h.sync(leo, [{ c: 'completions', k: today, v: { key: today, by: leo, at: 1 } }]);
+  assert.deepEqual(await h.home.nudge(today, jules), { ok: false, code: 'done' });
+  assert.equal(h.received.length, 2, 'only the two accepted nudges were sent');
+});
+
+test('an endpoint subscribed by another member moves to them, and unsubscribing is per member', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T17:00:00Z'));
+  await h.subscribe(laura, 'https://push.test/ipad');
+  await h.subscribe(jules, 'https://push.test/ipad');
+  assert.deepEqual(h.owners(), ['https://push.test/ipad jules']);
+
+  h.at(reminderAt);
+  await h.home.alarm();
+  assert.deepEqual(h.received, [], 'Laura’s reminder no longer reaches the iPad');
+
+  await h.home.unsubscribe('https://push.test/ipad', laura);
+  assert.deepEqual(h.owners(), ['https://push.test/ipad jules'], 'Laura cannot remove it now');
+  await h.home.unsubscribe('https://push.test/ipad', jules);
+  assert.deepEqual(h.owners(), []);
+  assert.equal(h.alarm(), null, 'no device, no alarm');
+});
+
+test('a push service answering 410 removes the device', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T17:02:00Z'));
+  await h.subscribe(laura, 'https://push.test/gone');
+  await h.subscribe(laura, 'https://push.test/kept');
+  h.statuses.set('https://push.test/gone', 410);
+  assert.equal((await h.home.nudge(today, jules)).ok, true);
+  assert.deepEqual(h.sentTo(), ['https://push.test/gone', 'https://push.test/kept']);
+  assert.deepEqual(h.owners(), ['https://push.test/kept laura']);
+});
+
+test('a device clock far ahead cannot outlast later edits', async (t) => {
+  const start = Date.parse('2026-11-16T17:02:00Z');
+  const h = await household(t, start);
+  const done = { key: today, by: laura, at: start };
+  await h.sync(laura, [{ c: 'completions', k: today, v: done, u: start + 86_400_000 }]);
+  h.at(start + 10 * 60_000);
+  await h.sync(jules, [{ c: 'completions', k: today, v: null }]);
+  assert.equal(h.stored('completions', today), null, 'an untick ten minutes later wins');
+});
+
+test('fields a schema does not know are not stored', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T17:02:00Z'));
+  const done = { key: today, by: laura, at: 1, extra: 'dropped' };
+  await h.sync(laura, [{ c: 'completions', k: today, v: done }]);
+  assert.deepEqual(h.stored('completions', today), { key: today, by: laura, at: 1 });
+});

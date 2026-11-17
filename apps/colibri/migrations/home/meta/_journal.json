@@ -8,6 +8,13 @@
       "when": 1794882144117,
       "tag": "0000_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1794886485406,
+      "tag": "0001_devices",
+      "breakpoints": true
     }
   ]
 }

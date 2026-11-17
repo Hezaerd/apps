@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 
 import type { Member } from '../../shared/records.ts';
 import { openHomeData } from '../data/db.ts';
+import { disableNotifications } from './notifications.ts';
 import type { HomeData } from '../data/db.ts';
 import { startSync } from '../sync/engine.ts';
 import type { Sync } from '../sync/engine.ts';
@@ -112,6 +113,8 @@ export async function signIn(): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+  // The next member on a shared iPad must not get this member's reminders.
+  if (account.status === 'signed-in') await disableNotifications(account.userId).catch(() => {});
   await post('/logout');
   await refreshAccount();
 }

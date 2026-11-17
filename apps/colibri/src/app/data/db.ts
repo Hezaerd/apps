@@ -1,7 +1,14 @@
 import { createCollection, createIndexedDB, indexedDBCollectionOptions } from '@tanstack/react-db';
 
 import { COLLECTIONS } from '../../shared/records.ts';
-import type { Chore, CollectionName, Completion, Member, Override } from '../../shared/records.ts';
+import type {
+  Chore,
+  CollectionName,
+  Completion,
+  Member,
+  Nudge,
+  Override,
+} from '../../shared/records.ts';
 
 export type HomeData = Awaited<ReturnType<typeof createHomeData>>;
 
@@ -10,7 +17,7 @@ async function createHomeData(userId: string) {
   // the other's. Adding a store means bumping `version`.
   const db = await createIndexedDB({
     name: `colibri-${userId}`,
-    version: 1,
+    version: 2,
     stores: Object.keys(COLLECTIONS) as CollectionName[],
   });
   return {
@@ -25,6 +32,9 @@ async function createHomeData(userId: string) {
     ),
     completions: createCollection(
       indexedDBCollectionOptions<Completion>({ db, name: 'completions', getKey: (row) => row.key }),
+    ),
+    nudges: createCollection(
+      indexedDBCollectionOptions<Nudge>({ db, name: 'nudges', getKey: (row) => row.key }),
     ),
   } satisfies Record<CollectionName, unknown>;
 }

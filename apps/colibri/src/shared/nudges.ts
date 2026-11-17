@@ -1,0 +1,69 @@
+import { occurrenceAt } from './plan.ts';
+import type { Occurrence } from './plan.ts';
+import { parseOccurrenceKey } from './records.ts';
+import type { MemberId, Nudge } from './records.ts';
+import { dayIn, minuteIn } from './reminders.ts';
+import type { Push, ReminderHousehold } from './reminders.ts';
+
+/** One « Relancer » per occurrence and hour, whoever sends it. */
+export const NUDGE_COOLDOWN_MS = 60 * 60_000;
+
+/** Nobody is nudged from 22:00 to 07:00, household time. */
+const QUIET_FROM = 22 * 60;
+const QUIET_UNTIL = 7 * 60;
+
+export type NudgeRefusal =
+  | { code: 'unknown_occurrence' }
+  | { code: 'done' }
+  | { code: 'self' }
+  | { code: 'no_devices' }
+  | { code: 'quiet_hours' }
+  | { code: 'not_today' }
+  | { code: 'cooldown'; until: number };
+
+export type NudgeDecision = { ok: true; nudge: Nudge; push: Push } | ({ ok: false } & NudgeRefusal);
+
+export interface NudgeRequest {
+  key: string;
+  from: MemberId;
+  now: number;
+  timeZone: string;
+  /** Members with at least one device that takes notifications. */
+  reachable: ReadonlySet<MemberId>;
+  /** The latest nudge of this occurrence, if any. */
+  last: Nudge | undefined;
+}
+
+function occurrenceNamed(home: ReminderHousehold, key: string): Occurrence | undefined {
+  try {
+    return occurrenceAt(home, parseOccurrenceKey(key));
+  } catch {
+    return undefined;
+  }
+}
+
+export function decideNudge(home: ReminderHousehold, request: NudgeRequest): NudgeDecision {
+  const occurrence = occurrenceNamed(home, request.key);
+  if (!occurrence || occurrence.chore.archived) return { ok: false, code: 'unknown_occurrence' };
+  if (occurrence.completion) return { ok: false, code: 'done' };
+  const to = occurrence.assignee;
+  if (to === request.from) return { ok: false, code: 'self' };
+  if (!request.reachable.has(to)) return { ok: false, code: 'no_devices' };
+  const minute = minuteIn(request.now, request.timeZone);
+  if (minute >= QUIET_FROM || minute < QUIET_UNTIL) return { ok: false, code: 'quiet_hours' };
+  if (occurrence.date !== dayIn(request.now, request.timeZone))
+    return { ok: false, code: 'not_today' };
+  const until = (request.last?.at ?? -Infinity) + NUDGE_COOLDOWN_MS;
+  if (request.now < until) return { ok: false, code: 'cooldown', until };
+
+  const sender = home.members.find((member) => member.id === request.from)?.name ?? "Quelqu'un";
+  return {
+    ok: true,
+    nudge: { key: occurrence.key, from: request.from, to, at: request.now },
+    push: {
+      title: 'Colibri',
+      body: `${sender} te relance : ${occurrence.chore.title}`,
+      url: `/?open=${encodeURIComponent(occurrence.key)}`,
+    },
+  };
+}

@@ -8,13 +8,14 @@ import {
   memberIdSchema,
   overrideSchema,
 } from '../../shared/records.ts';
-import type { Chore, Member, MemberId } from '../../shared/records.ts';
+import type { Chore, Member, MemberId, Nudge, OccurrenceKey } from '../../shared/records.ts';
 import type { HomeData } from './db.ts';
 
 export interface HouseholdView extends Household {
   me: MemberId;
   members: Member[];
   memberOf: ReadonlyMap<MemberId, Member>;
+  nudges: ReadonlyMap<OccurrenceKey, Nudge>;
   ready: boolean;
 }
 
@@ -23,6 +24,7 @@ export function useHousehold(data: HomeData, userId: string): HouseholdView {
   const chores = useLiveQuery(data.chores);
   const overrides = useLiveQuery(data.overrides);
   const completions = useLiveQuery(data.completions);
+  const nudges = useLiveQuery(data.nudges);
   const sorted = members.data.toSorted((a, b) => a.name.localeCompare(b.name, 'fr'));
   return {
     me: memberIdSchema.parse(userId),
@@ -31,6 +33,7 @@ export function useHousehold(data: HomeData, userId: string): HouseholdView {
     chores: chores.data,
     overrides: byKey(overrides.data),
     completions: byKey(completions.data),
+    nudges: byKey(nudges.data),
     ready: members.isReady && chores.isReady && overrides.isReady && completions.isReady,
   };
 }

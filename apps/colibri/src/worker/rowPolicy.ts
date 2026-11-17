@@ -20,6 +20,13 @@ export function refusalOf(row: SyncRow, member: MemberId): Refusal | null {
   return null;
 }
 
+/** An allowed row as stored: fields its schema does not know are dropped. */
+export function cleaned(row: SyncRow): SyncRow {
+  if (row.v === null) return row;
+  const collection = COLLECTIONS[row.c as CollectionName];
+  return { ...row, v: collection.schema.parse(row.v) };
+}
+
 /**
  * The answer to a refused row: the version the server holds, or a delete when it holds none.
  * Its time is at least the refused row's, so the device takes it instead of pushing again.
