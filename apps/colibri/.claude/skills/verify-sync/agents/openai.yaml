@@ -1,0 +1,3 @@
+interface:
+  display_name: 'verify-sync'
+  short_description: 'Model-check the device-to-Home sync protocol with TLA+'
