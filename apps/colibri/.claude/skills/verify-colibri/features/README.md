@@ -40,4 +40,4 @@ Each feature file starts with an H1 title and one paragraph describing what the 
 - [Occurrence sheet](./occurrence-sheet.md) covers opening one occurrence, marking it done for someone else, reassigning, and the `?open=` deep link.
 - [Relancer (nudge)](./nudge.md) covers nudging whoever's turn it is from the row and from the sheet, plus the refusals.
 - [Manage chores on Corvées](./chores-manage.md) covers creating, editing, archiving, deleting by swipe or editor, undo, and the starter suggestions.
-- [Account and Réglages](./account.md) covers the household list, sync status, notifications, sign-out, and the passkey flows the harness cannot drive.
+- [Account and Réglages](./account.md) covers the household list, invitations, the owner's controls, sync status, notifications, sign-out, and the passkey flows the harness cannot drive.

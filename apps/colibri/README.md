@@ -1,7 +1,8 @@
 # Colibri
 
-A chore planner for one family. Everyone sees who does what today, ticks what they did, and can
-nudge whoever's turn it is. Installable web app for iPhone and iPad, served from Cloudflare Workers
+A chore planner for families. Anyone can start a household and invite the others with a link, a QR
+code or a code to type. Everyone sees who does what today, ticks what they did, and can nudge
+whoever's turn it is. Installable web app for iPhone and iPad, served from Cloudflare Workers
 at colibri.hezaerd.com.
 
 The two tabs are Aujourd'hui, with a day strip to browse the week, and Corvées, with schedules and

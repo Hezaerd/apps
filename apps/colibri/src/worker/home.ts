@@ -79,6 +79,41 @@ export class Home extends DurableObject<Env> {
     );
   }
 
+  /**
+   * Takes a member out of the household: their name leaves every device, their turns pass to the
+   * others, their devices stop getting notifications and their open sockets close. Their
+   * completions and swaps stay, as history. Repeating it changes nothing.
+   */
+  async removeMember(memberId: MemberId): Promise<void> {
+    const now = Date.now();
+    const changes: SyncRow[] = [];
+    const member = this.storedRow('members', memberId);
+    if (member?.v)
+      changes.push({ c: 'members', k: memberId, v: null, u: Math.max(now, member.u + 1) });
+    for (const row of this.liveRows('chores')) {
+      const chore = choreSchema.safeParse(row.v);
+      if (!chore.success) continue;
+      const rotation = chore.data.rotation.filter((id) => id !== memberId);
+      // A chore only they did keeps its rotation: an empty one is not a valid chore, and every
+      // reminder of the household is planned from valid chores.
+      if (rotation.length === chore.data.rotation.length || rotation.length === 0) continue;
+      changes.push({
+        c: 'chores',
+        k: row.k,
+        v: { ...row.v, rotation },
+        u: Math.max(now, row.u + 1),
+      });
+    }
+    this.commit(changes, null, null);
+
+    this.db.delete(devices).where(eq(devices.memberId, memberId)).run();
+    for (const socket of this.ctx.getWebSockets()) {
+      const state = socket.deserializeAttachment() as SocketState | null;
+      if (state?.memberId === memberId) socket.close(1008, 'Removed from the household');
+    }
+    await this.planAlarm();
+  }
+
   /** Turns notifications on for a browser. An endpoint another member had moves to this one. */
   async subscribe(device: PushDevice, memberId: MemberId): Promise<void> {
     this.db
@@ -126,6 +161,11 @@ export class Home extends DurableObject<Env> {
     );
     await Promise.all(this.devicesOf(nudge.to).map((device) => this.deliver(device, push)));
     return { ok: true, nudge };
+  }
+
+  /** The zone this household's reminders, quiet hours and « today » follow. */
+  getTimeZone(): string {
+    return this.timeZone();
   }
 
   /** The zone that reminders and quiet hours follow. Devices never send theirs. */
@@ -267,6 +307,14 @@ export class Home extends DurableObject<Env> {
       .where(and(eq(rows.c, collection), isNotNull(rows.v)))
       .all()
       .map((row) => row.v as T);
+  }
+
+  private liveRows(collection: CollectionName): (ServerRow & { v: Record<string, unknown> })[] {
+    return this.db
+      .select(wireColumns)
+      .from(rows)
+      .where(and(eq(rows.c, collection), isNotNull(rows.v)))
+      .all() as (ServerRow & { v: Record<string, unknown> })[];
   }
 
   private household(): ReminderHousehold {

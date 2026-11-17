@@ -810,6 +810,24 @@ section + section {
   font-weight: 500;
   color: var(--late);
 }
+/* Always dark on white, whatever the theme: phone cameras read that best. */
+.qr {
+  display: block;
+  width: min(220px, 70vw);
+  margin: 4px auto 18px;
+  border-radius: 12px;
+}
+.fine {
+  margin-top: 10px;
+  font-size: 14px;
+  text-align: center;
+}
+.notice {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--fill);
+}
 .recovery {
   display: block;
   padding: 14px 0;

@@ -1,7 +1,7 @@
 /**
  * Fills a fresh local household like the design mockup, to drive the real app by hand.
  *
- * Needs the same empty local state as `pnpm smoke`, so reset it as that script's header says.
+ * Each run starts a new household, so it can run against a dev server that already holds others.
  * Prints each member's session cookie to set in a browser at the printed address.
  */
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import { localDate } from '../src/shared/plan.ts';
 import { addDays, assigneeOf, choresOn, occurrenceKey, weekOf } from '../src/shared/rotation.ts';
 import { SUGGESTIONS } from '../src/shared/suggestions.ts';
-import { base, closeSockets, signUp, socket } from './client.mts';
+import { base, closeSockets, inviteCode, signUp, socket } from './client.mts';
 
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
@@ -66,10 +66,16 @@ async function push(member, rows) {
 }
 
 async function main() {
+  // Laura starts the household and invites the others, so they is its owner.
+  const laura = await signUp('Laura', 'rose', {
+    householdName: 'La maison',
+    timeZone: 'America/Puerto_Rico',
+  });
+  const code = await inviteCode(laura);
   const members = {
-    laura: await signUp('Laura', 'rose'),
-    jules: await signUp('Jules', 'ciel'),
-    leo: await signUp('Moi', 'menthe'),
+    laura,
+    jules: await signUp('Jules', 'ciel', { inviteCode: code }),
+    leo: await signUp('Moi', 'menthe', { inviteCode: code }),
   };
   await Promise.all(
     Object.values(members).map(async (member) => {

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as CorveesRouteImport } from './routes/corvees'
 import { Route as CoursesRouteImport } from './routes/courses'
 import { Route as ReglagesRouteImport } from './routes/reglages'
+import { Route as RejoindreCodeRouteImport } from './routes/rejoindre.$code'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const ReglagesRoute = ReglagesRouteImport.update({
   path: '/reglages',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RejoindreCodeRoute = RejoindreCodeRouteImport.update({
+  id: '/rejoindre/$code',
+  path: '/rejoindre/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/corvees': typeof CorveesRoute
   '/courses': typeof CoursesRoute
   '/reglages': typeof ReglagesRoute
+  '/rejoindre/$code': typeof RejoindreCodeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/corvees': typeof CorveesRoute
   '/courses': typeof CoursesRoute
   '/reglages': typeof ReglagesRoute
+  '/rejoindre/$code': typeof RejoindreCodeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,20 @@ export interface FileRoutesById {
   '/corvees': typeof CorveesRoute
   '/courses': typeof CoursesRoute
   '/reglages': typeof ReglagesRoute
+  '/rejoindre/$code': typeof RejoindreCodeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/corvees' | '/courses' | '/reglages'
+  fullPaths: '/' | '/corvees' | '/courses' | '/reglages' | '/rejoindre/$code'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/corvees' | '/courses' | '/reglages'
-  id: '__root__' | '/' | '/corvees' | '/courses' | '/reglages'
+  to: '/' | '/corvees' | '/courses' | '/reglages' | '/rejoindre/$code'
+  id:
+    | '__root__'
+    | '/'
+    | '/corvees'
+    | '/courses'
+    | '/reglages'
+    | '/rejoindre/$code'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +82,7 @@ export interface RootRouteChildren {
   CorveesRoute: typeof CorveesRoute
   CoursesRoute: typeof CoursesRoute
   ReglagesRoute: typeof ReglagesRoute
+  RejoindreCodeRoute: typeof RejoindreCodeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +115,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReglagesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rejoindre/$code': {
+      id: '/rejoindre/$code'
+      path: '/rejoindre/$code'
+      fullPath: '/rejoindre/$code'
+      preLoaderRoute: typeof RejoindreCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +130,7 @@ const rootRouteChildren: RootRouteChildren = {
   CorveesRoute: CorveesRoute,
   CoursesRoute: CoursesRoute,
   ReglagesRoute: ReglagesRoute,
+  RejoindreCodeRoute: RejoindreCodeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -10,9 +10,6 @@ const TIMEOUT = 15_000;
 export const base = new URL(
   process.argv.find((arg) => /^https?:/.test(arg)) ?? 'http://localhost:5173',
 );
-export const setupCode = process.env.SETUP_CODE ?? 'smoke-setup-code';
-// The auth rate limit counts per IP, so each run claims its own address.
-const clientIp = `192.0.2.${randomBytes(1)[0]}`;
 
 const b64 = (bytes) => Buffer.from(bytes).toString('base64url');
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest();
@@ -112,6 +109,8 @@ export function passkey() {
 }
 
 export function browser() {
+  // The auth rate limit counts per IP, so each scripted browser claims its own address.
+  const clientIp = `192.0.2.${randomBytes(1)[0]}`;
   const cookies = new Map();
   const cookieHeader = () => [...cookies].map(([key, value]) => `${key}=${value}`).join('; ');
 
@@ -190,17 +189,18 @@ export async function socket(client, extraHeaders = {}) {
   };
 }
 
-export async function signUp(name, color) {
+/**
+ * Signs up a scripted member, who either starts a household (`{ householdName }`) or joins one
+ * (`{ inviteCode }`).
+ */
+export async function signUp(name, color, household) {
   const client = browser();
   const key = passkey();
   const options = await client.http('/api/auth/register/options', 'POST', {
-    setupCode,
+    ...household,
     name,
     color,
   });
-  if (options.body?.error === 'household_full') {
-    throw new Error('Local state already holds a household. Reset it as the header explains.');
-  }
   assert.equal(options.status, 200, `${name} gets registration options`);
   assert.equal(options.body.rp.name, 'Colibri');
   assert.equal(options.body.user.name, name, 'the passkey is named after the member');
@@ -215,4 +215,12 @@ export async function signUp(name, color) {
   const me = await client.http('/api/auth/me');
   assert.equal(typeof me.body.userId, 'string', `${name} is signed in`);
   return { client, key, id: me.body.userId, name, color, recoveryCode: verify.body.recoveryCode };
+}
+
+/** The invitation code of `member`'s household, as « Inviter quelqu'un » shows it. */
+export async function inviteCode(member) {
+  const response = await member.client.http('/api/household/invite', 'POST', {});
+  assert.equal(response.status, 200, `${member.name} gets an invitation`);
+  assert.match(response.body.invite.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  return response.body.invite.code;
 }

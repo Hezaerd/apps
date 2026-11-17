@@ -1,5 +1,6 @@
 import type { MemberId } from '../shared/records.ts';
 import type { Home, PushDevice } from './home.ts';
+import { validTimeZone } from './http.ts';
 
 /** Notifications only ever go to the push services of real browsers. */
 const PUSH_HOSTS = [
@@ -36,15 +37,6 @@ function parseDevice(body: unknown): PushDevice | null {
   }
   if (url.protocol !== 'https:' || !knownHost(url.hostname)) return null;
   return { endpoint: subscription.endpoint, p256dh: keys.p256dh, auth: keys.auth };
-}
-
-function validTimeZone(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone !== '';
-  } catch {
-    return false;
-  }
 }
 
 async function readJson(request: Request): Promise<unknown> {

@@ -26,7 +26,10 @@ export function WithAccount({
       </header>
       <div className="prose">
         <p>Colibri partage les corvées de la maison, à tour de rôle.</p>
-        <p className="soft">Crée ton compte ou connecte-toi pour voir les tiennes.</p>
+        <p className="soft">
+          Crée la maison de ta famille, rejoins-la avec un code d'invitation, ou connecte-toi pour
+          voir tes corvées.
+        </p>
       </div>
       <Link to="/reglages" className="primary">
         Créer mon compte ou me connecter

@@ -137,6 +137,7 @@ async function household(t: TestContext, start: number) {
     send: (message: string) => live.push(JSON.parse(message)),
     close() {},
   };
+  const sockets: unknown[] = [socket];
   let ready: Promise<unknown> | undefined;
   const ctx = {
     storage: {
@@ -159,7 +160,7 @@ async function household(t: TestContext, start: number) {
     blockConcurrencyWhile(run: () => Promise<unknown>) {
       ready = run();
     },
-    getWebSockets: () => [socket],
+    getWebSockets: () => sockets,
   };
   const vapid = createECDH('prime256v1');
   vapid.generateKeys();
@@ -221,6 +222,19 @@ async function household(t: TestContext, start: number) {
         .all()
         .map((row) => `${row.endpoint} ${row.member}`),
     sentTo: () => received.map((push) => push.endpoint).toSorted(),
+    /** Opens a caught-up sync socket for `member`, which records how the server closed it. */
+    socketOf(member: MemberId) {
+      const opened = {
+        ...socket,
+        closed: null as [number, string] | null,
+        deserializeAttachment: () => ({ caughtUp: true, memberId: member }),
+        close(code: number, reason: string) {
+          opened.closed = [code, reason];
+        },
+      };
+      sockets.push(opened);
+      return opened;
+    },
   };
   t.after(() => db.close());
   await h.sync(laura, [{ c: 'chores', k: table.id, v: table }]);
@@ -380,4 +394,41 @@ test('fields a schema does not know are not stored', async (t) => {
   const done = { key: today, by: laura, at: 1, extra: 'dropped' };
   await h.sync(laura, [{ c: 'completions', k: today, v: done }]);
   assert.deepEqual(h.stored('completions', today), { key: today, by: laura, at: 1 });
+});
+
+test('removing a member passes on their turns, drops their devices and closes their sockets', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T22:00:00Z'));
+  const solo = { ...table, id: 'solo', rotation: [jules] as Chore['rotation'] };
+  await h.sync(laura, [{ c: 'chores', k: solo.id, v: solo }]);
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  const julesSocket = h.socketOf(jules);
+  const lauraSocket = h.socketOf(laura);
+
+  await h.home.removeMember(jules);
+  await h.settle();
+  assert.equal(h.stored('members', jules), null, 'their name leaves every device');
+  assert.deepEqual((h.stored('chores', table.id) as Chore).rotation, [leo, laura]);
+  assert.deepEqual(
+    (h.stored('chores', solo.id) as Chore).rotation,
+    [jules],
+    'a chore only they did keeps its rotation rather than become invalid',
+  );
+  assert.deepEqual(h.owners(), ['https://push.test/laura-phone laura']);
+  assert.deepEqual(julesSocket.closed, [1008, 'Removed from the household']);
+  assert.equal(lauraSocket.closed, null);
+
+  assert.notEqual(h.alarm(), null, 'reminders are still planned for the others');
+  h.at(Date.parse('2026-11-17T23:30:00Z'));
+  await h.home.alarm();
+  assert.deepEqual(
+    h.received.map(({ endpoint, payload }) => `${endpoint} ${(payload as { url: string }).url}`),
+    ['https://push.test/laura-phone /?open=table%3A2026-11-17'],
+    'the table now turns between Léo and Laura, and Jules’s own chore reminds nobody',
+  );
+
+  const seq = () => (h.db.prepare('select max(s) as s from rows').get() as { s: number }).s;
+  const before = seq();
+  await h.home.removeMember(jules);
+  assert.equal(seq(), before, 'removing them again changes nothing');
 });

@@ -5,7 +5,7 @@ description: Launch an isolated Colibri instance (Vite + Cloudflare Worker + D1 
 
 # Verify Colibri
 
-Colibri is a French-language chore planner PWA for one household. The user touches a phone-sized web UI with two tabs, `Aujourd'hui` (`/`) and `Corvées` (`/corvees`), plus `Réglages` (`/reglages`). Data lives in IndexedDB on the device and syncs over a WebSocket (`/api/sync`) to a Durable Object. The Worker also serves `/api/auth/*` (passkeys), `/api/push/*` and `/api/nudge`.
+Colibri is a French-language chore planner PWA where each household gets its own synced space. The user touches a phone-sized web UI with two tabs, `Aujourd'hui` (`/`) and `Corvées` (`/corvees`), plus `Réglages` (`/reglages`). Data lives in IndexedDB on the device and syncs over a WebSocket (`/api/sync`) to a Durable Object. The Worker also serves `/api/auth/*` (passkeys), `/api/household*` (name, invitation, owner controls), `/api/push/*` and `/api/nudge`.
 
 Every command runs from the repo root. `H` below stands for:
 
@@ -19,7 +19,7 @@ Feature recipes live in [features/README.md](features/README.md). Read the index
 
 1. Install dependencies once per checkout: `pnpm install --frozen-lockfile`.
 2. Start a run: `H up` (default port `5190`; `H up --port 5191` for another). It:
-   - creates `.cloudflare/verify/<run-id>/` with its own `.dev.vars` (a random `SETUP_CODE`, fresh VAPID keys) and an empty `state/`,
+   - creates `.cloudflare/verify/<run-id>/` with its own `.dev.vars` (fresh VAPID keys) and an empty `state/`,
    - applies `migrations/d1` with `cf d1 migrations apply ... --local --persist-to <run>/state`,
    - starts `node node_modules/vite/bin/vite.js --config .claude/skills/verify-colibri/scripts/vite.verify.config.ts --port <port> --strictPort` detached, logging to `<run>/dev.log`,
    - runs `scripts/seed.mts <url>` against that URL only, and records the three members' ids and session cookies in `<run>/run.json`.
@@ -54,6 +54,7 @@ The harness is T3 Code's preview tools against `http://localhost:<port>`.
 
 Seeded household (from `scripts/seed.mts`, dates relative to today):
 
+- Household `La maison`, created by `Laura`, who is its owner. `Jules` and `Léo` joined with its invitation code, which stays live (`H` sessions can read it from `/api/household`).
 - Members: `Laura` (rose), `Jules` (ciel), `Léo` (menthe). The app shows the signed-in member as `Toi`. Only Laura has a push device.
 - Chores: `Vaisselle` (every day 20:00, week turns, **Léo's week** this week; tomorrow is swapped to Laura), `Poubelles` (Mon/Thu 20:00, week turns), `Linge` (Wed/Sun 10:00, week turns), `Nourrir le chat` (08:00 and 18:30), `Mettre la table` (19:30, reminder on), `Salle de bain` (Fri 17:00), `Passer l'aspirateur` (Sat 11:00), `Faire les courses` (Sat, no time). The chore ids are `vaisselle`, `poubelles`, `linge`, `chat`, `table`, `sdb`, `aspi`, `courses`.
 - Completions: every occurrence from the Monday of last week through yesterday is done, except the first occurrence the seed walks yesterday. When that one is Léo's, `À toi hier` shows it as an unticked card (for example `Nourrir le chat 08:00`, so `2 sur 3`). When it is someone else's, its `Les autres` row ends `oublié`. Today only `chat` is done.

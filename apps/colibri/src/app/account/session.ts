@@ -94,7 +94,11 @@ export async function refreshAccount(): Promise<void> {
 type Registration = Parameters<typeof startRegistration>[0]['optionsJSON'];
 type Authentication = Parameters<typeof startAuthentication>[0]['optionsJSON'];
 
-export type SignUp = { setupCode: string; name: string; color: Member['color'] };
+type Profile = { name: string; color: Member['color'] };
+
+/** Signing up either starts a household or joins one with its invitation code. */
+export type SignUp = Profile &
+  ({ householdName: string; timeZone: string } | { inviteCode: string });
 
 /** Creates a passkey, for a new member or to get back into one. Returns the new recovery code. */
 export async function register(code: SignUp | { recoveryCode: string }): Promise<string> {

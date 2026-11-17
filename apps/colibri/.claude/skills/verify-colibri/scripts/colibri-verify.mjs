@@ -14,7 +14,7 @@
  *   down                      stop the instance this helper started and delete its state; keep evidence
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { createECDH, randomBytes } from 'node:crypto';
+import { createECDH } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,12 +90,10 @@ async function up() {
   // Secrets for this run only, read by the Worker through the wrapper config's envDir.
   const vapid = createECDH('prime256v1');
   vapid.generateKeys();
-  const setupCode = `verify-${randomBytes(6).toString('hex')}`;
   const vapidPublicKey = vapid.getPublicKey().toString('base64url');
   fs.writeFileSync(
     path.join(runDir, '.dev.vars'),
     [
-      `SETUP_CODE=${setupCode}`,
       `VAPID_PUBLIC_KEY=${vapidPublicKey}`,
       `VAPID_PRIVATE_KEY=${vapid.getPrivateKey().toString('base64url')}`,
       '',
@@ -151,7 +149,6 @@ async function up() {
     port,
     pid: child.pid,
     head: gitHead(),
-    setupCode,
     vapidPublicKey,
   };
   writeJson(path.join(runDir, 'run.json'), run);
@@ -167,9 +164,7 @@ async function up() {
     fail(`server not ready on ${url}, see ${path.join(runDir, 'dev.log')}`);
   }
 
-  const seed = sh(process.execPath, ['scripts/seed.mts', url], {
-    env: { ...process.env, SETUP_CODE: setupCode },
-  });
+  const seed = sh(process.execPath, ['scripts/seed.mts', url]);
   fs.writeFileSync(path.join(runDir, 'seed.log'), seed.stdout + seed.stderr);
   if (seed.status !== 0) fail(`seed failed, see ${path.join(runDir, 'seed.log')}`);
   run.members = {};

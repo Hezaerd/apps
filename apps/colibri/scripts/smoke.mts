@@ -1,13 +1,12 @@
 /**
- * End-to-end check of passkey accounts and household sync against a running dev server.
+ * End-to-end check of passkey accounts, households and sync against a running dev server.
  *
- * The household holds three members at most, so each run needs empty local state:
- * stop `pnpm dev`, delete `.cloudflare/state`, run `pnpm db:migrate:local`, start `pnpm dev`
- * with `SETUP_CODE=smoke-setup-code` in `.dev.vars`, then run `pnpm smoke`.
+ * Every run starts its own households, so it needs no reset: start `pnpm dev` (or the
+ * verify-colibri instance) and run `pnpm smoke [url]`.
  */
 import assert from 'node:assert/strict';
 
-import { browser, closeSockets, passkey, setupCode, signUp, socket } from './client.mts';
+import { browser, closeSockets, inviteCode, passkey, signUp, socket } from './client.mts';
 
 const memberRow = (member) => ({ id: member.id, name: member.name, color: member.color });
 
@@ -20,24 +19,42 @@ async function main() {
   const signedOut = await anonymous.http('/api/sync');
   assert.equal(signedOut.status, 401, '/api/sync without a session is refused');
   assert.deepEqual(signedOut.body, { error: 'signed_out' });
-  const pushRoutes = ['/api/nudge', '/api/push/subscribe'];
-  const refused = await Promise.all(pushRoutes.map((path) => anonymous.http(path, 'POST', {})));
+  const privateRoutes = ['/api/nudge', '/api/push/subscribe', '/api/household/invite'];
+  const refused = await Promise.all(privateRoutes.map((path) => anonymous.http(path, 'POST', {})));
   assert.deepEqual(
     refused.map((response) => response.status),
-    [401, 401],
-    'nudges and subscriptions without a session are refused',
+    [401, 401, 401],
+    'nudges, subscriptions and invitations without a session are refused',
   );
+  assert.equal((await anonymous.http('/api/household')).status, 401);
+
+  const noZone = await anonymous.http('/api/auth/register/options', 'POST', {
+    householdName: 'Sans fuseau',
+    timeZone: 'Mars/Olympus',
+    name: 'Intrus',
+    color: 'rose',
+  });
+  assert.equal(noZone.status, 400, 'a household needs a real time zone');
 
   const wrong = await anonymous.http('/api/auth/register/options', 'POST', {
-    setupCode: 'definitely-wrong',
+    inviteCode: 'AAAA-AAAA',
     name: 'Intrus',
     color: 'rose',
   });
   assert.equal(wrong.status, 403);
   assert.equal(wrong.body.error, 'wrong_code');
 
-  const a = await signUp('Alice', 'rose');
-  const b = await signUp('Bruno', 'ciel');
+  const a = await signUp('Alice', 'rose', { householdName: 'Smoke A', timeZone: 'Europe/Paris' });
+  const code = await inviteCode(a);
+  const b = await signUp('Bruno', 'ciel', { inviteCode: code.toLowerCase().replace('-', ' ') });
+  assert.equal(await inviteCode(b), code, 'every member shares the same invitation');
+  const info = await b.client.http('/api/household');
+  assert.deepEqual(info.body, {
+    name: 'Smoke A',
+    ownerId: a.id,
+    timeZone: 'Europe/Paris',
+    invite: { code, expiresAt: info.body.invite.expiresAt },
+  });
 
   const socketA = await socket(a.client, { 'X-Colibri-Member': b.id });
   const socketB = await socket(b.client);
@@ -106,7 +123,7 @@ async function main() {
     'B receives nothing from the forged push',
   );
 
-  const c = await signUp('Chloé', 'menthe');
+  const c = await signUp('Chloé', 'menthe', { inviteCode: code });
   const joined = await socketB.next('the new member on B');
   assert.deepEqual(
     joined.rows.map((row) => row.v),
@@ -114,14 +131,23 @@ async function main() {
     'a new member reaches connected devices',
   );
 
-  const fourth = browser();
-  const full = await fourth.http('/api/auth/register/options', 'POST', {
-    setupCode,
-    name: 'Denis',
-    color: 'lilas',
+  await Promise.all(
+    [
+      ['Denis', 'lilas'],
+      ['Emma', 'beurre'],
+      ['Farid', 'peche'],
+    ].map(([name, color]) => signUp(name, color, { inviteCode: code })),
+  );
+  const seventh = await browser().http('/api/auth/register/options', 'POST', {
+    inviteCode: code,
+    name: 'Gaspard',
+    color: 'rose',
   });
-  assert.equal(full.status, 403, 'a fourth member is refused');
-  assert.deepEqual(full.body, { error: 'household_full' });
+  assert.equal(seventh.status, 403, 'a seventh member is refused');
+  assert.deepEqual(seventh.body, { error: 'household_full' });
+  assert.deepEqual((await a.client.http('/api/household/invite', 'POST', {})).body, {
+    error: 'household_full',
+  });
 
   const phone = browser();
   const recover = await phone.http('/api/auth/register/options', 'POST', {
@@ -158,8 +184,73 @@ async function main() {
     undefined,
     'refused rows stay out',
   );
-  assert.equal(caughtUp.cursor, ackSentinel.range.to + 1, 'B catches up on every accepted row');
+  // After the chore came the four members who joined: Chloé, Denis, Emma and Farid.
+  assert.equal(caughtUp.cursor, ackSentinel.range.to + 4, 'B catches up on every accepted row');
   again.close();
+
+  // A second household sees nothing of the first, and cannot act on it.
+  const z = await signUp('Zoé', 'lilas', {
+    householdName: 'Smoke B',
+    timeZone: 'Pacific/Auckland',
+  });
+  const zoneZ = (await z.client.http('/api/household')).body.timeZone;
+  assert.equal(zoneZ, 'Pacific/Auckland', 'each household keeps the zone it was made in');
+  assert.notEqual(await inviteCode(z), code);
+  const socketZ = await socket(z.client);
+  const helloZ = await socketZ.hello(0);
+  assert.deepEqual(
+    helloZ.rows.map((row) => ({ c: row.c, k: row.k })),
+    [{ c: 'members', k: z.id }],
+    'a new household starts with only its own member',
+  );
+  const nudgeZ = await z.client.http('/api/nudge', 'POST', { key: doneKey });
+  assert.equal(nudgeZ.status, 409, "another household's chore cannot be nudged");
+  assert.equal(nudgeZ.body.error, 'unknown_occurrence');
+  const choreZ = { ...chore, rotation: [z.id] };
+  socketZ.send({ t: 'push', id: 1, rows: [{ c: 'chores', k: chore.id, v: choreZ, u: 9000 }] });
+  assert.ok((await socketZ.next('ack of the chore of Z')).range, 'the same chore id is its own');
+
+  // Only the owner revokes, renames and removes, and only within their household.
+  const socketC = await socket(c.client);
+  await socketC.hello(0);
+  const watcher = await socket(b.client);
+  await watcher.hello(0);
+  const notOwner = await b.client.http('/api/household/remove', 'POST', { memberId: c.id });
+  assert.deepEqual(notOwner.body, { error: 'owner_only' });
+  assert.equal((await b.client.http('/api/household/invite/revoke', 'POST', {})).status, 403);
+  const self = await a.client.http('/api/household/remove', 'POST', { memberId: a.id });
+  assert.deepEqual(self.body, { error: 'owner_stays' });
+  const stranger = await a.client.http('/api/household/remove', 'POST', { memberId: z.id });
+  assert.deepEqual(stranger.body, { error: 'unknown_member' });
+  const renamed = await a.client.http('/api/household/rename', 'POST', { name: 'Chez nous' });
+  assert.deepEqual(renamed.body, { name: 'Chez nous' });
+
+  const removed = await a.client.http('/api/household/remove', 'POST', { memberId: c.id });
+  assert.deepEqual(removed.body, { ok: true });
+  const gone = await watcher.next('the removal on B');
+  assert.deepEqual(
+    gone.rows.map((row) => ({ c: row.c, k: row.k, v: row.v })),
+    [{ c: 'members', k: c.id, v: null }],
+    'the removed member leaves every device',
+  );
+  assert.equal((await c.client.http('/api/auth/me')).body.userId, null, 'their session ends');
+  assert.equal((await c.client.http('/api/sync')).status, 401);
+  const stray = browser();
+  const relogin = await stray.http('/api/auth/login/options', 'POST', {});
+  const refusedKey = await stray.http('/api/auth/login/verify', 'POST', {
+    response: c.key.assert(relogin.body),
+  });
+  assert.deepEqual(refusedKey.body, { error: 'unknown_passkey' }, 'their passkey opens nothing');
+
+  const revoked = await a.client.http('/api/household/invite/revoke', 'POST', {});
+  assert.deepEqual(revoked.body, { ok: true });
+  const late = await browser().http('/api/auth/register/options', 'POST', {
+    inviteCode: code,
+    name: 'Hugo',
+    color: 'ciel',
+  });
+  assert.deepEqual(late.body, { error: 'wrong_code' }, 'a revoked invitation opens nothing');
+  for (const open of [socketZ, socketC, watcher]) open.close();
 
   console.log('smoke: passed');
 }
