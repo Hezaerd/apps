@@ -1,0 +1,207 @@
+/* Latin subsets only, bundled so the app renders fully offline. */
+@font-face {
+  font-family: 'Lexend';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('@fontsource-variable/caveat/files/caveat-latin-wght-normal.woff2') format('woff2');
+}
+
+:root {
+  --app-paper: #fffaf5;
+  --app-card: #ffffff;
+  --app-ink: #4a3540;
+  --app-soft: #8a7280;
+  --app-line: #f0e5dd;
+  --rose: #fbd3e2;
+  --rose-ink: #a3416b;
+  --ciel: #d3e8f8;
+  --ciel-ink: #2f6a9a;
+  --menthe: #d3eedf;
+  --menthe-ink: #2f7a52;
+  --lilas: #e3d6f7;
+  --beurre: #fbeec2;
+  --peche: #fddcc8;
+  --late: #c4553f;
+  --font-read: 'Lexend', system-ui, sans-serif;
+  --font-hand: 'Caveat', 'Lexend', cursive;
+  --tap: 44px;
+  --radius: 14px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --press: 120ms;
+  --press-motion: 1;
+  --press-opacity: 1;
+  color-scheme: light;
+  font-family: var(--font-read);
+  font-size: 17px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  color: var(--app-ink);
+  background: var(--app-paper);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+* {
+  scrollbar-width: none;
+}
+::-webkit-scrollbar {
+  display: none;
+}
+html,
+body {
+  overscroll-behavior: none;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+a,
+button,
+label,
+summary {
+  cursor: default;
+}
+a,
+img {
+  -webkit-user-drag: none;
+}
+a,
+button,
+[role='button'],
+label,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+input,
+textarea,
+[contenteditable] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+:focus-visible {
+  outline: 3px solid var(--rose-ink);
+  outline-offset: 2px;
+}
+.shell {
+  min-height: 100dvh;
+  padding: calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 18px)
+    calc(env(safe-area-inset-bottom) + 96px) calc(env(safe-area-inset-left) + 18px);
+}
+.home {
+  max-width: 720px;
+  margin: 0 auto;
+}
+h1 {
+  font-family: var(--font-hand);
+  font-size: 42px;
+  margin: 8px 0;
+}
+p {
+  color: var(--app-soft);
+}
+.tabbar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-around;
+  padding: 10px env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 10px)
+    env(safe-area-inset-left);
+  background: var(--app-paper);
+  border-top: 1px solid var(--app-line);
+}
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--app-soft);
+  min-height: var(--tap);
+}
+.tab > span {
+  font-size: 22px;
+}
+.tab.on {
+  color: var(--app-ink);
+  font-weight: 600;
+}
+.update {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom) + 90px);
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid var(--app-line);
+  border-radius: var(--radius);
+  background: var(--app-card);
+  padding: 12px 18px;
+  min-height: var(--tap);
+  z-index: 10;
+}
+.update-title,
+.update-hint {
+  display: block;
+}
+.update-title {
+  font-weight: 600;
+}
+.update-hint {
+  font-size: 13px;
+  color: var(--app-soft);
+}
+button {
+  transition:
+    scale var(--press) var(--ease-out),
+    opacity var(--press) var(--ease-out);
+}
+button:active {
+  scale: calc(1 - 0.03 * var(--press-motion));
+  opacity: var(--press-opacity);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --press-motion: 0;
+    --press-opacity: 0.7;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
