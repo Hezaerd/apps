@@ -272,6 +272,9 @@ legend {
 .toast {
   position: fixed;
   z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   top: calc(env(safe-area-inset-top) + 10px);
   left: 50%;
   width: min(380px, calc(100vw - 24px));
@@ -299,6 +302,18 @@ legend {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
+}
+.toast-text {
+  flex: 1;
+  min-width: 0;
+}
+.toast-action {
+  flex: none;
+  margin: -8px -6px;
+  padding: 0 6px;
+}
+.toast.on .toast-action {
+  pointer-events: auto;
 }
 
 .title {
@@ -655,6 +670,36 @@ section + section {
   font-size: 11px;
   letter-spacing: -0.02em;
 }
+.swipe {
+  position: relative;
+  overflow: hidden;
+}
+.swipe[data-phase='removing'] {
+  height: 0;
+}
+.swipe-action {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  background: var(--late);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+.swipe-label {
+  display: grid;
+  place-items: center;
+  width: 88px;
+}
+.swipe-content {
+  position: relative;
+  background: var(--bg);
+  touch-action: pan-y;
+}
+.swipe .item:focus-visible {
+  outline-offset: -2px;
+}
 .archived .chore-emoji,
 .archived .chore-members {
   opacity: 0.5;
@@ -672,6 +717,9 @@ section + section {
 }
 .text-button.quiet {
   color: var(--ink2);
+}
+.text-button.danger {
+  color: var(--late);
 }
 .text-button.sent {
   font-weight: 400;
@@ -1061,7 +1109,29 @@ section + section {
   --press-depth: 0.12;
 }
 
+@keyframes swipe-collapse {
+  from {
+    height: var(--swipe-height);
+  }
+  to {
+    height: 0;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .swipe-content,
+  .swipe-label {
+    transition: transform 280ms var(--ease-out);
+  }
+  .swipe[data-phase='dragging'] .swipe-content {
+    transition: none;
+  }
+  .swipe[data-phase='dragging'] .swipe-label {
+    transition-duration: 140ms;
+  }
+  .swipe[data-phase='removing'] {
+    animation: swipe-collapse 240ms var(--ease-out) 200ms backwards;
+  }
   .toast {
     transition:
       translate 420ms var(--ease-out),

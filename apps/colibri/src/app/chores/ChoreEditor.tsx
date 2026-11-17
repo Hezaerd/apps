@@ -7,15 +7,24 @@ import type { Chore, IsoDate, MemberId, Weekday } from '../../shared/records.ts'
 import { shiftWeekOwner, weekOwnerOf } from '../../shared/rotation.ts';
 import { EMOJIS } from '../../shared/suggestions.ts';
 import type { HomeData } from '../data/db.ts';
-import { saveChore } from '../data/household.ts';
+import { deleteChore, saveChore } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { displayName, toneOf } from '../ui/bits.tsx';
 import { DAY_NAMES, slotLabel, WEEK_ORDER } from '../ui/format.ts';
 import { Sheet, SheetClose, SheetTitle } from '../ui/Sheet.tsx';
+import { showToast } from '../ui/Toast.tsx';
 
 export type EditorTarget = { kind: 'new'; id: string } | { kind: 'edit'; chore: Chore };
 
 export const newChoreId = (): string => crypto.randomUUID();
+
+export function deleteWithUndo(data: HomeData, chore: Chore): void {
+  deleteChore(data, chore.id);
+  showToast('Corvée supprimée', chore.title, {
+    label: 'Annuler',
+    run: () => saveChore(data, chore),
+  });
+}
 
 const DAY_LETTERS: Record<Weekday, string> = {
   0: 'D',
@@ -323,6 +332,18 @@ function ChoreForm({
               }}
             >
               {editing.archived ? 'Désarchiver' : 'Archiver'}
+            </button>
+          )}
+          {editing && (
+            <button
+              type="button"
+              className="text-button danger"
+              onClick={() => {
+                onClose();
+                deleteWithUndo(data, editing);
+              }}
+            >
+              Supprimer
             </button>
           )}
         </div>

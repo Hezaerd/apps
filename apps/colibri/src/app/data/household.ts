@@ -87,3 +87,8 @@ export function saveChore(data: HomeData, chore: Chore): void {
     delete (draft as Chore & { time?: string }).time;
   });
 }
+
+/** Only the chore row goes: its completions, overrides and nudges stay, so undoing brings them back. */
+export function deleteChore(data: HomeData, id: string): void {
+  if (data.chores.has(id)) data.chores.delete(id);
+}

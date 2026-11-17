@@ -11,7 +11,8 @@ import type { HouseholdView } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
 import { Avatar, displayName } from '../ui/bits.tsx';
 import { daysLabel } from '../ui/format.ts';
-import { ChoreEditor, newChoreId } from './ChoreEditor.tsx';
+import { SwipeRow } from '../ui/SwipeRow.tsx';
+import { ChoreEditor, deleteWithUndo, newChoreId } from './ChoreEditor.tsx';
 import type { EditorTarget } from './ChoreEditor.tsx';
 
 export function ChoresPage() {
@@ -86,7 +87,14 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
       {active.length > 0 && (
         <ul className="list">
           {active.map((chore) => (
-            <ChoreRow key={chore.id} home={home} chore={chore} today={today} onOpen={setTarget} />
+            <ChoreRow
+              key={chore.id}
+              home={home}
+              data={data}
+              chore={chore}
+              today={today}
+              onOpen={setTarget}
+            />
           ))}
         </ul>
       )}
@@ -96,7 +104,14 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
           <summary>Archivées ({archived.length})</summary>
           <ul className="list">
             {archived.map((chore) => (
-              <ChoreRow key={chore.id} home={home} chore={chore} today={today} onOpen={setTarget} />
+              <ChoreRow
+                key={chore.id}
+                home={home}
+                data={data}
+                chore={chore}
+                today={today}
+                onOpen={setTarget}
+              />
             ))}
           </ul>
         </details>
@@ -115,11 +130,13 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
 
 function ChoreRow({
   home,
+  data,
   chore,
   today,
   onOpen,
 }: {
   home: HouseholdView;
+  data: HomeData;
   chore: Chore;
   today: IsoDate;
   onOpen: (target: EditorTarget) => void;
@@ -133,7 +150,7 @@ function ChoreRow({
     .filter(Boolean)
     .join(', ');
   return (
-    <li>
+    <SwipeRow label={`Supprimer ${chore.title}`} onDelete={() => deleteWithUndo(data, chore)}>
       <button
         type="button"
         className="item chore-item"
@@ -153,7 +170,7 @@ function ChoreRow({
           ))}
         </span>
       </button>
-    </li>
+    </SwipeRow>
   );
 }
 
