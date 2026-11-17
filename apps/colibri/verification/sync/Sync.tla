@@ -30,6 +30,7 @@ CONSTANTS
   MaxEdits,     \* bound: local edits, all devices together
   MaxConnects,  \* bound: sockets opened, all devices together
   MaxServerWrites, \* bound: server writes (upsertMember, nudge)
+  MaxServerEdits, \* bound: server edits of rows devices write (removeMember)
   FreshEdits,   \* TRUE: every edit writes contents no edit of that row wrote before
   StartOnline   \* TRUE: every device starts connected and caught up
 
@@ -47,7 +48,8 @@ VARIABLES
   c2s,      \* <<messages device -> server>> per socket, FIFO
   s2c,      \* <<messages server -> device>> per socket, FIFO
   hist      \* history and bounds, read by no code step:
-            \*   edits, swrites: local edits and server writes so far
+            \*   edits, swrites, sedits: local edits, server writes and
+            \*   server edits of device rows so far
             \*   newestT[k]: time of the newest edit of row k, or -1
             \*   newestV[k]: contents of the edits of row k made at newestT[k]
             \*   written[k]: contents that edits of row k have written
@@ -74,18 +76,21 @@ Skew(d) == IF d = Ahead THEN AheadBy ELSE 0
 
 \* code: RowMeta. `has` is FALSE where `meta.get(key)` is undefined; hash
 \* NoHash is `hash: null`, a row the server never had from this device.
+\* `at` is `serverAt`, the time of the version the server holds.
 NoHash == "nohash"
-NoMeta == [has |-> FALSE, hash |-> NoHash, upd |-> 0]
-MetaOf(h, u) == [has |-> TRUE, hash |-> h, upd |-> u]
+NoMeta == [has |-> FALSE, hash |-> NoHash, upd |-> 0, at |-> 0]
+Meta(h, u, a) == [has |-> TRUE, hash |-> h, upd |-> u, at |-> a]
+\* The server's version, as the device now holds it.
+MetaOf(h, u) == Meta(h, u, u)
 Upd(m) == IF m.has THEN m.upd ELSE 0  \* code: meta.get(key)?.updatedAt ?? 0
 
 \* code: isDirty in rows.ts
-IsDirty(m, h) == IF m.has THEN m.hash # h ELSE h # Del
+IsDirty(m, h) == IF m.has THEN m.hash # h \/ m.upd > m.at ELSE h # Del
 
 \* code: mergeRemote in rows.ts
 Merge(m, lh, rh, ru) ==
-  IF lh = rh THEN "same"
-  ELSE IF IsDirty(m, lh) /\ Upd(m) > ru THEN "keep-local"
+  IF IsDirty(m, lh) /\ Upd(m) > ru THEN "keep-local"
+  ELSE IF lh = rh THEN "same"
   ELSE "take-remote"
 
 NoFlight == [id |-> None, sent |-> [k \in {} |-> Del]]
@@ -124,7 +129,8 @@ PushMsg(D) ==
    rows |-> [k \in D.dirty |-> [v |-> D.local[k], u |-> Upd(D.meta[k])]]]
 AfterPush(D) ==
   IF CanPush(D)
-  THEN [D EXCEPT !.inflight = [id |-> D.nextId, sent |-> [k \in D.dirty |-> D.local[k]]],
+  THEN [D EXCEPT !.inflight = [id |-> D.nextId,
+                                sent |-> [k \in D.dirty |-> [h |-> D.local[k], u |-> Upd(D.meta[k])]]],
                  !.nextId = @ + 1]
   ELSE D
 
@@ -138,7 +144,7 @@ AckMeta(D, m) ==
   LET sent == D.inflight.sent
       ok == DOMAIN sent \ DOMAIN m.newer
       meta2 == [k \in AllKeys |->
-                  IF k \in ok THEN MetaOf(sent[k], Upd(D.meta[k])) ELSE D.meta[k]]
+                  IF k \in ok THEN Meta(sent[k].h, Upd(D.meta[k]), sent[k].u) ELSE D.meta[k]]
       dirty2 == (D.dirty \ ok) \cup {k \in ok : IsDirty(meta2[k], D.local[k])}
   IN [D EXCEPT !.meta = meta2, !.dirty = dirty2, !.inflight = NoFlight]
 
@@ -216,6 +222,7 @@ Init ==
   /\ s2c = IF StartOnline THEN [n \in Online |-> <<>>] ELSE <<>>
   /\ hist = [edits   |-> 0,
              swrites |-> 0,
+             sedits  |-> 0,
              newestT |-> [k \in DeviceKeys |-> -1],
              newestV |-> [k \in DeviceKeys |-> {}],
              written |-> [k \in DeviceKeys |-> {}]]
@@ -227,7 +234,7 @@ TimePasses ==
   /\ UNCHANGED <<dev, srv, seq, socks, gone, c2s, s2c, hist>>
 
 \* code: a write to a pushed collection, then onLocalChanges.
-\* A write back to the version the server holds (per meta) is not stamped.
+\* Every edit is stamped, also one back to the contents the server holds.
 DeviceEdits(d, k, val) ==
   LET D == dev[d]
       t == Max(now + Skew(d), D.clock + 1)  \* code: clock()
@@ -236,13 +243,12 @@ DeviceEdits(d, k, val) ==
   /\ hist.edits < MaxEdits
   /\ val # D.local[k]
   /\ FreshEdits => val \notin hist.written[k]
-  /\ dev' = [dev EXCEPT ![d] =
-               IF known.has /\ known.hash = val
-               THEN [D EXCEPT !.local[k] = val, !.dirty = @ \ {k}]
-               ELSE [D EXCEPT !.local[k] = val,
-                              !.meta[k] = MetaOf(known.hash, t),
-                              !.dirty = @ \cup {k},
-                              !.clock = t]]
+  /\ LET m == Meta(known.hash, t, known.at) IN
+     dev' = [dev EXCEPT ![d] =
+               [D EXCEPT !.local[k] = val,
+                         !.meta[k] = m,
+                         !.dirty = IF IsDirty(m, val) THEN @ \cup {k} ELSE @ \ {k},
+                         !.clock = t]]
   \* history: the newest edit of each row, by the time its device gave it
   /\ hist' = [hist EXCEPT
                 !.edits = @ + 1,
@@ -357,6 +363,25 @@ ServerWrites(k, val) ==
   /\ hist' = [hist EXCEPT !.swrites = @ + 1]
   /\ UNCHANGED <<now, dev, socks, gone, c2s>>
 
+\* code: removeMember(): commit(rows, null, null) on live chores, with the
+\* member taken out of their rotation. An edit like any other, at the server's
+\* time; the closed sockets are DeviceLosesSocket.
+ServerEditsRow(k, val) ==
+  LET u == Max(now, srv[k].u + 1) IN
+  /\ hist.sedits < MaxServerEdits
+  /\ srv[k].has /\ srv[k].v # Del /\ srv[k].v # val
+  /\ LET st == Commit(k :> [v |-> val, u |-> u]) IN
+     /\ srv' = st.srv
+     /\ seq' = st.seq
+     /\ s2c' = Broadcast(st, None, s2c)
+  /\ hist' = [hist EXCEPT
+                !.sedits = @ + 1,
+                !.newestT[k] = Max(@, u),
+                !.newestV[k] = IF u > hist.newestT[k] THEN {val}
+                               ELSE IF u = hist.newestT[k] THEN @ \cup {val} ELSE @,
+                !.written[k] = @ \cup {val}]
+  /\ UNCHANGED <<now, dev, socks, gone, c2s>>
+
 \* Socket ids. A constant range, so that TLC names each server step in traces.
 Sockets == 1..Max(MaxConnects, Cardinality(Devices))
 
@@ -371,6 +396,7 @@ Next ==
   \/ \E n \in Sockets : ServerHandlesPush(n)
   \/ \E n \in Sockets : ServerDropsSocket(n)
   \/ \E k \in ServerKeys, val \in Vals : ServerWrites(k, val)
+  \/ \E k \in DeviceKeys, val \in Vals : ServerEditsRow(k, val)
 
 Spec == Init /\ [][Next]_vars
 

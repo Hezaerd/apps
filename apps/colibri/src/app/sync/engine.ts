@@ -62,7 +62,10 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
 
   let running = true;
   let socket: WebSocket | undefined;
-  let inflight: { id: number; sent: Map<string, string> } | undefined;
+  /** For each row in flight: the hash and the time that were sent. */
+  let inflight: { id: number; sent: Map<string, { hash: string; at: number }> } | undefined;
+  /** The row `applyRemote` is writing. Its change event comes back synchronously, and is no edit. */
+  let applying: string | undefined;
   let nextPushId = 1;
   let lastClock = 0;
   let retryDelay = 1000;
@@ -102,7 +105,7 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
       for (const [id] of collection.entries()) {
         const key = metaKey(name, String(id));
         // A row the engine never saw change has an unknown age: it must not override the server.
-        if (!meta.has(key)) setMeta(key, { hash: null, updatedAt: 0 });
+        if (!meta.has(key)) setMeta(key, { hash: null, updatedAt: 0, serverAt: 0 });
         track(key);
       }
     }
@@ -119,15 +122,15 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
   ): void {
     for (const change of changes) {
       const key = metaKey(name, String(change.key));
-      const hash = change.type === 'delete' ? DELETED : hashRow(change.value);
+      if (key === applying) continue;
+      // Every edit gets its own time, also one back to the contents the server holds.
       const known = meta.get(key);
-      // Rows written by `applyRemote` arrive here too; their meta already matches, so they stay clean.
-      if (known?.hash === hash) {
-        dirty.delete(key);
-        continue;
-      }
-      setMeta(key, { hash: known?.hash ?? null, updatedAt: clock() });
-      dirty.add(key);
+      setMeta(key, {
+        hash: known?.hash ?? null,
+        updatedAt: clock(),
+        serverAt: known ? (known.serverAt ?? known.updatedAt) : 0,
+      });
+      track(key);
     }
     reportPending();
     pushTimer ??= setTimeout(() => {
@@ -145,22 +148,27 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
       const decision = mergeRemote(meta.get(key), localHash(key), remoteHash, row.u);
       if (decision === 'keep-local') continue;
 
-      setMeta(key, { hash: remoteHash, updatedAt: row.u });
+      setMeta(key, { hash: remoteHash, updatedAt: row.u, serverAt: row.u });
       dirty.delete(key);
       if (decision === 'same') continue;
 
       const value = row.v;
-      if (value === null) {
-        if (collection.has(row.k)) collection.delete(row.k);
-      } else if (collection.has(row.k)) {
-        collection.update(row.k, (draft) => {
-          for (const field of Object.keys(draft)) {
-            if (!field.startsWith('$') && !(field in value)) delete draft[field];
-          }
-          Object.assign(draft, value);
-        });
-      } else {
-        collection.insert(value);
+      applying = key;
+      try {
+        if (value === null) {
+          if (collection.has(row.k)) collection.delete(row.k);
+        } else if (collection.has(row.k)) {
+          collection.update(row.k, (draft) => {
+            for (const field of Object.keys(draft)) {
+              if (!field.startsWith('$') && !(field in value)) delete draft[field];
+            }
+            Object.assign(draft, value);
+          });
+        } else {
+          collection.insert(value);
+        }
+      } finally {
+        applying = undefined;
       }
     }
     reportPending();
@@ -174,18 +182,14 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
     if (socket?.readyState !== WebSocket.OPEN || inflight || dirty.size === 0) return;
 
     const rows: SyncRow[] = [];
-    const sent = new Map<string, string>();
+    const sent = new Map<string, { hash: string; at: number }>();
     for (const key of dirty) {
       if (rows.length === PUSH_BATCH) break;
       const [collection, id] = splitKey(key);
       const row = pushed[collection]?.get(id);
-      rows.push({
-        c: collection,
-        k: id,
-        v: row ? plainRow(row) : null,
-        u: meta.get(key)?.updatedAt ?? 0,
-      });
-      sent.set(key, row ? hashRow(row) : DELETED);
+      const at = meta.get(key)?.updatedAt ?? 0;
+      rows.push({ c: collection, k: id, v: row ? plainRow(row) : null, u: at });
+      sent.set(key, { hash: row ? hashRow(row) : DELETED, at });
     }
 
     inflight = { id: nextPushId, sent };
@@ -209,9 +213,9 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
 
     if (message.id !== inflight?.id) return;
     const refused = new Set(message.newer.map((row) => metaKey(row.c, row.k)));
-    for (const [key, hash] of inflight.sent) {
+    for (const [key, { hash, at }] of inflight.sent) {
       if (refused.has(key)) continue;
-      setMeta(key, { hash, updatedAt: meta.get(key)?.updatedAt ?? 0 });
+      setMeta(key, { hash, updatedAt: meta.get(key)?.updatedAt ?? 0, serverAt: at });
       track(key);
     }
     inflight = undefined;
