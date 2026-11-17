@@ -1248,3 +1248,83 @@ section + section {
 .slot-time .input {
   width: 100%;
 }
+.grocery-modes {
+  margin-bottom: 22px;
+}
+.grocery-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.grocery-entry .input {
+  flex: 1;
+  min-width: 0;
+}
+.grocery-aisle-chip {
+  display: inline-flex;
+  max-width: 100%;
+  margin-top: 8px;
+}
+.grocery-aisle-chip select {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 13px;
+}
+.grocery-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.grocery-section-head .lbl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.grocery-section-head .text-button {
+  flex: none;
+}
+.grocery-row {
+  padding: 0;
+}
+.grocery-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.grocery-row .avatar,
+.grocery-section-head .avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+  letter-spacing: -0.02em;
+}
+.grocery-cart .what {
+  color: var(--ink3);
+  text-decoration: line-through;
+}
+.grocery-progress,
+.grocery-add {
+  margin-bottom: 26px;
+}
+.grocery-progress .text-button {
+  display: flex;
+}
+.grocery-matches {
+  margin-top: 12px;
+}
+.grocery-finish {
+  width: 100%;
+  margin-top: 26px;
+}

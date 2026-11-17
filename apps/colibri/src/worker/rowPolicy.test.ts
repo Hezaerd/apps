@@ -85,3 +85,18 @@ test('a refused row is answered with what the server holds, so the device takes 
   assert.deepEqual(older, { ...stored, u: 5000 });
   assert.equal(mergeRemote(dirty, local, hashRow(stored.v), older.u), 'take-remote');
 });
+test('any member may edit groceries and assign claims, with matching keys', () => {
+  for (const row of [
+    {
+      c: 'groceries',
+      k: 'lait',
+      v: { id: 'lait', name: 'Lait', aisle: 'frais', status: 'needed', by: laura },
+      u: 1,
+    },
+    { c: 'claims', k: 'frais', v: { aisle: 'frais', by: laura }, u: 1 },
+  ]) {
+    assert.equal(refusalOf(row, leo), null);
+    assert.equal(refusalOf(row, laura), null);
+    assert.equal(refusalOf({ ...row, k: 'wrong' }, leo), 'wrong_key');
+  }
+});

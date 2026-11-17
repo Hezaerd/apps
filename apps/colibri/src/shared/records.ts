@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { aisleIdSchema } from './groceries.ts';
+
 export const memberIdSchema = z.string().min(1).brand<'MemberId'>();
 export type MemberId = z.infer<typeof memberIdSchema>;
 
@@ -103,6 +105,22 @@ export const completionSchema = z.object({
 });
 export type Completion = z.infer<typeof completionSchema>;
 
+export const grocerySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(80),
+  aisle: aisleIdSchema,
+  qty: z.string().min(1).max(30).optional(),
+  status: z.enum(['needed', 'cart', 'stocked']),
+  by: memberIdSchema,
+});
+export type Grocery = z.infer<typeof grocerySchema>;
+
+export const claimSchema = z.object({
+  aisle: aisleIdSchema,
+  by: memberIdSchema,
+});
+export type Claim = z.infer<typeof claimSchema>;
+
 /** The latest « Relancer » of an occurrence. Only the server writes it, so nobody can forge one. */
 export const nudgeSchema = z.object({
   key: occurrenceKeySchema,
@@ -117,6 +135,8 @@ export type Nudge = z.infer<typeof nudgeSchema>;
  * (`member`), or only the member the row names in `by` (`author`).
  */
 export const COLLECTIONS = {
+  groceries: { schema: grocerySchema, key: 'id', writer: 'member' },
+  claims: { schema: claimSchema, key: 'aisle', writer: 'member' },
   members: { schema: memberSchema, key: 'id', writer: 'server' },
   chores: { schema: choreSchema, key: 'id', writer: 'member' },
   overrides: { schema: overrideSchema, key: 'key', writer: 'author' },

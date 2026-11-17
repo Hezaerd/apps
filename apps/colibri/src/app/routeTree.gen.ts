@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CorveesRouteImport } from './routes/corvees'
+import { Route as CoursesRouteImport } from './routes/courses'
 import { Route as ReglagesRouteImport } from './routes/reglages'
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const CorveesRoute = CorveesRouteImport.update({
   path: '/corvees',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CoursesRoute = CoursesRouteImport.update({
+  id: '/courses',
+  path: '/courses',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReglagesRoute = ReglagesRouteImport.update({
   id: '/reglages',
   path: '/reglages',
@@ -32,30 +38,34 @@ const ReglagesRoute = ReglagesRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/corvees': typeof CorveesRoute
+  '/courses': typeof CoursesRoute
   '/reglages': typeof ReglagesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/corvees': typeof CorveesRoute
+  '/courses': typeof CoursesRoute
   '/reglages': typeof ReglagesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/corvees': typeof CorveesRoute
+  '/courses': typeof CoursesRoute
   '/reglages': typeof ReglagesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/corvees' | '/reglages'
+  fullPaths: '/' | '/corvees' | '/courses' | '/reglages'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/corvees' | '/reglages'
-  id: '__root__' | '/' | '/corvees' | '/reglages'
+  to: '/' | '/corvees' | '/courses' | '/reglages'
+  id: '__root__' | '/' | '/corvees' | '/courses' | '/reglages'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CorveesRoute: typeof CorveesRoute
+  CoursesRoute: typeof CoursesRoute
   ReglagesRoute: typeof ReglagesRoute
 }
 
@@ -75,6 +85,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CorveesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/courses': {
+      id: '/courses'
+      path: '/courses'
+      fullPath: '/courses'
+      preLoaderRoute: typeof CoursesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reglages': {
       id: '/reglages'
       path: '/reglages'
@@ -88,6 +105,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CorveesRoute: CorveesRoute,
+  CoursesRoute: CoursesRoute,
   ReglagesRoute: ReglagesRoute,
 }
 export const routeTree = rootRouteImport

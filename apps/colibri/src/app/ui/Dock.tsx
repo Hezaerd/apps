@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 const TABS = [
   { to: '/', label: "Aujourd'hui" },
   { to: '/corvees', label: 'Corvées' },
+  { to: '/courses', label: 'Courses' },
 ] as const;
 
 export function Dock() {

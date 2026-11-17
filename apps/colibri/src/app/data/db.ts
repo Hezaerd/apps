@@ -3,6 +3,8 @@ import { createCollection, createIndexedDB, indexedDBCollectionOptions } from '@
 import { COLLECTIONS } from '../../shared/records.ts';
 import type {
   Chore,
+  Grocery,
+  Claim,
   CollectionName,
   Completion,
   Member,
@@ -17,10 +19,16 @@ async function createHomeData(userId: string) {
   // the other's. Adding a store means bumping `version`.
   const db = await createIndexedDB({
     name: `colibri-${userId}`,
-    version: 2,
+    version: 3,
     stores: Object.keys(COLLECTIONS) as CollectionName[],
   });
   return {
+    groceries: createCollection(
+      indexedDBCollectionOptions<Grocery>({ db, name: 'groceries', getKey: (row) => row.id }),
+    ),
+    claims: createCollection(
+      indexedDBCollectionOptions<Claim>({ db, name: 'claims', getKey: (row) => row.aisle }),
+    ),
     members: createCollection(
       indexedDBCollectionOptions<Member>({ db, name: 'members', getKey: (row) => row.id }),
     ),
