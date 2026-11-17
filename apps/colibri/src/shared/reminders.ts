@@ -100,25 +100,27 @@ export function planReminders(
   const pending: Reminder[] = [];
 
   for (const chore of home.chores) {
-    const { time } = chore;
-    if (!chore.remind || time === undefined || chore.archived) continue;
-    const start = chore.start > firstDay ? chore.start : firstDay;
-    for (let offset = 0; offset < HORIZON_DAYS; offset += 1) {
-      const day = addDays(start, offset);
-      if (!occursOn(chore, day)) continue;
-      const at = zonedTime(day, time, timeZone);
-      if (at <= from) continue;
-      const occurrence = occurrenceOf(home, chore, day);
-      if (!occurrence || occurrence.completion || !members.has(occurrence.assignee)) continue;
-      pending.push({
-        at,
-        key: occurrence.key,
-        to: occurrence.assignee,
-        title: `${chore.emoji} ${chore.title}`,
-        body: `C'est ton tour · ${time}`,
-        url: `/?open=${encodeURIComponent(occurrence.key)}`,
-      });
-      if (at > now) break;
+    if (!chore.remind || chore.archived) continue;
+    for (const [slot, time] of chore.times.entries()) {
+      if (time === null) continue;
+      const start = chore.start > firstDay ? chore.start : firstDay;
+      for (let offset = 0; offset < HORIZON_DAYS; offset += 1) {
+        const day = addDays(start, offset);
+        if (!occursOn(chore, day)) continue;
+        const at = zonedTime(day, time, timeZone);
+        if (at <= from) continue;
+        const occurrence = occurrenceOf(home, chore, day, slot);
+        if (!occurrence || occurrence.completion || !members.has(occurrence.assignee)) continue;
+        pending.push({
+          at,
+          key: occurrence.key,
+          to: occurrence.assignee,
+          title: `${chore.emoji} ${chore.title}`,
+          body: `C'est ton tour · ${time}`,
+          url: `/?open=${encodeURIComponent(occurrence.key)}`,
+        });
+        if (at > now) break;
+      }
     }
   }
 

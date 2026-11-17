@@ -12,7 +12,7 @@ export function occursOn(chore: Chore, date: IsoDate): boolean {
   return date >= chore.start && chore.days.includes(weekdayOf(date));
 }
 
-export function occurrenceIndex(chore: Chore, date: IsoDate): number {
+export function occurrenceIndex(chore: Chore, date: IsoDate, slot = 0): number {
   if (!occursOn(chore, date)) return -1;
   const elapsed = (utcTime(date) - utcTime(chore.start)) / DAY_MS;
   const weeks = Math.floor(elapsed / 7);
@@ -20,18 +20,19 @@ export function occurrenceIndex(chore: Chore, date: IsoDate): number {
   const startDay = weekdayOf(chore.start);
   const days = [...new Set(chore.days)];
   const partial = days.filter((day) => (day - startDay + 7) % 7 <= remainder).length;
-  return weeks * days.length + partial - 1;
+  return (weeks * days.length + partial - 1) * chore.times.length + slot;
 }
 
-export function occurrenceKey(choreId: string, date: IsoDate): OccurrenceKey {
-  return parseOccurrenceKey(`${choreId}:${date}`);
+export function occurrenceKey(choreId: string, date: IsoDate, slot = 0): OccurrenceKey {
+  return parseOccurrenceKey(`${choreId}:${date}${slot === 0 ? '' : `:${slot}`}`);
 }
 
 /** Whose turn the rotation gives on `date`, before any swap. */
-export function turnOf(chore: Chore, date: IsoDate): MemberId | undefined {
-  if (!occursOn(chore, date)) return undefined;
+export function turnOf(chore: Chore, date: IsoDate, slot = 0): MemberId | undefined {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= chore.times.length || !occursOn(chore, date))
+    return undefined;
   if (chore.turns === 'week') return weekOwnerOf(chore, date);
-  const index = occurrenceIndex(chore, date);
+  const index = occurrenceIndex(chore, date, slot);
   return chore.rotation[index % chore.rotation.length];
 }
 
@@ -39,17 +40,18 @@ export function assigneeOf(
   chore: Chore,
   date: IsoDate,
   overrides: ReadonlyMap<OccurrenceKey, Override>,
+  slot = 0,
 ): MemberId | undefined {
-  const turn = turnOf(chore, date);
+  const turn = turnOf(chore, date, slot);
   if (turn === undefined) return undefined;
-  return overrides.get(occurrenceKey(chore.id, date))?.assignee ?? turn;
+  return overrides.get(occurrenceKey(chore.id, date, slot))?.assignee ?? turn;
 }
 
 export function choresOn(chores: readonly Chore[], date: IsoDate): Chore[] {
   return chores
     .filter((chore) => !chore.archived && occursOn(chore, date))
     .toSorted((a, b) => {
-      const time = (a.time ?? '24:00').localeCompare(b.time ?? '24:00');
+      const time = (a.times[0] ?? '24:00').localeCompare(b.times[0] ?? '24:00');
       return time || a.title.localeCompare(b.title, 'fr');
     });
 }

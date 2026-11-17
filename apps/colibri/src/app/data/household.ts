@@ -81,6 +81,6 @@ export function saveChore(data: HomeData, chore: Chore): void {
   }
   data.chores.update(row.id, (draft) => {
     Object.assign(draft, row);
-    if (row.time === undefined) delete draft.time;
+    delete (draft as Chore & { time?: string }).time;
   });
 }

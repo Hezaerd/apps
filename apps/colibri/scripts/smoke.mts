@@ -86,6 +86,7 @@ async function main() {
   const chore = {
     id: 'vaisselle',
     title: 'Vaisselle',
+    times: [null],
     emoji: '🍽️',
     days: [0, 1, 2, 3, 4, 5, 6],
     start: '2030-01-01',

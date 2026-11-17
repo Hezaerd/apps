@@ -22,7 +22,7 @@ const table: Chore = {
   days: [0, 1, 2, 3, 4, 5, 6],
   start: '2026-11-02' as Chore['start'],
   rotation: [leo, jules, laura],
-  time: '19:30',
+  times: ['19:30'],
   remind: true,
   archived: false,
 };

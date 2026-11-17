@@ -31,7 +31,7 @@ const vaisselle = chore({
   title: 'Vaisselle',
   turns: 'week',
   rotation: [laura, jules, leo],
-  time: '20:00',
+  times: ['20:00'],
 });
 const poubelles = chore({
   id: 'poubelles',
@@ -39,15 +39,20 @@ const poubelles = chore({
   turns: 'week',
   days: [1, 4],
   rotation: [jules, leo],
-  time: '20:00',
+  times: ['20:00'],
 });
 const table = chore({
   id: 'table',
   title: 'Mettre la table',
   rotation: [leo, laura, jules],
-  time: '19:30',
+  times: ['19:30'],
 });
-const chat = chore({ id: 'chat', title: 'Nourrir le chat', rotation: [jules, leo], time: '08:00' });
+const chat = chore({
+  id: 'chat',
+  title: 'Nourrir le chat',
+  rotation: [jules, leo],
+  times: ['08:00'],
+});
 const aspi = chore({ id: 'aspi', title: 'Aspirateur', days: [6], rotation: [leo] });
 const vieux = chore({ id: 'vieux', title: 'Vieux', rotation: [leo], archived: true });
 
@@ -69,7 +74,7 @@ test('the roster puts my week first and lines each day up from Monday', () => {
       ['poubelles', jules],
     ],
   );
-  const days = plan.roster[1]!.days.map((occurrence) => occurrence?.date ?? null);
+  const days = plan.roster[1]!.days.map((occurrence) => occurrence[0]?.date ?? null);
   assert.deepEqual(days, ['2026-11-16', null, null, '2026-11-19', null, null, null]);
 });
 
@@ -95,18 +100,18 @@ test('a swapped day keeps the week owner on the line and the swapped-in member o
   const plan = weekPlan(household(undefined, [{ key, assignee: laura, by: leo }]), day, leo);
   const line = plan.roster[0]!;
   assert.equal(line.owner, leo);
-  assert.equal(line.days[1]?.assignee, laura);
-  assert.equal(line.days[2]?.assignee, leo);
-  assert.deepEqual(turnNote(line.days[1]!, laura), { kind: 'instead-of', member: leo });
+  assert.equal(line.days[1][0]?.assignee, laura);
+  assert.equal(line.days[2][0]?.assignee, leo);
+  assert.deepEqual(turnNote(line.days[1][0]!, laura), { kind: 'instead-of', member: leo });
 });
 
 test('the turn note counts the days of my week, and names theirs otherwise', () => {
   const plan = weekPlan(household(), date('2026-11-16'), leo);
   const [mine, theirs] = plan.roster;
-  assert.deepEqual(turnNote(mine!.days[1]!, leo), { kind: 'my-week', day: 2, of: 7 });
-  assert.deepEqual(turnNote(theirs!.days[3]!, leo), { kind: 'their-week' });
-  assert.deepEqual(turnNote(theirs!.days[3]!, jules), { kind: 'my-week', day: 2, of: 2 });
-  assert.equal(turnNote(plan.turns[0]!.days[0]!, leo), undefined);
+  assert.deepEqual(turnNote(mine!.days[1][0]!, leo), { kind: 'my-week', day: 2, of: 7 });
+  assert.deepEqual(turnNote(theirs!.days[3][0]!, leo), { kind: 'their-week' });
+  assert.deepEqual(turnNote(theirs!.days[3][0]!, jules), { kind: 'my-week', day: 2, of: 2 });
+  assert.equal(turnNote(plan.turns[0]!.days[0][0]!, leo), undefined);
 });
 
 test('a week-turn chore that starts mid-week counts only its days from the start', () => {
@@ -130,7 +135,7 @@ test('the timeline keeps time order and sets untimed chores apart', () => {
 test('the now line sits after every chore at or before the clock', () => {
   const { timed } = dayTimeline(household(), date('2026-11-16'));
   assert.deepEqual(
-    timed.map((occurrence) => occurrence.chore.time),
+    timed.map((occurrence) => occurrence.time),
     ['08:00', '19:30', '20:00', '20:00'],
   );
   assert.equal(nowIndex(timed, '07:59'), 0);

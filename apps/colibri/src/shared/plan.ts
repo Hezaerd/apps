@@ -1,5 +1,13 @@
-import { parseIsoDate } from './records.ts';
-import type { Chore, Completion, IsoDate, MemberId, OccurrenceKey, Override } from './records.ts';
+import { parseIsoDate, parseOccurrenceKey } from './records.ts';
+import type {
+  Chore,
+  Clock,
+  Completion,
+  IsoDate,
+  MemberId,
+  OccurrenceKey,
+  Override,
+} from './records.ts';
 import { choresOn, occurrenceKey, turnOf } from './rotation.ts';
 
 export interface Household {
@@ -11,6 +19,8 @@ export interface Household {
 export interface Occurrence {
   chore: Chore;
   date: IsoDate;
+  slot: number;
+  time: Clock | null;
   key: OccurrenceKey;
   /** The member the rotation gives, before any swap. */
   turn: MemberId;
@@ -27,25 +37,32 @@ export function byKey<Row extends { key: OccurrenceKey }>(
 }
 
 export function dateOfKey(key: OccurrenceKey): IsoDate {
-  return parseIsoDate(key.slice(-10));
+  return parseIsoDate(parseOccurrenceKey(key).split(':')[1]!);
 }
 
 export function choreIdOfKey(key: OccurrenceKey): string {
-  return key.slice(0, -11);
+  return parseOccurrenceKey(key).split(':')[0]!;
+}
+
+export function slotOfKey(key: OccurrenceKey): number {
+  return Number(parseOccurrenceKey(key).split(':')[2] ?? 0);
 }
 
 export function occurrenceOf(
   household: Household,
   chore: Chore,
   date: IsoDate,
+  slot = 0,
 ): Occurrence | undefined {
-  const turn = turnOf(chore, date);
+  const turn = turnOf(chore, date, slot);
   if (turn === undefined) return undefined;
-  const key = occurrenceKey(chore.id, date);
+  const key = occurrenceKey(chore.id, date, slot);
   const override = household.overrides.get(key);
   return {
     chore,
     date,
+    slot,
+    time: chore.times[slot]!,
     key,
     turn,
     assignee: override?.assignee ?? turn,
@@ -58,13 +75,20 @@ export function occurrenceOf(
 export function occurrenceAt(household: Household, key: OccurrenceKey): Occurrence | undefined {
   const id = choreIdOfKey(key);
   const chore = household.chores.find((candidate) => candidate.id === id);
-  return chore && occurrenceOf(household, chore, dateOfKey(key));
+  return chore && occurrenceOf(household, chore, dateOfKey(key), slotOfKey(key));
 }
 
 export function occurrencesOn(household: Household, date: IsoDate): Occurrence[] {
-  return choresOn(household.chores, date).flatMap(
-    (chore) => occurrenceOf(household, chore, date) ?? [],
-  );
+  return choresOn(household.chores, date)
+    .flatMap((chore) =>
+      chore.times.flatMap((_, slot) => occurrenceOf(household, chore, date, slot) ?? []),
+    )
+    .toSorted(
+      (a, b) =>
+        (a.time ?? '24:00').localeCompare(b.time ?? '24:00') ||
+        a.chore.title.localeCompare(b.chore.title, 'fr') ||
+        a.slot - b.slot,
+    );
 }
 
 /** A past occurrence nobody ticked is `late`, which the week shows as forgotten. */

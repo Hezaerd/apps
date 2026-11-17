@@ -1,4 +1,3 @@
-import { Select } from '@base-ui/react/select';
 import { Switch } from '@base-ui/react/switch';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
@@ -11,7 +10,7 @@ import type { HomeData } from '../data/db.ts';
 import { saveChore } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { displayName, toneOf } from '../ui/bits.tsx';
-import { DAY_NAMES, WEEK_ORDER } from '../ui/format.ts';
+import { DAY_NAMES, slotLabel, WEEK_ORDER } from '../ui/format.ts';
 import { Sheet, SheetClose, SheetTitle } from '../ui/Sheet.tsx';
 
 export type EditorTarget = { kind: 'new'; id: string } | { kind: 'edit'; chore: Chore };
@@ -27,12 +26,6 @@ const DAY_LETTERS: Record<Weekday, string> = {
   5: 'V',
   6: 'S',
 };
-
-const pad = (value: number) => String(value).padStart(2, '0');
-const QUARTERS = Array.from(
-  { length: 96 },
-  (_, index) => `${pad(Math.floor(index / 4))}:${pad((index % 4) * 15)}`,
-);
 
 export function ChoreEditor({
   home,
@@ -88,7 +81,10 @@ function ChoreForm({
     editing?.rotation ?? home.members.map((member) => member.id),
   );
   const [turns, setTurns] = useState<Chore['turns']>(editing?.turns ?? 'each');
-  const [time, setTime] = useState<string | null>(editing?.time ?? null);
+  const [slots, setSlots] = useState(() =>
+    (editing?.times ?? [null]).map((time) => ({ id: crypto.randomUUID(), time })),
+  );
+  const times = slots.map((slot) => slot.time);
   const [remind, setRemind] = useState(editing?.remind ?? false);
 
   const candidate = choreSchema.safeParse({
@@ -99,7 +95,7 @@ function ChoreForm({
     start: editing?.start ?? today,
     rotation,
     turns,
-    ...(time === null ? {} : { time }),
+    times,
     remind,
     archived: editing?.archived ?? false,
   });
@@ -127,13 +123,6 @@ function ChoreForm({
   const weekRotation: Pick<Chore, 'start' | 'rotation'> | undefined = first
     ? { start: editing?.start ?? today, rotation: [first, ...rest] }
     : undefined;
-
-  const times =
-    time === null || QUARTERS.includes(time) ? QUARTERS : [...QUARTERS, time].toSorted();
-  const items = [
-    { value: null, label: 'Sans heure' },
-    ...times.map((slot) => ({ value: slot, label: slot })),
-  ];
 
   return (
     <form className="form" onSubmit={submit}>
@@ -251,43 +240,52 @@ function ChoreForm({
         </fieldset>
       )}
 
-      <Select.Root items={items} value={time} onValueChange={setTime}>
-        <div className="field field-line">
-          <Select.Label className="lbl">Heure</Select.Label>
-          <Select.Trigger className="input select-trigger">
-            <Select.Value />
-            <Select.Icon className="select-icon">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="m4 6 4 4 4-4"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </Select.Icon>
-          </Select.Trigger>
-        </div>
-        <Select.Portal>
-          <Select.Positioner
-            className="select-positioner"
-            align="end"
-            sideOffset={6}
-            alignItemWithTrigger={false}
+      <fieldset className="field">
+        <legend className="lbl">Heures</legend>
+        {slots.map(({ id, time }, index) => (
+          <div className="slot-row" key={id}>
+            <label className="slot-time">
+              <span className="hint">{slotLabel(index)} · sans heure si vide</span>
+              <input
+                className="input"
+                type="time"
+                step="900"
+                value={time ?? ''}
+                onChange={(event) =>
+                  setSlots(
+                    slots.map((slot) =>
+                      slot.id === id ? { ...slot, time: event.target.value || null } : slot,
+                    ),
+                  )
+                }
+              />
+            </label>
+            {times.length > 1 && (
+              <button
+                type="button"
+                className="text-button quiet"
+                aria-label={`Retirer la ${slotLabel(index)}`}
+                onClick={() => setSlots(slots.filter((slot) => slot.id !== id))}
+              >
+                Retirer
+              </button>
+            )}
+          </div>
+        ))}
+        {times.length < 4 && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => setSlots([...slots, { id: crypto.randomUUID(), time: null }])}
           >
-            <Select.Popup className="select-popup">
-              <Select.List>
-                {items.map((item) => (
-                  <Select.Item key={item.label} value={item.value} className="select-item">
-                    <Select.ItemText>{item.label}</Select.ItemText>
-                    <Select.ItemIndicator aria-hidden="true">✓</Select.ItemIndicator>
-                  </Select.Item>
-                ))}
-              </Select.List>
-            </Select.Popup>
-          </Select.Positioner>
-        </Select.Portal>
-      </Select.Root>
+            Une autre fois
+          </button>
+        )}
+        {times.filter((time) => time !== null).length !==
+          new Set(times.filter((time) => time !== null)).size && (
+          <p className="hint">Choisis des heures différentes.</p>
+        )}
+      </fieldset>
 
       <div className="field field-line">
         <span className="lbl" id="remind-label">

@@ -3,10 +3,10 @@ import type { Household, Occurrence } from './plan.ts';
 import type { Chore, IsoDate, Member, MemberId } from './records.ts';
 import { occursOn, weekOf, weekOwnerOf } from './rotation.ts';
 
-/** `days` lines up with `weekOf`, Monday first, so a day the chore skips is `undefined`. */
+/** `days` lines up with `weekOf`, Monday first, with all slots per day. */
 export interface WeekRow {
   chore: Chore;
-  days: (Occurrence | undefined)[];
+  days: Occurrence[][];
 }
 
 export interface RosterLine extends WeekRow {
@@ -19,7 +19,7 @@ export interface WeekPlan {
   turns: WeekRow[];
 }
 
-const count = (row: WeekRow) => row.days.filter(Boolean).length;
+const count = (row: WeekRow) => row.days.flat().length;
 
 export function weekPlan(household: Household, date: IsoDate, me: MemberId): WeekPlan {
   const dates = weekOf(date);
@@ -27,9 +27,11 @@ export function weekPlan(household: Household, date: IsoDate, me: MemberId): Wee
     .filter((chore) => !chore.archived)
     .map((chore) => ({
       chore,
-      days: dates.map((day) => occurrenceOf(household, chore, day)),
+      days: dates.map((day) =>
+        chore.times.flatMap((_, slot) => occurrenceOf(household, chore, day, slot) ?? []),
+      ),
     }))
-    .filter((row) => row.days.some(Boolean));
+    .filter((row) => row.days.some((day) => day.length > 0));
 
   const roster = rows
     .filter((row) => row.chore.turns === 'week')
@@ -44,7 +46,7 @@ export function weekPlan(household: Household, date: IsoDate, me: MemberId): Wee
     .toSorted(
       (a, b) =>
         count(b) - count(a) ||
-        (a.chore.time ?? '24:00').localeCompare(b.chore.time ?? '24:00') ||
+        (a.days.flat()[0]?.time ?? '24:00').localeCompare(b.days.flat()[0]?.time ?? '24:00') ||
         a.chore.title.localeCompare(b.chore.title, 'fr'),
     );
   return { dates, roster, turns };
@@ -58,13 +60,13 @@ export interface Timeline {
 export function dayTimeline(household: Household, date: IsoDate): Timeline {
   const all = occurrencesOn(household, date);
   return {
-    timed: all.filter((occurrence) => occurrence.chore.time !== undefined),
-    untimed: all.filter((occurrence) => occurrence.chore.time === undefined),
+    timed: all.filter((occurrence) => occurrence.time !== null),
+    untimed: all.filter((occurrence) => occurrence.time === null),
   };
 }
 
 export function nowIndex(timed: readonly Occurrence[], clock: string): number {
-  return timed.filter((occurrence) => occurrence.chore.time! <= clock).length;
+  return timed.filter((occurrence) => occurrence.time! <= clock).length;
 }
 
 export function dayOfWeekTurn(chore: Chore, date: IsoDate): { day: number; of: number } {

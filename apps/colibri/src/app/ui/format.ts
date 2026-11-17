@@ -66,3 +66,5 @@ export function daysLabel(days: Chore['days']): string {
     .map((day) => DAY_SHORT[day]!.replace(/^./, (first) => first.toUpperCase()))
     .join(', ');
 }
+
+export const slotLabel = (slot: number): string => (slot === 0 ? '1re fois' : `${slot + 1}e fois`);

@@ -9,7 +9,7 @@ import { useToday } from '../data/today.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { turnNote } from '../../shared/roster.ts';
 import { displayName, Name, toneOf } from '../ui/bits.tsx';
-import { dayTitle } from '../ui/format.ts';
+import { dayTitle, slotLabel } from '../ui/format.ts';
 import { noteText } from '../ui/Roster.tsx';
 import { Sheet, SheetTitle } from '../ui/Sheet.tsx';
 import { NudgeButton } from './Nudge.tsx';
@@ -74,7 +74,7 @@ function Details({
       <p className="sheet-facts">
         {[
           dayTitle(occurrence.date),
-          chore.time,
+          occurrence.time ?? (chore.times.length > 1 ? slotLabel(occurrence.slot) : null),
           note && note.charAt(0).toUpperCase() + note.slice(1),
         ]
           .filter(Boolean)

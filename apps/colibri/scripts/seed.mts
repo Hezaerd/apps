@@ -20,7 +20,7 @@ const CHORES = {
     title: 'Vaisselle',
     emoji: '🍽️',
     days: EVERY_DAY,
-    time: '20:00',
+    times: ['20:00'],
     turns: 'week',
     rotation: ['laura', 'jules', 'moi'],
   },
@@ -28,7 +28,7 @@ const CHORES = {
     title: 'Poubelles',
     emoji: '🗑️',
     days: [1, 4],
-    time: '20:00',
+    times: ['20:00'],
     turns: 'week',
     rotation: ['jules', 'moi'],
   },
@@ -36,7 +36,7 @@ const CHORES = {
     title: 'Linge',
     emoji: '🧺',
     days: [3, 0],
-    time: '10:00',
+    times: ['10:00'],
     turns: 'week',
     rotation: ['laura', 'moi'],
   },
@@ -115,12 +115,14 @@ async function main() {
   let skipped = 0;
   for (let day = addDays(monday, -7); day <= today; day = addDays(day, 1)) {
     for (const chore of choresOn(chores, day)) {
-      const key = occurrenceKey(chore.id, day);
-      const forgotten = day === addDays(today, -1) && skipped++ === 0;
-      if (forgotten || (day === today && chore.id !== 'chat')) continue;
-      const member = byId.get(assigneeOf(chore, day, empty));
-      const at = new Date(`${day}T${chore.time ?? '12:00'}:00`).getTime() - 8 * 60_000;
-      ticks.get(member).push({ c: 'completions', k: key, v: { key, by: member.id, at }, u: now });
+      for (const [slot, time] of chore.times.entries()) {
+        const key = occurrenceKey(chore.id, day, slot);
+        const forgotten = day === addDays(today, -1) && skipped++ === 0;
+        if (forgotten || (day === today && chore.id !== 'chat')) continue;
+        const member = byId.get(assigneeOf(chore, day, empty, slot));
+        const at = new Date(`${day}T${time ?? '12:00'}:00`).getTime() - 8 * 60_000;
+        ticks.get(member).push({ c: 'completions', k: key, v: { key, by: member.id, at }, u: now });
+      }
     }
   }
   for (const [member, rows] of ticks) if (rows.length > 0) await push(member, rows);

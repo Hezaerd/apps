@@ -25,7 +25,7 @@ const table = choreSchema.parse({
   days: [0, 1, 2, 3, 4, 5, 6],
   start: '2026-01-05',
   rotation: [laura, jules, leo],
-  time: '19:30',
+  times: ['19:30'],
   remind: true,
   archived: false,
 });
@@ -98,7 +98,7 @@ test('19:30 stays 19:30 in Paris across both clock changes of 2026', () => {
 });
 
 test('a chore without a time or with reminders off plans nothing', () => {
-  const { time: _, ...untimed } = table;
+  const untimed = { ...table, times: [null] };
   const quiet = { ...table, id: 'quiet', remind: false };
   const plan = planReminders(household([untimed, quiet]), PARIS, at, at - 60_000);
   assert.deepEqual(plan, { due: [], next: null });

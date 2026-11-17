@@ -8,7 +8,7 @@ import { toggleDone } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { NudgeButton } from '../occurrence/Nudge.tsx';
 import { Check, displayName, Name, toneOf } from './bits.tsx';
-import { clockTime } from './format.ts';
+import { clockTime, slotLabel } from './format.ts';
 
 export function noteText(home: HouseholdView, note: TurnNote): string {
   switch (note?.kind) {
@@ -35,7 +35,7 @@ export function RosterLines({
   return (
     <ul className="roster">
       {lines.map((line) => {
-        const days = line.days.filter((day) => day !== undefined);
+        const days = line.days.flat();
         const done = days.filter((day) => day.completion).length;
         return (
           <li
@@ -46,15 +46,23 @@ export function RosterLines({
             <span className="what">{line.chore.title}</span>
             <span className="hidden">{`, ${done} sur ${days.length} fait`}</span>
             <span className="ticks" aria-hidden="true">
-              {days.map((day) => (
-                <i
-                  key={day.key}
-                  className={[
-                    day.assignee === line.owner ? '' : toneOf(home.memberOf.get(day.assignee)),
-                    day.completion ? 'f' : day.date === today ? 't' : '',
-                  ].join(' ')}
-                />
-              ))}
+              {line.days
+                .filter((slots) => slots.length > 0)
+                .map((slots) => (
+                  <span className="tick-day" key={slots[0]!.date}>
+                    {slots.map((day) => (
+                      <i
+                        key={day.key}
+                        className={[
+                          day.assignee === line.owner
+                            ? ''
+                            : toneOf(home.memberOf.get(day.assignee)),
+                          day.completion ? 'f' : day.date === today ? 't' : '',
+                        ].join(' ')}
+                      />
+                    ))}
+                  </span>
+                ))}
             </span>
           </li>
         );
@@ -112,9 +120,12 @@ export function TimelineRow({
   return (
     <li className={classes}>
       <button type="button" className="line-open" onClick={() => onOpen(occurrence.key)}>
-        <span className="time">{chore.time}</span>
+        <span className="time">{occurrence.time}</span>
         <span className="body">
           <span className="what">{chore.title}</span>
+          {occurrence.time === null && chore.times.length > 1 && (
+            <span className="sub">{slotLabel(occurrence.slot)}</span>
+          )}
           {mine ? (
             note && <span className="sub">{note.charAt(0).toUpperCase() + note.slice(1)}</span>
           ) : (

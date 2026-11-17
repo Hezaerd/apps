@@ -12,7 +12,7 @@ import type { NudgeRefusal } from '../shared/nudges.ts';
 import { byKey } from '../shared/plan.ts';
 import { PULL_PAGE, clientMessageSchema } from '../shared/protocol.ts';
 import type { ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
-import { memberIdSchema } from '../shared/records.ts';
+import { choreSchema, memberIdSchema } from '../shared/records.ts';
 import type {
   Chore,
   CollectionName,
@@ -272,7 +272,7 @@ export class Home extends DurableObject<Env> {
   private household(): ReminderHousehold {
     return {
       members: this.live<Member>('members'),
-      chores: this.live<Chore>('chores'),
+      chores: this.live<Chore>('chores').map((row) => choreSchema.parse(row)),
       overrides: byKey(this.live<Override>('overrides')),
       completions: byKey(this.live<Completion>('completions')),
     };

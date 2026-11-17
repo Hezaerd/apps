@@ -26,16 +26,16 @@ export const memberSchema = z.object({
 });
 export type Member = z.infer<typeof memberSchema>;
 
-export type OccurrenceKey = `${string}:${IsoDate}`;
+export type OccurrenceKey = `${string}:${IsoDate}` | `${string}:${IsoDate}:${number}`;
 
 export function parseIsoDate(value: string): IsoDate {
   return isoDateSchema.parse(value);
 }
 
 export function parseOccurrenceKey(value: string): OccurrenceKey {
-  const match = /^([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(value);
+  const match = /^([^:]+):(\d{4}-\d{2}-\d{2})(?::([1-3]))?$/.exec(value);
   if (!match) throw new Error('Invalid occurrence key');
-  return `${match[1]}:${parseIsoDate(match[2]!)}`;
+  return `${match[1]}:${parseIsoDate(match[2]!)}${match[3] ? `:${match[3]}` : ''}` as OccurrenceKey;
 }
 
 export const occurrenceKeySchema = z.string().transform((value, ctx) => {
@@ -47,29 +47,46 @@ export const occurrenceKeySchema = z.string().transform((value, ctx) => {
   }
 });
 
-export const choreSchema = z.object({
-  id: z
-    .string()
-    .min(1)
-    .regex(/^[^:]+$/),
-  title: z.string().min(1),
-  emoji: z.string().min(1),
-  days: z
-    .array(weekdaySchema)
-    .min(1)
-    .refine((days) => new Set(days).size === days.length, {
-      message: 'Weekdays must be unique',
-    }),
-  start: isoDateSchema,
-  turns: z.enum(['each', 'week']).default('each'),
-  rotation: z.tuple([memberIdSchema], memberIdSchema),
-  time: z
-    .string()
-    .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
-    .optional(),
-  remind: z.boolean(),
-  archived: z.boolean(),
-});
+export const clockSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+export type Clock = z.infer<typeof clockSchema>;
+
+export const choreSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+    const row = value as Record<string, unknown>;
+    return { ...row, times: 'times' in row ? row.times : [row.time ?? null] };
+  },
+  z.object({
+    id: z
+      .string()
+      .min(1)
+      .regex(/^[^:]+$/),
+    title: z.string().min(1),
+    emoji: z.string().min(1),
+    days: z
+      .array(weekdaySchema)
+      .min(1)
+      .refine((days) => new Set(days).size === days.length, {
+        message: 'Weekdays must be unique',
+      }),
+    start: isoDateSchema,
+    turns: z.enum(['each', 'week']).default('each'),
+    rotation: z.tuple([memberIdSchema], memberIdSchema),
+    times: z
+      .array(clockSchema.nullable())
+      .min(1)
+      .max(4)
+      .refine(
+        (times) =>
+          new Set(times.filter((time) => time !== null)).size ===
+          times.filter((time) => time !== null).length,
+        { message: 'Clock times must be unique' },
+      )
+      .transform((times) => times.toSorted((a, b) => (a ?? '24:00').localeCompare(b ?? '24:00'))),
+    remind: z.boolean(),
+    archived: z.boolean(),
+  }),
+);
 export type Chore = z.infer<typeof choreSchema>;
 
 export const overrideSchema = z.object({

@@ -71,7 +71,9 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
                   <span className="body">
                     <span className="what">{suggestion.title}</span>
                     <span className="sub">
-                      {[daysLabel(suggestion.days), suggestion.time].filter(Boolean).join(' · ')}
+                      {[daysLabel(suggestion.days), suggestion.times.filter(Boolean).join(', ')]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </span>
                   <span className="end">Ajouter</span>
@@ -124,7 +126,13 @@ function ChoreRow({
   onOpen: (target: EditorTarget) => void;
 }) {
   const owner = chore.turns === 'week' ? weekOwnerOf(chore, today) : undefined;
-  const facts = [daysLabel(chore.days), chore.time, chore.remind && chore.time && 'rappel'];
+  const facts = [
+    daysLabel(chore.days),
+    chore.times.some((time) => time === null) && chore.times.length > 1
+      ? `${chore.times.length} fois par jour`
+      : chore.times.filter(Boolean).join(', '),
+    chore.remind && chore.times.some((time) => time !== null) && 'rappel',
+  ];
   return (
     <li>
       <button type="button" className="item" onClick={() => onOpen({ kind: 'edit', chore })}>

@@ -27,7 +27,7 @@ const table = choreSchema.parse({
   days: [0, 1, 2, 3, 4, 5, 6],
   start: '2026-11-02',
   rotation: [laura, jules, leo],
-  time: '19:30',
+  times: ['19:30'],
   remind: false,
   archived: false,
 });
@@ -37,7 +37,7 @@ const poubelles: Chore = {
   title: 'Sortir les poubelles',
   days: [1, 4],
   rotation: [jules, leo],
-  time: '20:00',
+  times: ['20:00'],
 };
 
 function household(

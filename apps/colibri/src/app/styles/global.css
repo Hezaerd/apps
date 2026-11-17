@@ -427,7 +427,7 @@ section + section {
 
 .roster {
   display: grid;
-  grid-template-columns: fit-content(40%) 1fr auto;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   border-top: 1px solid var(--rule);
 }
 .r {
@@ -452,11 +452,17 @@ section + section {
   font-weight: 600;
 }
 .ticks {
+  grid-column: 1 / -1;
   display: flex;
-  gap: 3px;
+  gap: 5px;
+  padding-bottom: 8px;
+}
+.tick-day {
+  display: flex;
+  gap: 2px;
 }
 .ticks i {
-  width: 9px;
+  width: 7px;
   height: 14px;
   border-radius: 2.5px;
   background: var(--fill);
@@ -1187,57 +1193,6 @@ section + section {
   background: var(--fill);
   box-shadow: inset 0 0 0 1.5px var(--ink);
 }
-.select-trigger {
-  justify-content: space-between;
-  gap: 10px;
-  width: auto;
-  min-width: 128px;
-  font-size: 15px;
-  font-weight: 500;
-  text-align: left;
-}
-.select-icon {
-  display: flex;
-  color: var(--ink2);
-}
-.select-positioner {
-  z-index: 30;
-}
-.select-popup {
-  min-width: var(--anchor-width);
-  max-height: min(300px, var(--available-height));
-  padding: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-radius: 14px;
-  background: var(--sheet);
-  box-shadow:
-    0 0 0 1px var(--glass-edge),
-    0 16px 48px rgb(0 0 0 / 22%);
-  transition:
-    opacity 150ms var(--ease-out),
-    transform 150ms var(--ease-out);
-}
-.select-popup:is([data-starting-style], [data-ending-style]) {
-  opacity: 0;
-  transform: translateY(-4px) scale(0.98);
-}
-.select-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: var(--tap);
-  padding: 0 12px;
-  border-radius: 10px;
-  outline: none;
-}
-.select-item[data-highlighted] {
-  background: var(--fill);
-}
-.select-item[data-selected] {
-  font-weight: 600;
-}
 .switch {
   position: relative;
   display: block;
@@ -1412,8 +1367,7 @@ section + section {
     transition: opacity 120ms ease-out;
   }
   .switch,
-  .switch-thumb,
-  .select-popup {
+  .switch-thumb {
     transition: none;
   }
 }
@@ -1425,4 +1379,23 @@ section + section {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+.slot-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.slot-time {
+  flex: 1;
+  min-width: 0;
+}
+.slot-time .input {
+  width: 100%;
+}
+.span-days > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
 }

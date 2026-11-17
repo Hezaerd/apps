@@ -13,7 +13,7 @@ import type { HouseholdView } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
 import { OccurrenceSheet } from '../occurrence/OccurrenceSheet.tsx';
 import { displayName, toneOf } from '../ui/bits.tsx';
-import { DAY_NAMES, DAY_SHORT, dayOfMonth, dayTitle, weekRange } from '../ui/format.ts';
+import { DAY_NAMES, DAY_SHORT, dayOfMonth, dayTitle, slotLabel, weekRange } from '../ui/format.ts';
 import { RosterLines, TimelineRow } from '../ui/Roster.tsx';
 import { useWidth } from '../ui/useWidth.ts';
 
@@ -146,7 +146,8 @@ function DayList({
 function describe(home: HouseholdView, occurrence: Occurrence, today: IsoDate): string {
   const state = occurrenceState(occurrence, today);
   const who = displayName(home, occurrence.assignee);
-  const what = `${occurrence.chore.title}, ${dayTitle(occurrence.date)}, ${who}`;
+  const slot = occurrence.time ?? slotLabel(occurrence.slot);
+  const what = `${occurrence.chore.title}, ${dayTitle(occurrence.date)}, ${slot}, ${who}`;
   return state === 'done' ? `${what}, fait` : state === 'late' ? `${what}, oublié` : what;
 }
 
@@ -197,10 +198,11 @@ function Rota({
                 <td colSpan={7} className={tone(line.owner)}>
                   <div className="span" />
                   <div className="span-days">
-                    {line.days.map((occurrence, index) => (
+                    {line.days.map((slots, index) => (
                       <span key={plan.dates[index]}>
-                        {occurrence && (
+                        {slots.map((occurrence) => (
                           <button
+                            key={occurrence.key}
                             type="button"
                             className={[
                               'mark',
@@ -211,7 +213,7 @@ function Rota({
                             aria-label={describe(home, occurrence, today)}
                             onClick={() => onOpen(occurrence.key)}
                           />
-                        )}
+                        ))}
                       </span>
                     ))}
                   </div>
@@ -228,10 +230,11 @@ function Rota({
             {plan.turns.map((row) => (
               <tr key={row.chore.id}>
                 <td>{row.chore.title}</td>
-                {row.days.map((occurrence, index) => (
+                {row.days.map((slots, index) => (
                   <td key={plan.dates[index]} className={todayClass(plan.dates[index]!)}>
-                    {occurrence && (
+                    {slots.map((occurrence) => (
                       <button
+                        key={occurrence.key}
                         type="button"
                         className={[
                           'cell',
@@ -243,7 +246,7 @@ function Rota({
                       >
                         <span>{marks.get(occurrence.assignee) ?? '?'}</span>
                       </button>
-                    )}
+                    ))}
                   </td>
                 ))}
               </tr>

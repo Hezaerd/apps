@@ -32,7 +32,7 @@ const daily = choreSchema.parse({
   days: [0, 1, 2, 3, 4, 5, 6],
   start: '2026-11-02',
   rotation: [laura, jules, leo],
-  time: '19:30',
+  times: ['19:30'],
   remind: true,
   archived: false,
 });
@@ -126,9 +126,9 @@ test('weekdays and day arithmetic use UTC independently of process TZ', () => {
 
 test('daily lists omit archived chores and sort by time, then French title', () => {
   const chores: Chore[] = [
-    { ...daily, id: 'untimed', time: undefined },
-    { ...daily, id: 'z', title: 'Vider', time: '08:00' },
-    { ...daily, id: 'a', title: 'Aspirer', time: '08:00' },
+    { ...daily, id: 'untimed', times: [null] },
+    { ...daily, id: 'z', title: 'Vider', times: ['08:00'] },
+    { ...daily, id: 'a', title: 'Aspirer', times: ['08:00'] },
     { ...daily, id: 'archived', archived: true },
     { ...daily, id: 'other-day', days: [4] },
   ];
@@ -155,7 +155,7 @@ test('schemas reject empty rotations, invalid dates, and unknown colours', () =>
   for (const color of ['rose', 'ciel', 'menthe']) {
     assert.equal(memberSchema.safeParse({ id: laura, name: 'Laura', color }).success, true);
   }
-  assert.equal(choreSchema.safeParse({ ...daily, time: '24:00' }).success, false);
+  assert.equal(choreSchema.safeParse({ ...daily, times: ['24:00'] }).success, false);
   assert.throws(() => parseOccurrenceKey(':2026-11-02'));
   assert.throws(() => parseOccurrenceKey('a:b:2026-11-02'));
   assert.equal(parseOccurrenceKey('table:2024-02-29'), 'table:2024-02-29');
