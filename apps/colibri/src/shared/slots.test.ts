@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { byKey, occurrenceAt, occurrencesOn, dateOfKey, choreIdOfKey, slotOfKey } from './plan.ts';
 import { choreSchema, memberSchema, parseIsoDate, parseOccurrenceKey } from './records.ts';
-import { dayTimeline, weekPlan } from './roster.ts';
+import { weekPlan } from './roster.ts';
 import { occurrenceKey, turnOf } from './rotation.ts';
 import { planReminders } from './reminders.ts';
 
@@ -119,13 +119,13 @@ test('mixed slots sort by occurrence time and retain two distinguishable untimed
       choreSchema.parse({ ...chore, id: 'table', times: ['12:00'] }),
     ],
   };
-  const { timed, untimed } = dayTimeline(household, day);
+  const all = occurrencesOn(household, day);
   assert.deepEqual(
-    timed.map((o) => o.time),
-    ['08:00', '12:00', '18:30'],
+    all.map((o) => o.time),
+    ['08:00', '12:00', '18:30', null, null],
   );
   assert.deepEqual(
-    untimed.map((o) => o.slot),
+    all.filter((o) => o.time === null).map((o) => o.slot),
     [2, 3],
   );
 });

@@ -1,4 +1,4 @@
-import { occurrenceOf, occurrencesOn } from './plan.ts';
+import { occurrenceOf } from './plan.ts';
 import type { Household, Occurrence } from './plan.ts';
 import type { Chore, IsoDate, Member, MemberId } from './records.ts';
 import { occursOn, weekOf, weekOwnerOf } from './rotation.ts';
@@ -50,23 +50,6 @@ export function weekPlan(household: Household, date: IsoDate, me: MemberId): Wee
         a.chore.title.localeCompare(b.chore.title, 'fr'),
     );
   return { dates, roster, turns };
-}
-
-export interface Timeline {
-  timed: Occurrence[];
-  untimed: Occurrence[];
-}
-
-export function dayTimeline(household: Household, date: IsoDate): Timeline {
-  const all = occurrencesOn(household, date);
-  return {
-    timed: all.filter((occurrence) => occurrence.time !== null),
-    untimed: all.filter((occurrence) => occurrence.time === null),
-  };
-}
-
-export function nowIndex(timed: readonly Occurrence[], clock: string): number {
-  return timed.filter((occurrence) => occurrence.time! <= clock).length;
 }
 
 export function dayOfWeekTurn(chore: Chore, date: IsoDate): { day: number; of: number } {

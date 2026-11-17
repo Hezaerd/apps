@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 
-import { occurrenceState } from '../../shared/plan.ts';
+import { occurrencesOn, occurrenceState } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
 import type { IsoDate, MemberId, OccurrenceKey } from '../../shared/records.ts';
-import { dayTimeline, memberMarks, weekPlan } from '../../shared/roster.ts';
+import { memberMarks, weekPlan } from '../../shared/roster.ts';
 import type { WeekPlan } from '../../shared/roster.ts';
 import { addDays, isoWeek, weekdayOf, weekOf } from '../../shared/rotation.ts';
 import { WithAccount } from '../account/WithAccount.tsx';
@@ -119,8 +119,7 @@ function DayList({
   today: IsoDate;
   onOpen: (key: OccurrenceKey) => void;
 }) {
-  const { timed, untimed } = dayTimeline(home, date);
-  const all = [...timed, ...untimed];
+  const all = occurrencesOn(home, date);
   return (
     <section className="day-list">
       <h2 className="lbl">

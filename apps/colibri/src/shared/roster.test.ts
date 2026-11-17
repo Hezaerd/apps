@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { byKey, localClock } from './plan.ts';
+import { byKey, localClock, occurrencesOn } from './plan.ts';
 import type { Household } from './plan.ts';
 import { choreSchema, memberSchema, parseIsoDate } from './records.ts';
 import type { Completion, Override } from './records.ts';
-import { dayOfWeekTurn, dayTimeline, memberMarks, nowIndex, turnNote, weekPlan } from './roster.ts';
+import { dayOfWeekTurn, memberMarks, turnNote, weekPlan } from './roster.ts';
 import { isoWeek, occurrenceKey } from './rotation.ts';
 
 const date = parseIsoDate;
@@ -120,30 +120,11 @@ test('a week-turn chore that starts mid-week counts only its days from the start
   assert.deepEqual(dayOfWeekTurn(late, date('2026-11-22')), { day: 4, of: 4 });
 });
 
-test('the timeline keeps time order and sets untimed chores apart', () => {
-  const { timed, untimed } = dayTimeline(household(), date('2026-11-21'));
+test('a day lists chores in time order, untimed ones last', () => {
   assert.deepEqual(
-    timed.map((occurrence) => occurrence.chore.id),
-    ['chat', 'table', 'vaisselle'],
+    occurrencesOn(household(), date('2026-11-21')).map((occurrence) => occurrence.chore.id),
+    ['chat', 'table', 'vaisselle', 'aspi'],
   );
-  assert.deepEqual(
-    untimed.map((occurrence) => occurrence.chore.id),
-    ['aspi'],
-  );
-});
-
-test('the now line sits after every chore at or before the clock', () => {
-  const { timed } = dayTimeline(household(), date('2026-11-16'));
-  assert.deepEqual(
-    timed.map((occurrence) => occurrence.time),
-    ['08:00', '19:30', '20:00', '20:00'],
-  );
-  assert.equal(nowIndex(timed, '07:59'), 0);
-  assert.equal(nowIndex(timed, '08:00'), 1);
-  assert.equal(nowIndex(timed, '14:20'), 1);
-  assert.equal(nowIndex(timed, '20:00'), 4);
-  assert.equal(nowIndex(timed, '23:59'), 4);
-  assert.equal(nowIndex([], '12:00'), 0);
 });
 
 test('members who share an initial get two letters, the others one', () => {

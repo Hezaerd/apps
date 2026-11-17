@@ -71,15 +71,6 @@ export function RosterLines({
   );
 }
 
-export function NowLine({ clock }: { clock: string }) {
-  return (
-    <li className="now" aria-label={`Il est ${clock}`}>
-      <span>{clock}</span>
-      <i />
-    </li>
-  );
-}
-
 export function TimelineRow({
   home,
   data,

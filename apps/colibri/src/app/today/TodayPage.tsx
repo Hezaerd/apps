@@ -1,19 +1,21 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 
-import { localClock } from '../../shared/plan.ts';
+import { localClock, occurrencesOn } from '../../shared/plan.ts';
+import type { Occurrence } from '../../shared/plan.ts';
 import { parseOccurrenceKey } from '../../shared/records.ts';
 import type { IsoDate, OccurrenceKey } from '../../shared/records.ts';
-import { dayTimeline, nowIndex, weekPlan } from '../../shared/roster.ts';
-import { addDays, weekdayOf } from '../../shared/rotation.ts';
+import { turnNote } from '../../shared/roster.ts';
+import { addDays, weekdayOf, weekOf } from '../../shared/rotation.ts';
 import { WithAccount } from '../account/WithAccount.tsx';
 import type { HomeData } from '../data/db.ts';
-import { useHousehold } from '../data/household.ts';
+import { toggleDone, useHousehold } from '../data/household.ts';
+import type { HouseholdView } from '../data/household.ts';
 import { useMinute, useToday } from '../data/today.ts';
 import { OccurrenceSheet } from '../occurrence/OccurrenceSheet.tsx';
-import { Avatar } from '../ui/bits.tsx';
-import { DAY_NAMES, dayOfMonth, dayTitle, shortDate } from '../ui/format.ts';
-import { NowLine, RosterLines, TimelineRow } from '../ui/Roster.tsx';
+import { Avatar, Check } from '../ui/bits.tsx';
+import { clockTime, DAY_NAMES, dayOfMonth, dayTitle, shortDate, slotLabel } from '../ui/format.ts';
+import { noteText, TimelineRow } from '../ui/Roster.tsx';
 
 export function TodayPage() {
   return <WithAccount>{({ userId, data }) => <Today userId={userId} data={data} />}</WithAccount>;
@@ -27,17 +29,19 @@ function keyOrNull(value: string | undefined): OccurrenceKey | null {
   }
 }
 
-function dayLabel(day: IsoDate, today: IsoDate): string {
-  if (day === today) return "Aujourd'hui";
-  if (day === addDays(today, 1)) return 'Demain';
-  if (day === addDays(today, -1)) return 'Hier';
-  return 'Ce jour-là';
+function dayWord(day: IsoDate, today: IsoDate): string {
+  if (day === today) return "aujourd'hui";
+  if (day === addDays(today, 1)) return 'demain';
+  if (day === addDays(today, -1)) return 'hier';
+  return 'ce jour-là';
 }
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function Today({ userId, data }: { userId: string; data: HomeData }) {
   const home = useHousehold(data, userId);
   const today = useToday();
-  const minute = useMinute();
+  const clock = localClock(new Date(useMinute()));
   // The open sheet lives in the address, so a notification's `/?open=<key>` opens it.
   const openKey = keyOrNull(useSearch({ from: '/' }).open);
   const navigate = useNavigate({ from: '/' });
@@ -48,20 +52,11 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
   const day = picked?.on === today ? picked.day : today;
 
   const me = home.memberOf.get(home.me);
-  const week = weekPlan(home, today, home.me);
-  const { timed, untimed } = dayTimeline(home, day);
-  const now =
-    day === today && timed.length > 0 ? nowIndex(timed, localClock(new Date(minute))) : -1;
-  const row = (occurrence: (typeof timed)[number]) => (
-    <TimelineRow
-      key={occurrence.key}
-      home={home}
-      data={data}
-      occurrence={occurrence}
-      today={today}
-      onOpen={setOpenKey}
-    />
-  );
+  const occurrences = occurrencesOn(home, day);
+  const mine = occurrences.filter((occurrence) => occurrence.assignee === home.me);
+  const others = occurrences.filter((occurrence) => occurrence.assignee !== home.me);
+  const done = mine.filter((occurrence) => occurrence.completion).length;
+  const when = dayWord(day, today);
 
   return (
     <main className="page">
@@ -75,7 +70,7 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
       </header>
 
       <nav className="strip" aria-label="Jours de la semaine">
-        {week.dates.map((date) => (
+        {weekOf(today).map((date) => (
           <button
             key={date}
             type="button"
@@ -90,35 +85,107 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
         ))}
       </nav>
 
-      {week.roster.length > 0 && (
-        <section>
-          <h2 className="lbl">Cette semaine</h2>
-          <RosterLines home={home} lines={week.roster} today={today} />
-        </section>
-      )}
+      {occurrences.length === 0 ? (
+        home.ready && <p className="card empty">Rien de prévu.</p>
+      ) : (
+        <>
+          <section>
+            <h2 className="lbl">
+              À toi {when}
+              {mine.length > 0 && ` · ${done} sur ${mine.length}`}
+            </h2>
+            <ul className="cards">
+              {mine.map((occurrence) => (
+                <MyCard
+                  key={occurrence.key}
+                  home={home}
+                  data={data}
+                  occurrence={occurrence}
+                  today={today}
+                  clock={clock}
+                  onOpen={setOpenKey}
+                />
+              ))}
+              {mine.length === 0 && <li className="card empty">Rien pour toi {when}.</li>}
+            </ul>
+          </section>
 
-      <section>
-        <h2 className="lbl">{dayLabel(day, today)}</h2>
-        <ul className="timeline">
-          {timed.map((occurrence, index) => [
-            index === now && <NowLine key="now" clock={localClock(new Date(minute))} />,
-            row(occurrence),
-          ])}
-          {now === timed.length && <NowLine clock={localClock(new Date(minute))} />}
-          {home.ready && timed.length === 0 && untimed.length === 0 && (
-            <li className="note">Rien de prévu.</li>
+          {others.length > 0 && (
+            <section>
+              <h2 className="lbl">Les autres</h2>
+              <ul className="timeline">
+                {others.map((occurrence) => (
+                  <TimelineRow
+                    key={occurrence.key}
+                    home={home}
+                    data={data}
+                    occurrence={occurrence}
+                    today={today}
+                    onOpen={setOpenKey}
+                  />
+                ))}
+              </ul>
+            </section>
           )}
-        </ul>
-      </section>
-
-      {untimed.length > 0 && (
-        <section>
-          <h2 className="lbl">Dans la journée</h2>
-          <ul className="timeline">{untimed.map(row)}</ul>
-        </section>
+        </>
       )}
 
       <OccurrenceSheet home={home} data={data} openKey={openKey} onClose={() => setOpenKey(null)} />
     </main>
+  );
+}
+
+function MyCard({
+  home,
+  data,
+  occurrence,
+  today,
+  clock,
+  onOpen,
+}: {
+  home: HouseholdView;
+  data: HomeData;
+  occurrence: Occurrence;
+  today: IsoDate;
+  clock: string;
+  onOpen: (key: OccurrenceKey) => void;
+}) {
+  const { chore, time, completion } = occurrence;
+  const when = time ?? (chore.times.length > 1 ? slotLabel(occurrence.slot) : null);
+  const overdue =
+    !completion &&
+    time !== null &&
+    (occurrence.date < today || (occurrence.date === today && time < clock));
+  const rest = [
+    noteText(home, turnNote(occurrence, home.me)),
+    completion && `fait à ${clockTime(completion.at)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <li className={completion ? 'card done' : 'card'}>
+      <Check
+        checked={completion !== undefined}
+        label={chore.title}
+        member={home.memberOf.get(home.me)}
+        onToggle={() => toggleDone(data, occurrence, home.me)}
+      />
+      <button type="button" className="card-open" onClick={() => onOpen(occurrence.key)}>
+        <span className="what">{chore.title}</span>
+        {(when || rest) && (
+          <span className="sub">
+            {when ? (
+              <>
+                <span className={overdue ? 'overdue' : undefined}>{when}</span>
+                {rest && ` · ${rest}`}
+              </>
+            ) : (
+              capitalized(rest)
+            )}
+          </span>
+        )}
+      </button>
+    </li>
   );
 }

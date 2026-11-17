@@ -93,7 +93,7 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
       )}
 
       {archived.length > 0 && (
-        <details className="archived">
+        <details className="archived disclosure">
           <summary>Archivées ({archived.length})</summary>
           <ul className="list">
             {archived.map((chore) => (

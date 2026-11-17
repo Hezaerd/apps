@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 
 import { occurrenceAt } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
@@ -8,7 +8,7 @@ import { assign, toggleDone } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { turnNote } from '../../shared/roster.ts';
-import { displayName, Name, toneOf } from '../ui/bits.tsx';
+import { displayName, toneOf } from '../ui/bits.tsx';
 import { dayTitle, slotLabel } from '../ui/format.ts';
 import { noteText } from '../ui/Roster.tsx';
 import { Sheet, SheetTitle } from '../ui/Sheet.tsx';
@@ -54,12 +54,9 @@ function Details({
   occurrence: Occurrence;
   onClose: () => void;
 }) {
-  const { chore, assignee, turn, completion } = occurrence;
+  const { chore, assignee, completion } = occurrence;
   const today = useToday();
   const note = noteText(home, turnNote(occurrence, home.me));
-  const week = chore.turns === 'week';
-  let whose = turn === home.me ? 'Ton tour' : `Le tour de ${displayName(home, turn)}`;
-  if (week) whose = turn === home.me ? 'Ta semaine' : `La semaine de ${displayName(home, turn)}`;
 
   let action = "C'est fait";
   if (completion) action = `Annuler · fait par ${nameFor(home, completion.by)}`;
@@ -80,40 +77,6 @@ function Details({
           .filter(Boolean)
           .join(' · ')}
       </p>
-      <dl className="facts">
-        <div>
-          <dt>Tours</dt>
-          <dd>{week ? 'Une semaine chacun' : 'Chacun son tour'}</dd>
-        </div>
-        <div>
-          <dt>Ordre</dt>
-          <dd>
-            {chore.rotation.map((id, index) => (
-              <Fragment key={id}>
-                {index > 0 && ' → '}
-                <Name home={home} id={id} />
-              </Fragment>
-            ))}
-          </dd>
-        </div>
-      </dl>
-      <fieldset>
-        <legend className="lbl">Qui s'en occupe</legend>
-        <div className="seg">
-          {home.members.map((member) => (
-            <button
-              key={member.id}
-              type="button"
-              className={toneOf(member)}
-              aria-pressed={member.id === assignee}
-              onClick={() => assign(data, occurrence, member.id, home.me)}
-            >
-              {displayName(home, member.id)}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      <p className="hint">{whose}</p>
       <div className="actions">
         <button
           type="button"
@@ -129,6 +92,22 @@ function Details({
           <NudgeButton home={home} occurrence={occurrence} variant="sheet" onSent={onClose} />
         )}
       </div>
+      <fieldset className="reassign">
+        <legend className="lbl">Quelqu'un d'autre s'en occupe ?</legend>
+        <div className="seg">
+          {home.members.map((member) => (
+            <button
+              key={member.id}
+              type="button"
+              className={toneOf(member)}
+              aria-pressed={member.id === assignee}
+              onClick={() => assign(data, occurrence, member.id, home.me)}
+            >
+              {displayName(home, member.id)}
+            </button>
+          ))}
+        </div>
+      </fieldset>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
 export function UpdateButton() {
@@ -15,6 +16,16 @@ export function UpdateButton() {
       });
     },
   });
+
+  // Leaving the app is when a reload goes unnoticed, the way native apps update.
+  useEffect(() => {
+    if (!needRefresh) return;
+    const install = () => {
+      if (document.visibilityState === 'hidden') void updateServiceWorker(true);
+    };
+    document.addEventListener('visibilitychange', install);
+    return () => document.removeEventListener('visibilitychange', install);
+  }, [needRefresh, updateServiceWorker]);
 
   if (!needRefresh) return null;
   return (

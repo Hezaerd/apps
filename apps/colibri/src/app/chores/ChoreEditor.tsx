@@ -145,23 +145,6 @@ function ChoreForm({
       </label>
 
       <fieldset className="field">
-        <legend className="lbl">Symbole</legend>
-        <div className="emoji-grid">
-          {EMOJIS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              className="emoji"
-              aria-pressed={option === emoji}
-              onClick={() => setEmoji(option)}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      <fieldset className="field">
         <legend className="lbl">Jours</legend>
         <div className="seg">
           {WEEK_ORDER.map((day) => (
@@ -179,76 +162,15 @@ function ChoreForm({
       </fieldset>
 
       <fieldset className="field">
-        <legend className="lbl">À tour de rôle</legend>
-        <div className="seg">
-          {home.members.map((member) => {
-            const place = rotation.indexOf(member.id);
-            return (
-              <button
-                key={member.id}
-                type="button"
-                className={toneOf(member)}
-                aria-pressed={place >= 0}
-                onClick={() => toggleTurn(member.id)}
-              >
-                {place >= 0 && <span className="place">{place + 1}</span>}
-                {displayName(home, member.id)}
-              </button>
-            );
-          })}
-        </div>
-        <p className="hint">Touche dans l'ordre des tours. Touche encore pour retirer.</p>
-      </fieldset>
-
-      <fieldset className="field">
-        <legend className="lbl">Tours</legend>
-        <div className="seg">
-          {(
-            [
-              ['each', 'Chacun son tour'],
-              ['week', 'Une semaine chacun'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={turns === value}
-              onClick={() => setTurns(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      {turns === 'week' && weekRotation && (
-        <fieldset className="field">
-          <legend className="lbl">Cette semaine</legend>
-          <div className="seg">
-            {rotation.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={toneOf(home.memberOf.get(id))}
-                aria-pressed={weekOwnerOf(weekRotation, today) === id}
-                onClick={() => setRotation(shiftWeekOwner(weekRotation, today, id).rotation)}
-              >
-                {displayName(home, id)}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      )}
-
-      <fieldset className="field">
         <legend className="lbl">Heures</legend>
         {slots.map(({ id, time }, index) => (
           <div className="slot-row" key={id}>
             <label className="slot-time">
-              <span className="hint">{slotLabel(index)} · sans heure si vide</span>
+              {slots.length > 1 && <span className="hint">{slotLabel(index)}</span>}
               <input
                 className="input"
                 type="time"
+                aria-label={slots.length > 1 ? undefined : 'Heure'}
                 step="900"
                 value={time ?? ''}
                 onChange={(event) =>
@@ -272,6 +194,7 @@ function ChoreForm({
             )}
           </div>
         ))}
+        <p className="hint">Laisse vide si l'heure n'a pas d'importance.</p>
         {times.length < 4 && (
           <button
             type="button"
@@ -287,20 +210,102 @@ function ChoreForm({
         )}
       </fieldset>
 
-      <div className="field field-line">
-        <span className="lbl" id="remind-label">
-          Rappel à l'heure
-        </span>
-        <Switch.Root
-          className="switch"
-          nativeButton
-          render={<button type="button" aria-labelledby="remind-label" />}
-          checked={remind}
-          onCheckedChange={setRemind}
-        >
-          <Switch.Thumb className="switch-thumb" />
-        </Switch.Root>
-      </div>
+      <fieldset className="field">
+        <legend className="lbl">Qui s'en occupe</legend>
+        <div className="seg">
+          {home.members.map((member) => {
+            const place = rotation.indexOf(member.id);
+            return (
+              <button
+                key={member.id}
+                type="button"
+                className={toneOf(member)}
+                aria-pressed={place >= 0}
+                onClick={() => toggleTurn(member.id)}
+              >
+                {place >= 0 && <span className="place">{place + 1}</span>}
+                {displayName(home, member.id)}
+              </button>
+            );
+          })}
+        </div>
+        <p className="hint">Touche dans l'ordre des tours. Touche encore pour retirer.</p>
+      </fieldset>
+
+      {times.some((time) => time !== null) && (
+        <div className="field field-line">
+          <span className="lbl" id="remind-label">
+            Rappel à l'heure
+          </span>
+          <Switch.Root
+            className="switch"
+            nativeButton
+            render={<button type="button" aria-labelledby="remind-label" />}
+            checked={remind}
+            onCheckedChange={setRemind}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+        </div>
+      )}
+
+      <details className="disclosure more" open={editing?.turns === 'week'}>
+        <summary>Plus d'options</summary>
+        <fieldset className="field">
+          <legend className="lbl">Symbole</legend>
+          <div className="emoji-grid">
+            {EMOJIS.map((option) => (
+              <button
+                key={option}
+                type="button"
+                className="emoji"
+                aria-pressed={option === emoji}
+                onClick={() => setEmoji(option)}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="field">
+          <legend className="lbl">Tours</legend>
+          <div className="seg">
+            {(
+              [
+                ['each', 'Chacun son tour'],
+                ['week', 'Une semaine chacun'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={turns === value}
+                onClick={() => setTurns(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        {turns === 'week' && weekRotation && (
+          <fieldset className="field">
+            <legend className="lbl">Cette semaine</legend>
+            <div className="seg">
+              {rotation.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={toneOf(home.memberOf.get(id))}
+                  aria-pressed={weekOwnerOf(weekRotation, today) === id}
+                  onClick={() => setRotation(shiftWeekOwner(weekRotation, today, id).rotation)}
+                >
+                  {displayName(home, id)}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
+      </details>
 
       <div className="form-actions">
         <button type="submit" className="primary" disabled={!candidate.success}>
