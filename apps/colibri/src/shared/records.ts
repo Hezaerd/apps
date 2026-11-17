@@ -61,6 +61,7 @@ export const choreSchema = z.object({
       message: 'Weekdays must be unique',
     }),
   start: isoDateSchema,
+  turns: z.enum(['each', 'week']).default('each'),
   rotation: z.tuple([memberIdSchema], memberIdSchema),
   time: z
     .string()

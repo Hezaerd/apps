@@ -148,7 +148,7 @@ async function main() {
   const again = await socket(tablet);
   const caughtUp = await again.hello(0);
   assert.deepEqual(liveValue(caughtUp.rows, 'completions', doneKey), done.v);
-  assert.deepEqual(liveValue(caughtUp.rows, 'chores', chore.id), chore);
+  assert.deepEqual(liveValue(caughtUp.rows, 'chores', chore.id), { ...chore, turns: 'each' });
   for (const member of [a, b, c]) {
     assert.deepEqual(liveValue(caughtUp.rows, 'members', member.id), memberRow(member));
   }

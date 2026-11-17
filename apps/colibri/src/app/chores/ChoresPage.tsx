@@ -34,6 +34,7 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
       ...suggestion,
       start: today,
       rotation: [first, ...rest],
+      turns: 'each',
       remind: false,
       archived: false,
     });

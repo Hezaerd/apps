@@ -16,6 +16,7 @@ const leo = memberIdSchema.parse('moi');
 
 const table: Chore = {
   id: 'table',
+  turns: 'each',
   title: 'Mettre la table',
   emoji: '🍴',
   days: [0, 1, 2, 3, 4, 5, 6],

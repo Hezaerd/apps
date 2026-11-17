@@ -30,7 +30,7 @@ export function useHousehold(data: HomeData, userId: string): HouseholdView {
     me: memberIdSchema.parse(userId),
     members: sorted,
     memberOf: new Map(sorted.map((member) => [member.id, member])),
-    chores: chores.data,
+    chores: chores.data.map((chore) => choreSchema.parse(chore)),
     overrides: byKey(overrides.data),
     completions: byKey(completions.data),
     nudges: byKey(nudges.data),

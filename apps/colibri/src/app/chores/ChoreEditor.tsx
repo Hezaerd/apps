@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 
 import { choreSchema } from '../../shared/records.ts';
 import type { Chore, IsoDate, MemberId, Weekday } from '../../shared/records.ts';
+import { shiftWeekOwner, weekOwnerOf } from '../../shared/rotation.ts';
 import { EMOJIS } from '../../shared/suggestions.ts';
 import type { HomeData } from '../data/db.ts';
 import { saveChore } from '../data/household.ts';
@@ -85,10 +86,10 @@ function ChoreForm({
   const [rotation, setRotation] = useState<MemberId[]>(
     editing?.rotation ?? home.members.map((member) => member.id),
   );
+  const [turns, setTurns] = useState<Chore['turns']>(editing?.turns ?? 'each');
   const [time, setTime] = useState<string | null>(editing?.time ?? null);
   const [remind, setRemind] = useState(editing?.remind ?? false);
 
-  // Keeping `start` on an edit keeps past turns as they were. New days still reshuffle later ones.
   const candidate = choreSchema.safeParse({
     id: target.kind === 'edit' ? target.chore.id : target.id,
     title: title.trim(),
@@ -96,6 +97,7 @@ function ChoreForm({
     days,
     start: editing?.start ?? today,
     rotation,
+    turns,
     ...(time === null ? {} : { time }),
     remind,
     archived: editing?.archived ?? false,
@@ -119,6 +121,11 @@ function ChoreForm({
         : [...rotation, member],
     );
   }
+
+  const [first, ...rest] = rotation;
+  const weekRotation: Pick<Chore, 'start' | 'rotation'> | undefined = first
+    ? { start: editing?.start ?? today, rotation: [first, ...rest] }
+    : undefined;
 
   const times =
     time === null || QUARTERS.includes(time) ? QUARTERS : [...QUARTERS, time].toSorted();
@@ -205,6 +212,50 @@ function ChoreForm({
         </div>
         <p className="hint">Touche dans l'ordre des tours. Touche encore pour retirer.</p>
       </fieldset>
+
+      <fieldset className="field">
+        <legend className="section">Tours</legend>
+        <div className="turns">
+          {(
+            [
+              ['each', 'Chacun son tour'],
+              ['week', 'Une semaine chacun'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="turn-chip"
+              aria-pressed={turns === value}
+              onClick={() => setTurns(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      {turns === 'week' && weekRotation && (
+        <fieldset className="field">
+          <legend className="section">Cette semaine :</legend>
+          <div className="turns">
+            {rotation.map((id) => {
+              const member = home.memberOf.get(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`turn-chip tone-${member?.color}`}
+                  aria-pressed={weekOwnerOf(weekRotation, today) === id}
+                  onClick={() => setRotation(shiftWeekOwner(weekRotation, today, id).rotation)}
+                >
+                  {member?.name ?? '?'}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
 
       <div className="field-row">
         <Select.Root items={items} value={time} onValueChange={setTime}>

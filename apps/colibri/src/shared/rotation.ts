@@ -29,8 +29,9 @@ export function occurrenceKey(choreId: string, date: IsoDate): OccurrenceKey {
 
 /** Whose turn the rotation gives on `date`, before any swap. */
 export function turnOf(chore: Chore, date: IsoDate): MemberId | undefined {
+  if (!occursOn(chore, date)) return undefined;
+  if (chore.turns === 'week') return weekOwnerOf(chore, date);
   const index = occurrenceIndex(chore, date);
-  if (index < 0) return undefined;
   return chore.rotation[index % chore.rotation.length];
 }
 
@@ -61,4 +62,29 @@ export function addDays(date: IsoDate, n: number): IsoDate {
 export function weekOf(date: IsoDate): IsoDate[] {
   const monday = addDays(date, -((weekdayOf(date) + 6) % 7));
   return Array.from({ length: 7 }, (_, day) => addDays(monday, day));
+}
+
+function weekIndex(chore: Pick<Chore, 'start'>, date: IsoDate): number {
+  return (utcTime(weekOf(date)[0]!) - utcTime(weekOf(chore.start)[0]!)) / (7 * DAY_MS);
+}
+
+export function weekOwnerOf(
+  chore: Pick<Chore, 'start' | 'rotation'>,
+  date: IsoDate,
+): MemberId | undefined {
+  const length = chore.rotation.length;
+  return chore.rotation[((weekIndex(chore, date) % length) + length) % length];
+}
+
+export function shiftWeekOwner<T extends Pick<Chore, 'start' | 'rotation'>>(
+  chore: T,
+  date: IsoDate,
+  member: MemberId,
+): T {
+  const chosen = chore.rotation.indexOf(member);
+  if (chosen < 0) throw new Error('Week owner must be in the rotation');
+  const length = chore.rotation.length;
+  const offset = (((chosen - weekIndex(chore, date)) % length) + length) % length;
+  const shifted = [...chore.rotation.slice(offset), ...chore.rotation.slice(0, offset)];
+  return { ...chore, rotation: [shifted[0]!, ...shifted.slice(1)] };
 }

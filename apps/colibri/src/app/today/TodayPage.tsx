@@ -4,7 +4,7 @@ import { nextOccurrence, occurrencesOn } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
 import { parseOccurrenceKey } from '../../shared/records.ts';
 import type { OccurrenceKey } from '../../shared/records.ts';
-import { addDays, weekdayOf, weekOf } from '../../shared/rotation.ts';
+import { addDays, weekdayOf, weekOf, weekOwnerOf } from '../../shared/rotation.ts';
 import { WithAccount } from '../account/WithAccount.tsx';
 import type { HomeData } from '../data/db.ts';
 import { toggleDone, useHousehold } from '../data/household.ts';
@@ -190,7 +190,13 @@ function myMeta(home: HouseholdView, occurrence: Occurrence): string {
   const time = chore.time ? `vers ${chore.time}` : '';
   if (occurrence.override) return ['Échangé', time].filter(Boolean).join(' · ');
   const next = nextOccurrence(home, chore, occurrence.date);
-  const later = next ? `la prochaine fois : ${nameFor(home, next.assignee)}` : '';
+  const nextOwner = weekOwnerOf(chore, addDays(occurrence.date, 7));
+  const later =
+    chore.turns === 'week' && nextOwner
+      ? `la semaine prochaine : ${nameFor(home, nextOwner)}`
+      : next
+        ? `la prochaine fois : ${nameFor(home, next.assignee)}`
+        : '';
   const text = [time, later].filter(Boolean).join(' · ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
