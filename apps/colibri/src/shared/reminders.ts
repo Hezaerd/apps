@@ -5,7 +5,7 @@ import type { IsoDate, Member, MemberId, OccurrenceKey } from './records.ts';
 import { addDays, occursOn } from './rotation.ts';
 
 /** The household's clock until someone sets another zone. */
-export const DEFAULT_ZONE = 'Europe/Paris';
+export const DEFAULT_ZONE = 'America/Puerto_Rico';
 
 /** A reminder that could not go out on time is dropped once it is this late. */
 export const STALE_MS = 15 * 60_000;
