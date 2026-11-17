@@ -27,17 +27,21 @@ export function occurrenceKey(choreId: string, date: IsoDate): OccurrenceKey {
   return parseOccurrenceKey(`${choreId}:${date}`);
 }
 
+/** Whose turn the rotation gives on `date`, before any swap. */
+export function turnOf(chore: Chore, date: IsoDate): MemberId | undefined {
+  const index = occurrenceIndex(chore, date);
+  if (index < 0) return undefined;
+  return chore.rotation[index % chore.rotation.length];
+}
+
 export function assigneeOf(
   chore: Chore,
   date: IsoDate,
   overrides: ReadonlyMap<OccurrenceKey, Override>,
 ): MemberId | undefined {
-  const index = occurrenceIndex(chore, date);
-  if (index < 0) return undefined;
-  return (
-    overrides.get(occurrenceKey(chore.id, date))?.assignee ??
-    chore.rotation[index % chore.rotation.length]
-  );
+  const turn = turnOf(chore, date);
+  if (turn === undefined) return undefined;
+  return overrides.get(occurrenceKey(chore.id, date))?.assignee ?? turn;
 }
 
 export function choresOn(chores: readonly Chore[], date: IsoDate): Chore[] {

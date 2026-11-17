@@ -16,6 +16,7 @@
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "test": "node --test \"src/**/*.test.ts\"",
     "smoke": "node scripts/smoke.mts",
+    "seed": "node scripts/seed.mts",
     "db:migrate": "cf d1 migrations apply 5d0b47fe-aa84-47d3-8a84-3ec946565687 --dir migrations/d1",
     "db:migrate:local": "cf d1 migrations apply 5d0b47fe-aa84-47d3-8a84-3ec946565687 --dir migrations/d1 --local --persist-to .cloudflare/state",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.home.config.ts"

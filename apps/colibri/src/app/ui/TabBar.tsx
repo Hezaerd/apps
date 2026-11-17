@@ -1,25 +1,27 @@
 import { Link } from '@tanstack/react-router';
 
+const TABS = [
+  { to: '/', emoji: '☀️', label: "Aujourd'hui" },
+  { to: '/semaine', emoji: '🗓️', label: 'Semaine' },
+  { to: '/corvees', emoji: '📋', label: 'Corvées' },
+  { to: '/reglages', emoji: '⚙️', label: 'Réglages' },
+] as const;
+
 export function TabBar() {
   return (
     <nav className="tabbar" aria-label="Navigation principale">
-      <Link
-        to="/"
-        className="tab"
-        activeOptions={{ exact: true }}
-        activeProps={{ className: 'on' }}
-      >
-        <span aria-hidden="true">☀️</span>Aujourd'hui
-      </Link>
-      <span className="tab">
-        <span aria-hidden="true">🗓️</span>Semaine
-      </span>
-      <span className="tab">
-        <span aria-hidden="true">📋</span>Corvées
-      </span>
-      <Link to="/reglages" className="tab" activeProps={{ className: 'on' }}>
-        <span aria-hidden="true">⚙️</span>Réglages
-      </Link>
+      {TABS.map((tab) => (
+        <Link
+          key={tab.to}
+          to={tab.to}
+          className="tab"
+          activeOptions={{ exact: true }}
+          activeProps={{ className: 'on', 'aria-current': 'page' }}
+        >
+          <span aria-hidden="true">{tab.emoji}</span>
+          {tab.label}
+        </Link>
+      ))}
     </nav>
   );
 }

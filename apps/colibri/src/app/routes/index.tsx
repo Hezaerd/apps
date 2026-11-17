@@ -1,12 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-export const Route = createFileRoute('/')({ component: Home });
+import { TodayPage } from '../today/TodayPage.tsx';
 
-function Home() {
-  return (
-    <main className="home">
-      <h1>Colibri</h1>
-      <p>Qui fait quoi à la maison.</p>
-    </main>
-  );
-}
+export const Route = createFileRoute('/')({ component: TodayPage });
