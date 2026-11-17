@@ -3,8 +3,7 @@ import { test } from 'node:test';
 
 import { byKey, occurrenceAt, occurrencesOn, dateOfKey, choreIdOfKey, slotOfKey } from './plan.ts';
 import { choreSchema, memberSchema, parseIsoDate, parseOccurrenceKey } from './records.ts';
-import { weekPlan } from './roster.ts';
-import { occurrenceKey, turnOf } from './rotation.ts';
+import { occurrenceKey, turnOf, weekOf } from './rotation.ts';
 import { planReminders } from './reminders.ts';
 
 const members = ['Laura', 'Jules', 'Moi'].map((name, i) =>
@@ -74,14 +73,14 @@ test('each turn advances across slots and prior occurrence days', () => {
   }
 });
 
-test('a week owner holds every slot and the roster counts fourteen ticks', () => {
+test('a week owner holds every slot throughout the week', () => {
   const household = {
     ...home,
     chores: [choreSchema.parse({ ...chore, start: '2026-11-16', turns: 'week' })],
   };
-  const plan = weekPlan(household, day, members[0]!.id);
-  assert.equal(plan.roster[0]!.days.flat().length, 14);
-  assert.ok(plan.roster[0]!.days.flat().every((o) => o.assignee === members[0]!.id));
+  const slots = weekOf(day).flatMap((date) => occurrencesOn(household, date));
+  assert.equal(slots.length, 14);
+  assert.ok(slots.every((o) => o.assignee === members[0]!.id));
 });
 
 test('reminders follow each timed slot, even on one day, and skip its tick', () => {

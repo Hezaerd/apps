@@ -13,10 +13,10 @@ export function Name({ home, id }: { home: HouseholdView; id: MemberId }) {
   return <b className={`name ${toneOf(home.memberOf.get(id))}`}>{displayName(home, id)}</b>;
 }
 
-export function Avatar({ member }: { member: Member | undefined }) {
+export function Avatar({ home, id }: { home: HouseholdView; id: MemberId }) {
   return (
-    <span className={`avatar ${toneOf(member)}`} aria-hidden="true">
-      {member ? [...member.name][0]!.toLocaleUpperCase('fr') : '?'}
+    <span className={`avatar ${toneOf(home.memberOf.get(id))}`} aria-hidden="true">
+      {home.markOf.get(id) ?? '?'}
     </span>
   );
 }

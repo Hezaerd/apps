@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { byKey, localClock, occurrencesOn } from './plan.ts';
+import { byKey, localClock, occurrenceOf, occurrencesOn } from './plan.ts';
 import type { Household } from './plan.ts';
 import { choreSchema, memberSchema, parseIsoDate } from './records.ts';
 import type { Completion, Override } from './records.ts';
-import { dayOfWeekTurn, memberMarks, turnNote, weekPlan } from './roster.ts';
-import { isoWeek, occurrenceKey } from './rotation.ts';
+import { dayOfWeekTurn, memberMarks, turnNote } from './roster.ts';
+import { occurrenceKey } from './rotation.ts';
 
 const date = parseIsoDate;
 const [laura, jules, leo] = [
@@ -64,54 +64,25 @@ function household(
   return { chores, overrides: byKey(overrides), completions: byKey(completions) };
 }
 
-test('the roster puts my week first and lines each day up from Monday', () => {
-  const plan = weekPlan(household(), date('2026-11-18'), leo);
-  assert.equal(plan.dates[0], '2026-11-16');
-  assert.deepEqual(
-    plan.roster.map((line) => [line.chore.id, line.owner]),
-    [
-      ['vaisselle', leo],
-      ['poubelles', jules],
-    ],
-  );
-  const days = plan.roster[1]!.days.map((occurrence) => occurrence[0]?.date ?? null);
-  assert.deepEqual(days, ['2026-11-16', null, null, '2026-11-19', null, null, null]);
-});
-
-test('per-turn chores go to their own group, most frequent first, archived ones left out', () => {
-  const plan = weekPlan(household(), date('2026-11-16'), leo);
-  assert.deepEqual(
-    plan.turns.map((row) => row.chore.id),
-    ['chat', 'table', 'aspi'],
-  );
-});
-
-test('a chore with no day in the week is not in it', () => {
-  const later = chore({ ...poubelles, id: 'later', start: '2026-11-20' });
-  assert.deepEqual(
-    weekPlan(household([later]), date('2026-11-16'), leo).roster.map((line) => line.chore.id),
-    [],
-  );
-});
-
-test('a swapped day keeps the week owner on the line and the swapped-in member on the day', () => {
+test('a swapped day retains the original turn and assigns the replacement', () => {
   const day = date('2026-11-17');
   const key = occurrenceKey('vaisselle', day);
-  const plan = weekPlan(household(undefined, [{ key, assignee: laura, by: leo }]), day, leo);
-  const line = plan.roster[0]!;
-  assert.equal(line.owner, leo);
-  assert.equal(line.days[1][0]?.assignee, laura);
-  assert.equal(line.days[2][0]?.assignee, leo);
-  assert.deepEqual(turnNote(line.days[1][0]!, laura), { kind: 'instead-of', member: leo });
+  const home = household(undefined, [{ key, assignee: laura, by: leo }]);
+  const swapped = occurrenceOf(home, vaisselle, day)!;
+  assert.equal(swapped.turn, leo);
+  assert.equal(swapped.assignee, laura);
+  assert.equal(occurrenceOf(home, vaisselle, date('2026-11-18'))?.assignee, leo);
+  assert.deepEqual(turnNote(swapped, laura), { kind: 'instead-of', member: leo });
 });
 
 test('the turn note counts the days of my week, and names theirs otherwise', () => {
-  const plan = weekPlan(household(), date('2026-11-16'), leo);
-  const [mine, theirs] = plan.roster;
-  assert.deepEqual(turnNote(mine!.days[1][0]!, leo), { kind: 'my-week', day: 2, of: 7 });
-  assert.deepEqual(turnNote(theirs!.days[3][0]!, leo), { kind: 'their-week' });
-  assert.deepEqual(turnNote(theirs!.days[3][0]!, jules), { kind: 'my-week', day: 2, of: 2 });
-  assert.equal(turnNote(plan.turns[0]!.days[0][0]!, leo), undefined);
+  const home = household();
+  const mine = occurrenceOf(home, vaisselle, date('2026-11-17'))!;
+  const theirs = occurrenceOf(home, poubelles, date('2026-11-19'))!;
+  assert.deepEqual(turnNote(mine, leo), { kind: 'my-week', day: 2, of: 7 });
+  assert.deepEqual(turnNote(theirs, leo), { kind: 'their-week' });
+  assert.deepEqual(turnNote(theirs, jules), { kind: 'my-week', day: 2, of: 2 });
+  assert.equal(turnNote(occurrenceOf(home, chat, date('2026-11-16'))!, leo), undefined);
 });
 
 test('a week-turn chore that starts mid-week counts only its days from the start', () => {
@@ -127,6 +98,11 @@ test('a day lists chores in time order, untimed ones last', () => {
   );
 });
 
+test('the local clock reads the device time', () => {
+  assert.equal(localClock(new Date(2026, 10, 17, 9, 5)), '09:05');
+  assert.equal(localClock(new Date(2026, 10, 17, 23, 59)), '23:59');
+});
+
 test('members who share an initial get two letters, the others one', () => {
   const members = [
     { id: 'a', name: 'Laura', color: 'rose' },
@@ -135,17 +111,4 @@ test('members who share an initial get two letters, the others one', () => {
   ].map((member) => memberSchema.parse(member));
   assert.deepEqual([...memberMarks(members).values()], ['Ma', 'Mo', 'É']);
   assert.deepEqual([...memberMarks(members.slice(1)).values()], ['M', 'É']);
-});
-
-test('the local clock reads the device time', () => {
-  assert.equal(localClock(new Date(2026, 10, 17, 9, 5)), '09:05');
-  assert.equal(localClock(new Date(2026, 10, 17, 23, 59)), '23:59');
-});
-
-test('week numbers follow ISO 8601 across year ends', () => {
-  assert.equal(isoWeek(date('2026-11-17')), 47);
-  assert.equal(isoWeek(date('2026-01-01')), 1);
-  assert.equal(isoWeek(date('2027-01-01')), 53);
-  assert.equal(isoWeek(date('2024-12-30')), 1);
-  assert.equal(isoWeek(date('2021-01-03')), 53);
 });

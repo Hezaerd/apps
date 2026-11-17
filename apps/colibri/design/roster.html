@@ -60,32 +60,6 @@
 .dock span.on { background: var(--ink); color: var(--bg); }
 .homebar { position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%); width: 120px; height: 4.5px; border-radius: 3px; background: var(--ink); opacity: .9; }
 
-.pad { width: 100%; max-width: 712px; border-radius: 28px; padding: 10px; background: #0a0a0a; box-shadow: 0 22px 50px rgba(0,0,0,.35); }
-.pad .app { border-radius: 19px; padding: 22px 22px 24px; }
-.pad .title h1 { font-size: 26px; }
-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-th { font-size: 12px; font-weight: 500; color: var(--ink3); padding: 0 0 8px; text-align: center; }
-th b { display: block; font-size: 15px; color: var(--ink); font-weight: 500; margin-top: 2px; }
-th.today b { font-weight: 700; }
-th:first-child, td:first-child { width: 132px; text-align: left; }
-td { height: 44px; border-top: 1px solid var(--rule); text-align: center; padding: 0; position: relative; }
-td:first-child { font-size: 15px; font-weight: 500; }
-td.today, th.today { background: var(--fill); }
-th.today { border-radius: 8px 8px 0 0; }
-tr.gap td { height: 26px; font-size: 13px; color: var(--ink2); font-weight: 500; border-top: 0; vertical-align: bottom; padding-bottom: 5px; background: none; }
-.span { position: absolute; inset: 7px 3px; border-radius: 8px; display: flex; align-items: center; padding: 0 10px; font-size: 13.5px; font-weight: 600; z-index: 1; }
-.span::before { content: ""; position: absolute; inset: 0; border-radius: 8px; background: currentColor; opacity: .13; }
-.cell { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 12px; font-weight: 700; position: relative; }
-.cell::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: currentColor; opacity: .13; }
-.cell.f { color: var(--bg) !important; }
-.cell.f::before { opacity: 1; background: var(--c); }
-.cell.f span { position: relative; }
-.mark { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; z-index: 2; }
-.mark.f { background: currentColor; }
-.own { display: flex; justify-content: space-between; padding-right: 12px; }
-.own b { font-weight: 600; font-size: 13.5px; }
-.legend { display: flex; gap: 18px; margin-top: 16px; font-size: 13px; color: var(--ink2); }
-.legend b { font-weight: 600; }
 </style>
 </head>
 <body>
@@ -117,33 +91,13 @@ tr.gap td { height: 26px; font-size: 13px; color: var(--ink2); font-weight: 500;
           <div class="line other"><span class="time">20:00</span><div><div class="what">Sortir les poubelles</div><div class="sub"><b style="color:var(--jules);font-weight:600">Jules</b> · sa semaine</div></div><button class="link">Relancer</button></div>
         </div>
       </div>
-      <div class="dock"><span class="on">Aujourd'hui</span><span>Semaine</span><span>Corvées</span></div>
+      <div class="dock"><span class="on">Aujourd'hui</span><span>Corvées</span></div>
       <div class="homebar"></div>
     </div></div>
     <div class="cap">iPhone · Aujourd'hui</div>
   </div>
 
-  <div style="width:100%">
-    <div class="pad"><div class="app" data-mode="light">
-      <div class="title"><h1>Semaine 47 <span>16 – 22 nov.</span></h1><div class="dock" style="position:static;transform:none;box-shadow:0 0 0 1px var(--glass-edge)"><span>Aujourd'hui</span><span class="on">Semaine</span><span>Corvées</span></div></div>
-      <table>
-        <tr><th></th><th>lun<b>16</b></th><th class="today">mar<b>17</b></th><th>mer<b>18</b></th><th>jeu<b>19</b></th><th>ven<b>20</b></th><th>sam<b>21</b></th><th>dim<b>22</b></th></tr>
-        <tr class="gap"><td colspan="8">Une semaine chacun</td></tr>
-        <tr><td><span class="own">Vaisselle<b style="color:var(--toi)">Toi</b></span></td><td colspan="7" style="color:var(--toi)"><div class="span"></div><div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(7,1fr)"><span style="position:relative"><i class="mark f"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span><span style="position:relative"><i class="mark"></i></span></div></td></tr>
-        <tr><td><span class="own">Poubelles<b style="color:var(--jules)">Jules</b></span></td><td colspan="7" style="color:var(--jules)"><div class="span"></div><div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(7,1fr)"><span style="position:relative"><i class="mark f"></i></span><span></span><span></span><span style="position:relative"><i class="mark"></i></span><span></span><span></span><span></span></div></td></tr>
-        <tr><td><span class="own">Linge<b style="color:var(--laura)">Laura</b></span></td><td colspan="7" style="color:var(--laura)"><div class="span"></div><div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(7,1fr)"><span></span><span></span><span style="position:relative"><i class="mark"></i></span><span></span><span></span><span></span><span style="position:relative"><i class="mark"></i></span></div></td></tr>
-        <tr class="gap"><td colspan="8">Chacun son tour</td></tr>
-        <tr><td>Mettre la table</td>
-          <td><span class="cell f" style="--c:var(--laura)"><span>M</span></span></td><td class="today"><span class="cell" style="color:var(--toi)">T</span></td><td><span class="cell" style="color:var(--jules)">F</span></td><td><span class="cell" style="color:var(--laura)">M</span></td><td><span class="cell" style="color:var(--toi)">T</span></td><td><span class="cell" style="color:var(--jules)">F</span></td><td><span class="cell" style="color:var(--laura)">M</span></td></tr>
-        <tr><td>Nourrir le chat</td>
-          <td><span class="cell f" style="--c:var(--jules)"><span>F</span></span></td><td class="today"><span class="cell f" style="--c:var(--toi)"><span>T</span></span></td><td><span class="cell" style="color:var(--laura)">M</span></td><td><span class="cell" style="color:var(--jules)">F</span></td><td><span class="cell" style="color:var(--toi)">T</span></td><td><span class="cell" style="color:var(--laura)">M</span></td><td><span class="cell" style="color:var(--jules)">F</span></td></tr>
-        <tr><td>Salle de bain</td><td></td><td class="today"></td><td></td><td></td><td><span class="cell" style="color:var(--jules)">F</span></td><td></td><td></td></tr>
-        <tr><td>Aspirateur</td><td></td><td class="today"></td><td></td><td></td><td></td><td><span class="cell" style="color:var(--toi)">T</span></td><td></td></tr>
-      </table>
-      <div class="legend"><span><b style="color:var(--toi)">T</b> Toi</span><span><b style="color:var(--jules)">F</b> Jules</span><span><b style="color:var(--laura)">M</b> Laura</span><span>Plein : fait</span></div>
-    </div></div>
-    <div class="cap">iPad · Semaine</div>
-  </div>
+
 </div>
 <script>
 const apps = document.querySelectorAll('.app');

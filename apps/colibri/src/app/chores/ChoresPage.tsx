@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 
 import type { Chore, IsoDate } from '../../shared/records.ts';
 import { weekOwnerOf } from '../../shared/rotation.ts';
@@ -9,7 +9,7 @@ import type { HomeData } from '../data/db.ts';
 import { saveChore, useHousehold } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
-import { Name } from '../ui/bits.tsx';
+import { Avatar, displayName } from '../ui/bits.tsx';
 import { daysLabel } from '../ui/format.ts';
 import { ChoreEditor, newChoreId } from './ChoreEditor.tsx';
 import type { EditorTarget } from './ChoreEditor.tsx';
@@ -64,17 +64,16 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
               <li key={suggestion.title}>
                 <button
                   type="button"
-                  className="item"
+                  className="item chore-item"
                   disabled={everyone.length === 0}
                   onClick={() => addSuggestion(suggestion)}
                 >
+                  <span className="chore-emoji" aria-hidden="true">
+                    {suggestion.emoji}
+                  </span>
                   <span className="body">
                     <span className="what">{suggestion.title}</span>
-                    <span className="sub">
-                      {[daysLabel(suggestion.days), suggestion.times.filter(Boolean).join(', ')]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
+                    <span className="sub">{whenLabel(suggestion)}</span>
                   </span>
                   <span className="end">Ajouter</span>
                 </button>
@@ -126,36 +125,42 @@ function ChoreRow({
   onOpen: (target: EditorTarget) => void;
 }) {
   const owner = chore.turns === 'week' ? weekOwnerOf(chore, today) : undefined;
-  const facts = [
-    daysLabel(chore.days),
-    chore.times.some((time) => time === null) && chore.times.length > 1
-      ? `${chore.times.length} fois par jour`
-      : chore.times.filter(Boolean).join(', '),
-    chore.remind && chore.times.some((time) => time !== null) && 'rappel',
-  ];
+  const members = owner ? [owner] : chore.rotation;
+  const names = new Intl.ListFormat('fr', { type: 'conjunction' }).format(
+    members.map((id) => displayName(home, id)),
+  );
+  const label = [chore.title, whenLabel(chore).replaceAll(', ', ' et ').replace(' · ', ', '), names]
+    .filter(Boolean)
+    .join(', ');
   return (
     <li>
-      <button type="button" className="item" onClick={() => onOpen({ kind: 'edit', chore })}>
+      <button
+        type="button"
+        className="item chore-item"
+        aria-label={label}
+        onClick={() => onOpen({ kind: 'edit', chore })}
+      >
+        <span className="chore-emoji" aria-hidden="true">
+          {chore.emoji}
+        </span>
         <span className="body">
           <span className="what">{chore.title}</span>
-          <span className="sub">
-            {facts.filter(Boolean).join(' · ')}
-            {' · '}
-            {owner ? (
-              <>
-                <Name home={home} id={owner} /> cette semaine
-              </>
-            ) : (
-              chore.rotation.map((id, index) => (
-                <Fragment key={id}>
-                  {index > 0 && ' → '}
-                  <Name home={home} id={id} />
-                </Fragment>
-              ))
-            )}
-          </span>
+          <span className="sub">{whenLabel(chore)}</span>
+        </span>
+        <span className="chore-members" aria-hidden="true">
+          {members.map((id) => (
+            <Avatar key={id} home={home} id={id} />
+          ))}
         </span>
       </button>
     </li>
   );
+}
+
+function whenLabel(chore: Pick<Chore, 'days' | 'times'>): string {
+  const times =
+    chore.times.length > 1 && chore.times.some((time) => time === null)
+      ? `${chore.times.length} fois par jour`
+      : chore.times.filter(Boolean).join(', ');
+  return [daysLabel(chore.days), times].filter(Boolean).join(' · ');
 }

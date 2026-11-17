@@ -9,12 +9,14 @@ import {
   overrideSchema,
 } from '../../shared/records.ts';
 import type { Chore, Member, MemberId, Nudge, OccurrenceKey } from '../../shared/records.ts';
+import { memberMarks } from '../../shared/roster.ts';
 import type { HomeData } from './db.ts';
 
 export interface HouseholdView extends Household {
   me: MemberId;
   members: Member[];
   memberOf: ReadonlyMap<MemberId, Member>;
+  markOf: ReadonlyMap<MemberId, string>;
   nudges: ReadonlyMap<OccurrenceKey, Nudge>;
   ready: boolean;
 }
@@ -30,6 +32,7 @@ export function useHousehold(data: HomeData, userId: string): HouseholdView {
     me: memberIdSchema.parse(userId),
     members: sorted,
     memberOf: new Map(sorted.map((member) => [member.id, member])),
+    markOf: memberMarks(sorted),
     chores: chores.data.map((chore) => choreSchema.parse(chore)),
     overrides: byKey(overrides.data),
     completions: byKey(completions.data),

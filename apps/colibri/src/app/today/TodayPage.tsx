@@ -15,7 +15,7 @@ import { useMinute, useToday } from '../data/today.ts';
 import { OccurrenceSheet } from '../occurrence/OccurrenceSheet.tsx';
 import { Avatar, Check } from '../ui/bits.tsx';
 import { clockTime, DAY_NAMES, dayOfMonth, dayTitle, shortDate, slotLabel } from '../ui/format.ts';
-import { noteText, TimelineRow } from '../ui/Roster.tsx';
+import { noteText, TimelineRow } from '../ui/Timeline.tsx';
 
 export function TodayPage() {
   return <WithAccount>{({ userId, data }) => <Today userId={userId} data={data} />}</WithAccount>;
@@ -51,7 +51,6 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
   const [picked, setPicked] = useState<{ day: IsoDate; on: IsoDate } | null>(null);
   const day = picked?.on === today ? picked.day : today;
 
-  const me = home.memberOf.get(home.me);
   const occurrences = occurrencesOn(home, day);
   const mine = occurrences.filter((occurrence) => occurrence.assignee === home.me);
   const others = occurrences.filter((occurrence) => occurrence.assignee !== home.me);
@@ -65,7 +64,7 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
           {DAY_NAMES[weekdayOf(day)]} <span>{shortDate(day)}</span>
         </h1>
         <Link to="/reglages" className="me" aria-label="Réglages">
-          <Avatar member={me} />
+          <Avatar home={home} id={home.me} />
         </Link>
       </header>
 

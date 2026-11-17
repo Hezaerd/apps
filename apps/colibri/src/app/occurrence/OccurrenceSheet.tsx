@@ -10,7 +10,7 @@ import type { HouseholdView } from '../data/household.ts';
 import { turnNote } from '../../shared/roster.ts';
 import { displayName, toneOf } from '../ui/bits.tsx';
 import { dayTitle, slotLabel } from '../ui/format.ts';
-import { noteText } from '../ui/Roster.tsx';
+import { noteText } from '../ui/Timeline.tsx';
 import { Sheet, SheetTitle } from '../ui/Sheet.tsx';
 import { NudgeButton } from './Nudge.tsx';
 

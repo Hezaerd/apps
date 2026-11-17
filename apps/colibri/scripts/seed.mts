@@ -48,6 +48,7 @@ const CHORES = {
     title: 'Faire les courses',
     emoji: '🛒',
     days: [6],
+    times: [null],
     turns: 'each',
     rotation: ['laura', 'moi'],
   },

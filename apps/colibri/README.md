@@ -4,6 +4,9 @@ A chore planner for one family. Everyone sees who does what today, ticks what th
 nudge whoever's turn it is. Installable web app for iPhone and iPad, served from Cloudflare Workers
 at colibri.hezaerd.com.
 
+The two tabs are Aujourd'hui, with a day strip to browse the week, and Corvées, with schedules and
+member avatars.
+
 The name comes from the hummingbird legend: during a forest fire, the hummingbird carries drops of
 water and says « je fais ma part ».
 

@@ -2,12 +2,12 @@ import { occurrenceState } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
 import type { IsoDate, OccurrenceKey } from '../../shared/records.ts';
 import { turnNote } from '../../shared/roster.ts';
-import type { RosterLine, TurnNote } from '../../shared/roster.ts';
+import type { TurnNote } from '../../shared/roster.ts';
 import type { HomeData } from '../data/db.ts';
 import { toggleDone } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { NudgeButton } from '../occurrence/Nudge.tsx';
-import { Check, displayName, Name, toneOf } from './bits.tsx';
+import { Check, displayName, Name } from './bits.tsx';
 import { clockTime, slotLabel } from './format.ts';
 
 export function noteText(home: HouseholdView, note: TurnNote): string {
@@ -21,54 +21,6 @@ export function noteText(home: HouseholdView, note: TurnNote): string {
     default:
       return '';
   }
-}
-
-export function RosterLines({
-  home,
-  lines,
-  today,
-}: {
-  home: HouseholdView;
-  lines: readonly RosterLine[];
-  today: IsoDate;
-}) {
-  return (
-    <ul className="roster">
-      {lines.map((line) => {
-        const days = line.days.flat();
-        const done = days.filter((day) => day.completion).length;
-        return (
-          <li
-            key={line.chore.id}
-            className={`${line.owner === home.me ? 'r mine' : 'r'} ${toneOf(home.memberOf.get(line.owner))}`}
-          >
-            <span className="who">{displayName(home, line.owner)}</span>
-            <span className="what">{line.chore.title}</span>
-            <span className="hidden">{`, ${done} sur ${days.length} fait`}</span>
-            <span className="ticks" aria-hidden="true">
-              {line.days
-                .filter((slots) => slots.length > 0)
-                .map((slots) => (
-                  <span className="tick-day" key={slots[0]!.date}>
-                    {slots.map((day) => (
-                      <i
-                        key={day.key}
-                        className={[
-                          day.assignee === line.owner
-                            ? ''
-                            : toneOf(home.memberOf.get(day.assignee)),
-                          day.completion ? 'f' : day.date === today ? 't' : '',
-                        ].join(' ')}
-                      />
-                    ))}
-                  </span>
-                ))}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
 }
 
 export function TimelineRow({

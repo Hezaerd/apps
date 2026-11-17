@@ -1,56 +1,6 @@
-import { occurrenceOf } from './plan.ts';
-import type { Household, Occurrence } from './plan.ts';
+import type { Occurrence } from './plan.ts';
 import type { Chore, IsoDate, Member, MemberId } from './records.ts';
-import { occursOn, weekOf, weekOwnerOf } from './rotation.ts';
-
-/** `days` lines up with `weekOf`, Monday first, with all slots per day. */
-export interface WeekRow {
-  chore: Chore;
-  days: Occurrence[][];
-}
-
-export interface RosterLine extends WeekRow {
-  owner: MemberId;
-}
-
-export interface WeekPlan {
-  dates: IsoDate[];
-  roster: RosterLine[];
-  turns: WeekRow[];
-}
-
-const count = (row: WeekRow) => row.days.flat().length;
-
-export function weekPlan(household: Household, date: IsoDate, me: MemberId): WeekPlan {
-  const dates = weekOf(date);
-  const rows = household.chores
-    .filter((chore) => !chore.archived)
-    .map((chore) => ({
-      chore,
-      days: dates.map((day) =>
-        chore.times.flatMap((_, slot) => occurrenceOf(household, chore, day, slot) ?? []),
-      ),
-    }))
-    .filter((row) => row.days.some((day) => day.length > 0));
-
-  const roster = rows
-    .filter((row) => row.chore.turns === 'week')
-    .map((row) => Object.assign(row, { owner: weekOwnerOf(row.chore, dates[0]!)! }))
-    .toSorted(
-      (a, b) =>
-        Number(b.owner === me) - Number(a.owner === me) ||
-        a.chore.title.localeCompare(b.chore.title, 'fr'),
-    );
-  const turns = rows
-    .filter((row) => row.chore.turns === 'each')
-    .toSorted(
-      (a, b) =>
-        count(b) - count(a) ||
-        (a.days.flat()[0]?.time ?? '24:00').localeCompare(b.days.flat()[0]?.time ?? '24:00') ||
-        a.chore.title.localeCompare(b.chore.title, 'fr'),
-    );
-  return { dates, roster, turns };
-}
+import { occursOn, weekOf } from './rotation.ts';
 
 export function dayOfWeekTurn(chore: Chore, date: IsoDate): { day: number; of: number } {
   const days = weekOf(date).filter((day) => occursOn(chore, day));

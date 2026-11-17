@@ -2,7 +2,6 @@ import { Link } from '@tanstack/react-router';
 
 const TABS = [
   { to: '/', label: "Aujourd'hui" },
-  { to: '/semaine', label: 'Semaine' },
   { to: '/corvees', label: 'Corvées' },
 ] as const;
 

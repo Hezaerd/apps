@@ -2,7 +2,7 @@ import type { Chore, IsoDate, Weekday } from '../../shared/records.ts';
 import { weekdayOf } from '../../shared/rotation.ts';
 
 export const DAY_NAMES = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
-export const DAY_SHORT = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
+const DAY_SHORT = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
 const MONTHS = [
   'janvier',
   'février',
@@ -48,12 +48,6 @@ export function dayAndMonth(date: IsoDate): string {
 
 export function shortDate(date: IsoDate): string {
   return `${dayOfMonth(date)} ${MONTHS_SHORT[Number(date.slice(5, 7)) - 1]}`;
-}
-
-export function weekRange(first: IsoDate, last: IsoDate): string {
-  const from =
-    first.slice(5, 7) === last.slice(5, 7) ? String(dayOfMonth(first)) : shortDate(first);
-  return `${from} – ${shortDate(last)}`;
 }
 
 export function clockTime(at: number): string {
