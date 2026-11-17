@@ -150,7 +150,16 @@ function ChoreRow({
     .filter(Boolean)
     .join(', ');
   return (
-    <SwipeRow label={`Supprimer ${chore.title}`} onDelete={() => deleteWithUndo(data, chore)}>
+    <SwipeRow
+      action={{
+        side: 'end',
+        label: 'Supprimer',
+        name: `Supprimer ${chore.title}`,
+        className: 'danger',
+        full: 'remove',
+        onAction: () => deleteWithUndo(data, chore),
+      }}
+    >
       <button
         type="button"
         className="item chore-item"

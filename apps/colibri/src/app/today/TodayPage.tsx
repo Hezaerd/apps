@@ -13,8 +13,9 @@ import { toggleDone, useHousehold } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { useMinute, useToday } from '../data/today.ts';
 import { OccurrenceSheet } from '../occurrence/OccurrenceSheet.tsx';
-import { Avatar, Check } from '../ui/bits.tsx';
+import { Avatar, Check, toneOf } from '../ui/bits.tsx';
 import { clockTime, DAY_NAMES, dayOfMonth, dayTitle, shortDate, slotLabel } from '../ui/format.ts';
+import { SwipeRow } from '../ui/SwipeRow.tsx';
 import { noteText, TimelineRow } from '../ui/Timeline.tsx';
 
 export function TodayPage() {
@@ -161,14 +162,26 @@ function MyCard({
   ]
     .filter(Boolean)
     .join(' · ');
+  const member = home.memberOf.get(home.me);
+  const toggle = () => toggleDone(data, occurrence, home.me);
 
   return (
-    <li className={completion ? 'card done' : 'card'}>
+    <SwipeRow
+      className={completion ? 'card done' : 'card'}
+      action={{
+        side: 'start',
+        label: completion ? 'Pas fait' : 'Fait',
+        name: `Marquer ${chore.title} comme ${completion ? 'pas fait' : 'fait'}`,
+        className: `toned ${toneOf(member)}`,
+        full: 'toggle',
+        onAction: toggle,
+      }}
+    >
       <Check
         checked={completion !== undefined}
         label={chore.title}
-        member={home.memberOf.get(home.me)}
-        onToggle={() => toggleDone(data, occurrence, home.me)}
+        member={member}
+        onToggle={toggle}
       />
       <button type="button" className="card-open" onClick={() => onOpen(occurrence.key)}>
         <span className="what">{chore.title}</span>
@@ -185,6 +198,6 @@ function MyCard({
           </span>
         )}
       </button>
-    </li>
+    </SwipeRow>
   );
 }

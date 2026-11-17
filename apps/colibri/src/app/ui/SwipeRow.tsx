@@ -3,12 +3,21 @@ import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 
 const ACTION_WIDTH = 88;
 const OPEN_PAST = 64;
-const DELETE_PAST = 0.6;
+const FULL_PAST = 0.6;
 const LOCK_PAST = 10;
+
+export interface SwipeAction {
+  side: 'start' | 'end';
+  label: string;
+  name: string;
+  className: string;
+  full: 'remove' | 'toggle';
+  onAction: () => void;
+}
 
 type Swipe =
   | { phase: 'idle' }
-  | { phase: 'dragging'; offset: number; armed: boolean }
+  | { phase: 'dragging'; reveal: number; armed: boolean }
   | { phase: 'open' }
   | { phase: 'removing'; width: number; height: number };
 
@@ -17,25 +26,26 @@ interface Track {
   x: number;
   y: number;
   from: number;
-  offset: number;
+  reveal: number;
   width: number;
   axis: 'x' | 'y' | undefined;
 }
 
 export function SwipeRow({
-  label,
-  onDelete,
+  action,
+  className,
   children,
 }: {
-  label: string;
-  onDelete: () => void;
+  action: SwipeAction;
+  className?: string;
   children: ReactNode;
 }) {
   const [swipe, setSwipe] = useState<Swipe>({ phase: 'idle' });
   const row = useRef<HTMLLIElement>(null);
   const track = useRef<Track | undefined>(undefined);
   const swallowClick = useRef(false);
-  const deleteNow = useEffectEvent(onDelete);
+  const removeNow = useEffectEvent(action.onAction);
+  const sign = action.side === 'start' ? 1 : -1;
 
   useEffect(() => {
     if (swipe.phase !== 'open') return;
@@ -56,27 +66,31 @@ export function SwipeRow({
     let cancelled = false;
     const animations = row.current.getAnimations({ subtree: true });
     void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (!cancelled) deleteNow();
+      if (!cancelled) removeNow();
     });
     return () => {
       cancelled = true;
     };
   }, [swipe.phase]);
 
-  function remove() {
+  function act() {
     const element = row.current;
-    if (!element) return;
-    setSwipe({ phase: 'removing', width: element.offsetWidth, height: element.offsetHeight });
+    if (action.full === 'toggle') {
+      action.onAction();
+      setSwipe({ phase: 'idle' });
+    } else if (element) {
+      setSwipe({ phase: 'removing', width: element.offsetWidth, height: element.offsetHeight });
+    }
   }
 
-  function settle({ from, offset, width }: Track) {
-    if (-offset > width * DELETE_PAST) remove();
-    else if (offset > from || -offset < OPEN_PAST) setSwipe({ phase: 'idle' });
+  function settle({ from, reveal, width }: Track) {
+    if (reveal > width * FULL_PAST) act();
+    else if (reveal < from || reveal < OPEN_PAST) setSwipe({ phase: 'idle' });
     else setSwipe({ phase: 'open' });
   }
 
-  const offset =
-    swipe.phase === 'dragging' ? swipe.offset : swipe.phase === 'open' ? -ACTION_WIDTH : 0;
+  const reveal =
+    swipe.phase === 'dragging' ? swipe.reveal : swipe.phase === 'open' ? ACTION_WIDTH : 0;
 
   function down(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || swipe.phase === 'removing') return;
@@ -85,8 +99,8 @@ export function SwipeRow({
       pointer: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      from: offset,
-      offset,
+      from: reveal,
+      reveal,
       width: event.currentTarget.offsetWidth,
       axis: undefined,
     };
@@ -106,11 +120,11 @@ export function SwipeRow({
       swallowClick.current = true;
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    current.offset = Math.min(0, Math.max(-current.width, current.from + dx));
+    current.reveal = Math.min(current.width, Math.max(0, current.from + sign * dx));
     setSwipe({
       phase: 'dragging',
-      offset: current.offset,
-      armed: -current.offset > current.width * DELETE_PAST,
+      reveal: current.reveal,
+      armed: current.reveal > current.width * FULL_PAST,
     });
   }
 
@@ -131,16 +145,17 @@ export function SwipeRow({
 
   const labelShift =
     swipe.phase === 'removing'
-      ? ACTION_WIDTH - swipe.width
+      ? swipe.width - ACTION_WIDTH
       : swipe.phase === 'dragging' && swipe.armed
-        ? swipe.offset + ACTION_WIDTH
+        ? swipe.reveal - ACTION_WIDTH
         : 0;
 
   return (
     <li
       ref={row}
-      className="swipe"
+      className={className ? `swipe ${className}` : 'swipe'}
       data-phase={swipe.phase}
+      data-side={action.side}
       style={
         swipe.phase === 'removing'
           ? ({ '--swipe-height': `${swipe.height}px` } as CSSProperties)
@@ -149,19 +164,22 @@ export function SwipeRow({
     >
       <button
         type="button"
-        className="swipe-action"
-        aria-label={label}
+        className={`swipe-action ${action.className}`}
+        aria-label={action.name}
         inert={swipe.phase !== 'open'}
-        onClick={remove}
+        onClick={act}
       >
-        <span className="swipe-label" style={{ transform: `translateX(${labelShift}px)` }}>
-          Supprimer
+        <span className="swipe-label" style={{ transform: `translateX(${sign * labelShift}px)` }}>
+          {action.label}
         </span>
       </button>
       <div
         className="swipe-content"
         style={{
-          transform: swipe.phase === 'removing' ? 'translateX(-100%)' : `translateX(${offset}px)`,
+          transform:
+            swipe.phase === 'removing'
+              ? `translateX(${sign * 100}%)`
+              : `translateX(${sign * reveal}px)`,
         }}
         onPointerDown={down}
         onPointerMove={move}

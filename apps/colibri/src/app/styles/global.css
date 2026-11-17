@@ -511,14 +511,21 @@ section + section {
   flex-direction: column;
   gap: 8px;
 }
-.card {
+.card,
+.swipe.card > .swipe-content {
   display: flex;
   align-items: center;
   gap: 14px;
   min-height: 72px;
   padding-left: 14px;
-  border-radius: 16px;
   background: var(--fill);
+}
+.card {
+  border-radius: 16px;
+}
+.swipe.card {
+  display: block;
+  padding-left: 0;
 }
 .card.empty {
   padding: 0 16px;
@@ -682,10 +689,23 @@ section + section {
   inset: 0;
   display: flex;
   justify-content: flex-end;
-  background: var(--late);
-  color: #fff;
   font-size: 15px;
   font-weight: 600;
+}
+/* Covered at rest, it still bleeds through a rounded card's antialiased corners. */
+.swipe[data-phase='idle'] .swipe-action {
+  visibility: hidden;
+}
+.swipe[data-side='start'] .swipe-action {
+  justify-content: flex-start;
+}
+.swipe-action.danger {
+  background: var(--late);
+  color: #fff;
+}
+.swipe-action.toned {
+  background: var(--tone);
+  color: var(--bg);
 }
 .swipe-label {
   display: grid;
@@ -697,7 +717,7 @@ section + section {
   background: var(--bg);
   touch-action: pan-y;
 }
-.swipe .item:focus-visible {
+.swipe :is(.item, .card-open):focus-visible {
   outline-offset: -2px;
 }
 .archived .chore-emoji,
@@ -1101,7 +1121,7 @@ section + section {
 :is(.line-open, .item) {
   --press-depth: 0.015;
 }
-.card:has(> .card-open:active) {
+.card:has(.card-open:active) {
   scale: calc(1 - 0.015 * var(--press-motion));
   opacity: var(--press-opacity);
 }
@@ -1125,6 +1145,9 @@ section + section {
   }
   .swipe[data-phase='dragging'] .swipe-content {
     transition: none;
+  }
+  .swipe[data-phase='idle'] .swipe-action {
+    transition: visibility 0s 280ms;
   }
   .swipe[data-phase='dragging'] .swipe-label {
     transition-duration: 140ms;
