@@ -1,0 +1,3 @@
+interface:
+  display_name: 'verify-colibri'
+  short_description: 'Launch an isolated Colibri and prove a feature in the browser'
