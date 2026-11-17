@@ -28,8 +28,8 @@ const table: Chore = {
 };
 const today = 'table:2026-11-16';
 const tomorrow = 'table:2026-11-17';
-const reminderAt = Date.parse('2026-11-16T18:30:00Z');
-const tomorrowAt = Date.parse('2026-11-17T18:30:00Z');
+const reminderAt = Date.parse('2026-11-16T23:30:00Z');
+const tomorrowAt = Date.parse('2026-11-17T23:30:00Z');
 const tablePayload = {
   title: '🍴 Mettre la table',
   body: "C'est ton tour · 19:30",
@@ -228,11 +228,11 @@ async function household(t: TestContext, start: number) {
 }
 
 test('a due reminder goes only to the assignee’s devices, and only once', async (t) => {
-  const h = await household(t, Date.parse('2026-11-16T17:00:00Z'));
+  const h = await household(t, Date.parse('2026-11-16T22:00:00Z'));
   await h.subscribe(laura, 'https://push.test/laura-phone');
   await h.subscribe(laura, 'https://push.test/laura-ipad');
   await h.subscribe(jules, 'https://push.test/jules-phone');
-  assert.equal(h.alarm(), reminderAt, 'the alarm waits for 19:30 Paris');
+  assert.equal(h.alarm(), reminderAt, 'the alarm waits for 19:30 utc-4');
 
   h.at(reminderAt);
   await h.home.alarm();
@@ -249,7 +249,7 @@ test('a due reminder goes only to the assignee’s devices, and only once', asyn
 });
 
 test('the reminder follows a swap and stops once someone ticks it', async (t) => {
-  const h = await household(t, Date.parse('2026-11-16T17:00:00Z'));
+  const h = await household(t, Date.parse('2026-11-16T22:00:00Z'));
   await h.subscribe(laura, 'https://push.test/laura-phone');
   await h.subscribe(jules, 'https://push.test/jules-phone');
   await h.sync(leo, [{ c: 'overrides', k: today, v: { key: today, assignee: jules, by: leo } }]);
@@ -259,11 +259,11 @@ test('the reminder follows a swap and stops once someone ticks it', async (t) =>
 
   h.at(tomorrowAt - 3_600_000);
   await h.sync(jules, [{ c: 'completions', k: tomorrow, v: { key: tomorrow, by: jules, at: 1 } }]);
-  assert.equal(h.alarm(), Date.parse('2026-11-18T18:30:00Z'), 'a tick moves the alarm on');
+  assert.equal(h.alarm(), Date.parse('2026-11-18T23:30:00Z'), 'a tick moves the alarm on');
 });
 
 test('a nudge reaches only the target’s devices and every device sees it', async (t) => {
-  const at = Date.parse('2026-11-16T17:02:00Z');
+  const at = Date.parse('2026-11-16T22:02:00Z');
   const h = await household(t, at);
   await h.subscribe(laura, 'https://push.test/laura-phone');
   await h.subscribe(laura, 'https://push.test/laura-ipad');
@@ -298,7 +298,7 @@ test('a nudge reaches only the target’s devices and every device sees it', asy
 });
 
 test('each refused nudge says why', async (t) => {
-  const h = await household(t, Date.parse('2026-11-16T17:02:00Z'));
+  const h = await household(t, Date.parse('2026-11-16T22:02:00Z'));
   await h.subscribe(laura, 'https://push.test/laura-phone');
   const poubelles = { ...table, id: 'poubelles', days: [1, 4] as Chore['days'] };
   await h.sync(laura, [{ c: 'chores', k: poubelles.id, v: poubelles }]);
@@ -317,13 +317,13 @@ test('each refused nudge says why', async (t) => {
   );
 
   const quiet = { ok: false, code: 'quiet_hours' };
-  h.at(Date.parse('2026-11-16T21:00:00Z'));
-  assert.deepEqual(await h.home.nudge(today, jules), quiet, '22:00 Paris is quiet');
-  h.at(Date.parse('2026-11-17T05:59:00Z'));
-  assert.deepEqual(await h.home.nudge(today, jules), quiet, '06:59 Paris is quiet');
-  const sent = Date.parse('2026-11-16T06:00:00Z');
+  h.at(Date.parse('2026-11-17T02:00:00Z'));
+  assert.deepEqual(await h.home.nudge(today, jules), quiet, '22:00 utc-4 is quiet');
+  h.at(Date.parse('2026-11-17T10:59:00Z'));
+  assert.deepEqual(await h.home.nudge(today, jules), quiet, '06:59 utc-4 is quiet');
+  const sent = Date.parse('2026-11-16T11:00:00Z');
   h.at(sent);
-  assert.equal((await h.home.nudge(today, jules)).ok, true, '07:00 Paris is allowed');
+  assert.equal((await h.home.nudge(today, jules)).ok, true, '07:00 utc-4 is allowed');
   h.at(sent + 59 * 60_000);
   assert.deepEqual(await h.home.nudge(today, leo), {
     ok: false,
@@ -339,7 +339,7 @@ test('each refused nudge says why', async (t) => {
 });
 
 test('an endpoint subscribed by another member moves to them, and unsubscribing is per member', async (t) => {
-  const h = await household(t, Date.parse('2026-11-16T17:00:00Z'));
+  const h = await household(t, Date.parse('2026-11-16T22:00:00Z'));
   await h.subscribe(laura, 'https://push.test/ipad');
   await h.subscribe(jules, 'https://push.test/ipad');
   assert.deepEqual(h.owners(), ['https://push.test/ipad jules']);
@@ -356,7 +356,7 @@ test('an endpoint subscribed by another member moves to them, and unsubscribing 
 });
 
 test('a push service answering 410 removes the device', async (t) => {
-  const h = await household(t, Date.parse('2026-11-16T17:02:00Z'));
+  const h = await household(t, Date.parse('2026-11-16T22:02:00Z'));
   await h.subscribe(laura, 'https://push.test/gone');
   await h.subscribe(laura, 'https://push.test/kept');
   h.statuses.set('https://push.test/gone', 410);
@@ -366,7 +366,7 @@ test('a push service answering 410 removes the device', async (t) => {
 });
 
 test('a device clock far ahead cannot outlast later edits', async (t) => {
-  const start = Date.parse('2026-11-16T17:02:00Z');
+  const start = Date.parse('2026-11-16T22:02:00Z');
   const h = await household(t, start);
   const done = { key: today, by: laura, at: start };
   await h.sync(laura, [{ c: 'completions', k: today, v: done, u: start + 86_400_000 }]);
@@ -376,7 +376,7 @@ test('a device clock far ahead cannot outlast later edits', async (t) => {
 });
 
 test('fields a schema does not know are not stored', async (t) => {
-  const h = await household(t, Date.parse('2026-11-16T17:02:00Z'));
+  const h = await household(t, Date.parse('2026-11-16T22:02:00Z'));
   const done = { key: today, by: laura, at: 1, extra: 'dropped' };
   await h.sync(laura, [{ c: 'completions', k: today, v: done }]);
   assert.deepEqual(h.stored('completions', today), { key: today, by: laura, at: 1 });
