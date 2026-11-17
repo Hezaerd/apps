@@ -205,3 +205,136 @@ button:active {
     scroll-behavior: auto !important;
   }
 }
+a.tab {
+  color: var(--app-soft);
+  text-decoration: none;
+}
+a.tab.on {
+  color: var(--app-ink);
+  font-weight: 600;
+}
+.settings h2 {
+  font-size: 17px;
+  margin: 0 0 6px;
+}
+.card {
+  background: var(--app-card);
+  border: 1px solid var(--app-line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin: 0 0 14px;
+}
+.card p {
+  margin: 0;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stack input:not([type='radio']) {
+  min-height: var(--tap);
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--app-paper);
+}
+.settings button {
+  min-height: var(--tap);
+  border: 0;
+  border-radius: var(--radius);
+  padding: 0 16px;
+  background: var(--rose);
+  color: var(--rose-ink);
+  font-weight: 600;
+}
+.settings button.secondary {
+  background: var(--app-card);
+  border: 1px solid var(--app-line);
+  color: var(--app-ink);
+}
+.settings button.link {
+  background: none;
+  color: var(--app-soft);
+  font-weight: 400;
+}
+.settings button:disabled {
+  opacity: 0.5;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.chips legend {
+  margin-bottom: 6px;
+}
+.stack .chip {
+  flex-direction: row;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+}
+.chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.chip.on {
+  border-color: var(--app-ink);
+}
+.chip:has(input:focus-visible) {
+  outline: 3px solid var(--rose-ink);
+  outline-offset: 2px;
+}
+.rose {
+  background: var(--rose);
+}
+.ciel {
+  background: var(--ciel);
+}
+.menthe {
+  background: var(--menthe);
+}
+.lilas {
+  background: var(--lilas);
+}
+.beurre {
+  background: var(--beurre);
+}
+.peche {
+  background: var(--peche);
+}
+.members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.members li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+}
+.dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+.recovery {
+  font-family: ui-monospace, monospace;
+  font-size: 18px;
+  letter-spacing: 0.05em;
+  user-select: text;
+  -webkit-user-select: text;
+}

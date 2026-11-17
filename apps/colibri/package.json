@@ -14,14 +14,21 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\"",
+    "smoke": "node scripts/smoke.mts",
+    "db:migrate": "cf d1 migrations apply 5d0b47fe-aa84-47d3-8a84-3ec946565687 --dir migrations/d1",
+    "db:migrate:local": "cf d1 migrations apply 5d0b47fe-aa84-47d3-8a84-3ec946565687 --dir migrations/d1 --local --persist-to .cloudflare/state",
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.home.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/caveat": "^5.3.0",
     "@fontsource-variable/lexend": "^5.3.0",
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.1.0",
     "@tanstack/react-db": "1.0.0-rc.1.4",
     "@tanstack/react-router": "^1.170.46",
+    "drizzle-orm": "0.45.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"
@@ -33,6 +40,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "cf": "1.0.0-beta.28",
+    "drizzle-kit": "0.31.11",
     "oxc-transform-react": "^0.156.0",
     "oxfmt": "^0.78.0",
     "oxlint": "^1.93.0",

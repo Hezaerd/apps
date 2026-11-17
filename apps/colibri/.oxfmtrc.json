@@ -3,5 +3,11 @@
   "singleQuote": true,
   "printWidth": 100,
   "endOfLine": "lf",
-  "ignorePatterns": ["pnpm-lock.yaml", "src/app/routeTree.gen.ts", "design/mockup.html"]
+  "ignorePatterns": [
+    "pnpm-lock.yaml",
+    "src/app/routeTree.gen.ts",
+    "design/mockup.html",
+    "migrations/*/meta/**",
+    "migrations/home/migrations.js"
+  ]
 }

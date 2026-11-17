@@ -17,7 +17,8 @@ export const weekdaySchema = z.union([
 ]);
 export type Weekday = z.infer<typeof weekdaySchema>;
 
-export const memberColorSchema = z.enum(['rose', 'ciel', 'menthe', 'lilas', 'beurre', 'peche']);
+export const MEMBER_COLORS = ['rose', 'ciel', 'menthe', 'lilas', 'beurre', 'peche'] as const;
+export const memberColorSchema = z.enum(MEMBER_COLORS);
 export const memberSchema = z.object({
   id: memberIdSchema,
   name: z.string().min(1),
@@ -84,8 +85,17 @@ export const completionSchema = z.object({
 });
 export type Completion = z.infer<typeof completionSchema>;
 
-export const collectionSchemas = {
-  chores: choreSchema,
-  overrides: overrideSchema,
-  completions: completionSchema,
-};
+/**
+ * Every synced collection and who may write its rows: only the server (`server`), any member
+ * (`member`), or only the member the row names in `by` (`author`).
+ */
+export const COLLECTIONS = {
+  members: { schema: memberSchema, key: 'id', writer: 'server' },
+  chores: { schema: choreSchema, key: 'id', writer: 'member' },
+  overrides: { schema: overrideSchema, key: 'key', writer: 'author' },
+  completions: { schema: completionSchema, key: 'key', writer: 'author' },
+} as const satisfies Record<
+  string,
+  { schema: z.ZodType; key: string; writer: 'server' | 'member' | 'author' }
+>;
+export type CollectionName = keyof typeof COLLECTIONS;

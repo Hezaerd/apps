@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   choreSchema,
-  collectionSchemas,
+  COLLECTIONS,
   memberIdSchema,
   memberSchema,
   parseIsoDate,
@@ -163,27 +163,27 @@ test('schemas reject empty rotations, invalid dates, and unknown colours', () =>
 
 test('collection schemas validate override and completion rows', () => {
   const key = occurrenceKey('table', date('2026-11-02'));
-  assert.deepEqual(collectionSchemas.overrides.parse({ key, assignee: leo, by: laura }), {
+  assert.deepEqual(COLLECTIONS.overrides.schema.parse({ key, assignee: leo, by: laura }), {
     key,
     assignee: leo,
     by: laura,
   });
-  assert.deepEqual(collectionSchemas.completions.parse({ key, by: leo, at: 123 }), {
+  assert.deepEqual(COLLECTIONS.completions.schema.parse({ key, by: leo, at: 123 }), {
     key,
     by: leo,
     at: 123,
   });
   assert.equal(
-    collectionSchemas.overrides.safeParse({ key: 'bad', assignee: leo, by: laura }).success,
+    COLLECTIONS.overrides.schema.safeParse({ key: 'bad', assignee: leo, by: laura }).success,
     false,
   );
   assert.equal(
-    collectionSchemas.completions.safeParse({ key: 'table:2026-02-29', by: leo, at: 123 }).success,
+    COLLECTIONS.completions.schema.safeParse({ key: 'table:2026-02-29', by: leo, at: 123 }).success,
     false,
   );
   assert.equal(
-    collectionSchemas.completions.safeParse({ key, by: leo, at: Infinity }).success,
+    COLLECTIONS.completions.schema.safeParse({ key, by: leo, at: Infinity }).success,
     false,
   );
-  assert.equal(collectionSchemas.chores.parse(daily).id, 'table');
+  assert.equal(COLLECTIONS.chores.schema.parse(daily).id, 'table');
 });
