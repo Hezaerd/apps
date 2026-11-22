@@ -8,9 +8,13 @@ import type { Push, ReminderHousehold } from './reminders.ts';
 /** One « Relancer » per occurrence and hour, whoever sends it. */
 export const NUDGE_COOLDOWN_MS = 60 * 60_000;
 
-/** Nobody is nudged from 22:00 to 07:00, household time. */
 const QUIET_FROM = 22 * 60;
 const QUIET_UNTIL = 7 * 60;
+
+export function isQuietHour(now: number, timeZone: string): boolean {
+  const minute = minuteIn(now, timeZone);
+  return minute >= QUIET_FROM || minute < QUIET_UNTIL;
+}
 
 export type NudgeRefusal =
   | { code: 'unknown_occurrence' }
@@ -49,8 +53,7 @@ export function decideNudge(home: ReminderHousehold, request: NudgeRequest): Nud
   const to = occurrence.assignee;
   if (to === request.from) return { ok: false, code: 'self' };
   if (!request.reachable.has(to)) return { ok: false, code: 'no_devices' };
-  const minute = minuteIn(request.now, request.timeZone);
-  if (minute >= QUIET_FROM || minute < QUIET_UNTIL) return { ok: false, code: 'quiet_hours' };
+  if (isQuietHour(request.now, request.timeZone)) return { ok: false, code: 'quiet_hours' };
   if (occurrence.date !== dayIn(request.now, request.timeZone))
     return { ok: false, code: 'not_today' };
   const until = (request.last?.at ?? -Infinity) + NUDGE_COOLDOWN_MS;

@@ -8,7 +8,7 @@ const HINTS: Record<NotificationState | 'loading' | 'failed', string> = {
   'needs-install':
     "Ajoute d'abord Colibri à ton écran d'accueil : bouton Partager, puis « Sur l'écran d'accueil ».",
   blocked: 'Bloquées. Autorise-les dans les Réglages de ton appareil.',
-  off: "À l'heure de tes corvées, et quand quelqu'un te relance.",
+  off: "À l'heure de tes corvées, et quand quelqu'un te relance ou te confie une corvée.",
   on: 'Activées sur cet appareil.',
   loading: 'Un instant…',
   failed: "Ça n'a pas marché. Réessaie dans un instant.",
