@@ -322,8 +322,8 @@ test('a nudge reaches only the target’s devices and every device sees it', asy
   const nudge = { key: today, from: jules, to: laura, at };
   assert.deepEqual(await h.home.nudge(today, jules), { ok: true, nudge });
   const payload = {
-    title: 'Colibri',
-    body: 'Jules te relance : Mettre la table',
+    title: '🍴 Mettre la table',
+    body: 'Jules te relance',
     url: tablePayload.url,
   };
   assert.deepEqual(

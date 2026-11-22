@@ -66,8 +66,8 @@ export function decideNudge(home: ReminderHousehold, request: NudgeRequest): Nud
     ok: true,
     nudge: { key: occurrence.key, from: request.from, to, at: request.now },
     push: {
-      title: 'Colibri',
-      body: `${sender} te relance : ${occurrence.chore.title}`,
+      title: `${occurrence.chore.emoji} ${occurrence.chore.title}`,
+      body: `${sender} te relance`,
       url: `/?open=${encodeURIComponent(occurrence.key)}`,
     },
   };

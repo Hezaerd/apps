@@ -44,8 +44,8 @@ const SENDER = 'https://colibri.hezaerd.com';
 
 /** Sent when a device turns notifications on, which also proves that sending works. */
 const GREETING: Push = {
-  title: 'Colibri',
-  body: 'Les notifications sont activées sur cet appareil.',
+  title: 'Notifications activées',
+  body: 'Tes rappels de corvées arriveront sur cet appareil.',
   url: '/',
 };
 
