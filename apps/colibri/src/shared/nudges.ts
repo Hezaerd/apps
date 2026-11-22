@@ -2,18 +2,27 @@ import { occurrenceAt } from './plan.ts';
 import type { Occurrence } from './plan.ts';
 import { parseOccurrenceKey } from './records.ts';
 import type { MemberId, Nudge } from './records.ts';
-import { dayIn, minuteIn } from './reminders.ts';
+import { dayIn, minuteIn, zonedTime } from './reminders.ts';
 import type { Push, ReminderHousehold } from './reminders.ts';
+import { addDays } from './rotation.ts';
 
 /** One « Relancer » per occurrence and hour, whoever sends it. */
 export const NUDGE_COOLDOWN_MS = 60 * 60_000;
 
 const QUIET_FROM = 22 * 60;
-const QUIET_UNTIL = 7 * 60;
+const QUIET_UNTIL_HOUR = 7;
 
 export function isQuietHour(now: number, timeZone: string): boolean {
   const minute = minuteIn(now, timeZone);
-  return minute >= QUIET_FROM || minute < QUIET_UNTIL;
+  return minute >= QUIET_FROM || minute < QUIET_UNTIL_HOUR * 60;
+}
+
+export function afterQuietHours(at: number, timeZone: string): number {
+  if (!isQuietHour(at, timeZone)) return at;
+  const day = dayIn(at, timeZone);
+  const morning = `${String(QUIET_UNTIL_HOUR).padStart(2, '0')}:00`;
+  const today = zonedTime(day, morning, timeZone);
+  return at < today ? today : zonedTime(addDays(day, 1), morning, timeZone);
 }
 
 export type NudgeRefusal =

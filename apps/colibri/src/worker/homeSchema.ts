@@ -1,6 +1,13 @@
-import { integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
-import type { MemberId } from '../shared/records.ts';
+import type { Grocery, MemberId } from '../shared/records.ts';
 
 /** Synced rows, named like the wire protocol: collection, key, JSON value, update time, sequence. */
 export const rows = sqliteTable(
@@ -29,3 +36,18 @@ export const facts = sqliteTable('facts', {
   k: text('k').primaryKey(),
   v: text('v').notNull(),
 });
+
+export const groceryEdits = sqliteTable(
+  'grocery_edits',
+  {
+    author: text('author').$type<MemberId>().notNull(),
+    groceryId: text('grocery_id').notNull(),
+    before: text('before', { mode: 'json' }).$type<Grocery>(),
+    firstAt: integer('first_at').notNull(),
+    lastAt: integer('last_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.author, table.groceryId] }),
+    index('grocery_edits_by_item').on(table.groceryId),
+  ],
+);
