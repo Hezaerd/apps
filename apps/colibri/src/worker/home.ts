@@ -9,7 +9,12 @@ import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import migrations from '../../migrations/home/migrations.js';
 import { assignmentPushes } from '../shared/assignments.ts';
 import { doneForYouPushes } from '../shared/doneForYou.ts';
-import { groceryDigestDue, groceryDigestPush } from '../shared/groceryDigest.ts';
+import {
+  classifyGroceryEdit,
+  groceryDigestDue,
+  groceryDigestPush,
+} from '../shared/groceryDigest.ts';
+import type { GroceryChange } from '../shared/groceryDigest.ts';
 import { rowKey } from '../shared/notificationChange.ts';
 import type { Delivery, Notifier } from '../shared/notificationChange.ts';
 import { decideNudge } from '../shared/nudges.ts';
@@ -383,46 +388,75 @@ export class Home extends DurableObject<Env> {
     };
   }
 
-  private groceryDue(now: number, timeZone: string): { author: MemberId; at: number }[] {
-    const authors = this.db
+  private groceryDue(now: number, timeZone: string): number | null {
+    const window = this.db
       .select({
-        author: groceryEdits.author,
         firstAt: min(groceryEdits.firstAt),
         lastAt: max(groceryEdits.lastAt),
       })
       .from(groceryEdits)
-      .groupBy(groceryEdits.author)
-      .all();
-    if (authors.length === 0) return [];
+      .get();
+    if (window?.firstAt == null || window.lastAt == null) return null;
 
     const tripActive = this.live<Claim>('claims').length > 0;
-    return authors.map(({ author, firstAt, lastAt }) => ({
-      author,
-      at: groceryDigestDue({ firstAt: firstAt!, lastAt: lastAt! }, tripActive, now, timeZone),
-    }));
+    return groceryDigestDue(
+      { firstAt: window.firstAt, lastAt: window.lastAt },
+      tripActive,
+      now,
+      timeZone,
+    );
   }
 
   private flushGroceries(members: readonly Member[], now: number, timeZone: string): Delivery[] {
-    const due = this.groceryDue(now, timeZone).filter(({ at }) => at <= now);
-    if (due.length === 0) return [];
+    const due = this.groceryDue(now, timeZone);
+    if (due === null || due > now) return [];
 
-    return this.db.transaction((tx) =>
-      due.flatMap(({ author }) => {
-        const changes = tx
-          .select({ before: groceryEdits.before, after: rows.v })
-          .from(groceryEdits)
-          .leftJoin(rows, and(eq(rows.c, 'groceries'), eq(rows.k, groceryEdits.groceryId)))
-          .where(eq(groceryEdits.author, author))
-          .orderBy(groceryEdits.firstAt, sql`${groceryEdits}.rowid`)
-          .all()
-          .map(({ before, after }) => ({ before, after: after as Grocery | null }));
-        const name = members.find(({ id }) => id === author)?.name ?? "Quelqu'un";
-        const push = groceryDigestPush(name, changes);
-        tx.delete(groceryEdits).where(eq(groceryEdits.author, author)).run();
-        if (!push) return [];
-        return members.filter(({ id }) => id !== author).map(({ id }) => ({ to: id, push }));
-      }),
-    );
+    return this.db.transaction((tx) => {
+      const edits = tx
+        .select({
+          groceryId: groceryEdits.groceryId,
+          author: groceryEdits.author,
+          before: groceryEdits.before,
+          after: rows.v,
+        })
+        .from(groceryEdits)
+        .leftJoin(rows, and(eq(rows.c, 'groceries'), eq(rows.k, groceryEdits.groceryId)))
+        .orderBy(groceryEdits.firstAt, sql`${groceryEdits}.rowid`)
+        .all();
+      tx.delete(groceryEdits).run();
+
+      const items = new Map<string, { change: GroceryChange; authors: MemberId[] }>();
+      const authorOrder = new Set<MemberId>();
+      for (const { groceryId, author, before, after } of edits) {
+        authorOrder.add(author);
+        const item = items.get(groceryId);
+        if (item) item.authors.push(author);
+        else
+          items.set(groceryId, {
+            change: { before, after: after as Grocery | null },
+            authors: [author],
+          });
+      }
+
+      const changedItems = [...items.values()].filter(({ change }) => classifyGroceryEdit(change));
+      const names = new Map(members.map(({ id, name }) => [id, name]));
+      const authorsByFirstEdit = [...authorOrder];
+      return members.flatMap(({ id }) => {
+        const changes: GroceryChange[] = [];
+        const authors = new Set<MemberId>();
+        for (const { change, authors: editors } of changedItems) {
+          const others = editors.filter((author) => author !== id);
+          if (others.length === 0) continue;
+          changes.push(change);
+          for (const author of others) authors.add(author);
+        }
+        const authorNames = authorsByFirstEdit
+          .filter((author) => authors.has(author))
+          .map((author) => names.get(author) ?? "Quelqu'un");
+        const push = groceryDigestPush(authorNames, changes);
+        return push ? [{ to: id, push }] : [];
+      });
+    });
   }
 
   private async planAlarm(): Promise<void> {
@@ -432,10 +466,7 @@ export class Home extends DurableObject<Env> {
       this.devices().length > 0
         ? planReminders(this.household(), timeZone, now, this.lastSent(now)).next
         : null;
-    const next = this.groceryDue(now, timeZone).reduce(
-      (earliest, { at }) => Math.min(earliest, at),
-      reminder ?? Infinity,
-    );
+    const next = Math.min(this.groceryDue(now, timeZone) ?? Infinity, reminder ?? Infinity);
     if (next === Infinity) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.max(next, now));
   }

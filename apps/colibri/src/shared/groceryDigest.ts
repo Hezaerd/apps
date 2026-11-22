@@ -57,7 +57,11 @@ function clauseForms(verb: string, names: readonly string[]): string[] {
   return forms;
 }
 
-export function groceryDigestPush(author: string, changes: readonly GroceryChange[]): Push | null {
+export function groceryDigestPush(
+  authors: readonly string[],
+  changes: readonly GroceryChange[],
+): Push | null {
+  if (authors.length === 0) return null;
   const names: Record<Edit, string[]> = { added: [], removed: [], edited: [] };
   let total = 0;
   for (const change of changes) {
@@ -73,7 +77,7 @@ export function groceryDigestPush(author: string, changes: readonly GroceryChang
     return items.length ? [{ count: items.length, forms: clauseForms(verb, items), form: 0 }] : [];
   });
   const reductionOrder = clauses.toSorted((a, b) => b.count - a.count);
-  const prefix = `${author} a `;
+  const prefix = `${frenchList.format(authors)} ${authors.length === 1 ? 'a' : 'ont'} `;
   let body: string;
   for (;;) {
     body = prefix + clauses.map(({ forms, form }) => forms[form]).join(', ');

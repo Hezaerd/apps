@@ -57,49 +57,69 @@ const edited: GroceryChange = {
 const exact = 'x'.repeat(BODY_BUDGET - 16) + '🍎';
 const long = 'Alexandrine'.repeat(4);
 
-for (const [name, author, changes, body] of [
-  ['no changes', 'Laura', [{ before: needed, after: needed }], null],
-  ['one addition', 'Laura', adds('Œufs'), 'Laura a ajouté Œufs'],
-  ['all names', 'Laura', adds('Œufs', 'Lait', 'Beurre'), 'Laura a ajouté Œufs, Lait et Beurre'],
+for (const [name, authors, changes, body] of [
+  ['no changes', ['Laura'], [{ before: needed, after: needed }], null],
+  ['one addition', ['Laura'], adds('Œufs'), 'Laura a ajouté Œufs'],
+  ['all names', ['Laura'], adds('Œufs', 'Lait', 'Beurre'), 'Laura a ajouté Œufs, Lait et Beurre'],
   [
     'several others',
-    'Laura',
+    ['Laura'],
     adds('Œufs', 'Lait', ...Array.from({ length: 16 }, (_, idx) => `Tisane ${idx}`)),
     'Laura a ajouté Œufs, Lait et 16 autres',
   ],
-  ['one other', 'Laura', adds('Œufs', long), 'Laura a ajouté Œufs et 1 autre'],
-  ['one article', 'Laura', adds(long), 'Laura a ajouté 1 article'],
-  ['exactly 40 code points', 'Laura', adds(exact), `Laura a ajouté ${exact}`],
-  ['41 code points', 'Laura', adds(exact + 'x'), 'Laura a ajouté 1 article'],
+  ['one other', ['Laura'], adds('Œufs', long), 'Laura a ajouté Œufs et 1 autre'],
+  ['one article', ['Laura'], adds(long), 'Laura a ajouté 1 article'],
+  ['exactly 40 code points', ['Laura'], adds(exact), `Laura a ajouté ${exact}`],
+  ['41 code points', ['Laura'], adds(exact + 'x'), 'Laura a ajouté 1 article'],
   [
     'names before removal and after quantity edit',
-    'Laura',
+    ['Laura'],
     [removed, edited],
     'Laura a retiré Riz, modifié Lait entier',
   ],
   [
     'largest clause loses detail first',
-    'Laura',
+    ['Laura'],
     [removed, ...adds('Œufs', 'Lait', 'Beurre')],
     'Laura a ajouté 3 articles, retiré Riz',
   ],
   [
     'counting a short name would use more room',
-    'Laura',
+    ['Laura'],
     [{ ...removed, before: { ...needed, name: long } }, ...adds('Riz')],
     'Laura a ajouté Riz, retiré 1 article',
   ],
   [
     'all counts exceed the budget',
-    'Laura',
+    ['Laura'],
     [removed, edited, ...adds('Œufs')],
     'Laura a modifié 3 articles',
   ],
-  ['long author exceeds the budget', long, adds('Œufs'), `${long} a ajouté Œufs`],
+  ['long author exceeds the budget', [long], adds('Œufs'), `${long} a ajouté Œufs`],
+  [
+    'two authors',
+    ['Laura', 'Jules'],
+    adds('Œufs', 'Lait'),
+    'Laura et Jules ont ajouté Œufs et Lait',
+  ],
+  ['three authors', ['Laura', 'Jules', 'Moi'], adds('Œufs'), 'Laura, Jules et Léo ont ajouté Œufs'],
+  [
+    'one clause drops item names under a plural subject',
+    ['Laura', 'Jules'],
+    adds('Œufs', 'Lait', 'Beurre', 'Riz', 'Sel'),
+    'Laura et Jules ont ajouté 5 articles',
+  ],
+  [
+    'multiple clauses collapse under a plural subject',
+    ['Laura', 'Jules'],
+    [removed, edited, ...adds('Œufs')],
+    'Laura et Jules ont modifié 3 articles',
+  ],
+  ['no authors', [], adds('Œufs'), null],
 ] as const) {
   test(`grocery digest wording: ${name}`, () => {
     assert.deepEqual(
-      groceryDigestPush(author, changes),
+      groceryDigestPush(authors, changes),
       body === null ? null : { title: '🛒 Liste de courses', body, url: '/courses' },
     );
   });
