@@ -103,7 +103,9 @@ function ChoreForm({
       ? "Personne en particulier : qui veut s'en occupe."
       : rotates
         ? "Touche dans l'ordre des tours. Touche encore pour retirer."
-        : `Toujours ${displayName(home, rotation[0]!)}.`;
+        : rotation[0] === home.me
+          ? 'Toujours toi.'
+          : `Toujours ${displayName(home, rotation[0]!)}.`;
 
   const candidate = choreSchema.safeParse({
     id: target.kind === 'edit' ? target.chore.id : target.id,

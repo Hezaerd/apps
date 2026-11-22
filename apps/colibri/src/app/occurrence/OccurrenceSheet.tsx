@@ -94,7 +94,9 @@ function Details({
         )}
       </div>
       <fieldset className="reassign">
-        <legend className="lbl">Quelqu'un d'autre s'en occupe ?</legend>
+        <legend className="lbl">
+          {occurrence.turn === null ? "Qui s'en occupe ?" : "Quelqu'un d'autre s'en occupe ?"}
+        </legend>
         <div className="seg">
           {occurrence.turn === null && (
             <button

@@ -69,14 +69,14 @@ export function TimelineRow({
           {occurrence.time === null && chore.times.length > 1 && (
             <span className="sub">{slotLabel(occurrence.slot)}</span>
           )}
-          {mine ? (
-            note && <span className="sub">{note.charAt(0).toUpperCase() + note.slice(1)}</span>
-          ) : (
-            <span className="sub">
-              {assignee === null ? 'Qui veut' : <Name home={home} id={assignee} />}
-              {note && ` · ${note}`}
-            </span>
-          )}
+          {mine
+            ? note && <span className="sub">{note.charAt(0).toUpperCase() + note.slice(1)}</span>
+            : assignee !== null && (
+                <span className="sub">
+                  <Name home={home} id={assignee} />
+                  {note && ` · ${note}`}
+                </span>
+              )}
         </span>
       </button>
       {end}
