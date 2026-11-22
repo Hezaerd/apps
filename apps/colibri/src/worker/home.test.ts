@@ -311,6 +311,49 @@ test('accepted chore writes notify the newly assigned members’ devices once', 
   ]);
 });
 
+test('a new shopping trip reaches only members without a claim', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T22:00:00Z'));
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.sync(laura, [
+    { c: 'claims', k: 'frais', v: { aisle: 'frais', by: laura } },
+    { c: 'claims', k: 'boissons', v: { aisle: 'boissons', by: jules } },
+    { c: 'claims', k: 'maison', v: { aisle: 'maison', by: laura } },
+  ]);
+  await h.sync(leo, [{ c: 'claims', k: 'maison', v: { aisle: 'maison', by: leo } }]);
+  assert.deepEqual(h.received, [
+    {
+      endpoint: 'https://push.test/leo-phone',
+      payload: {
+        title: '🛒 Laura et Jules font les courses',
+        body: 'Ajoute ce qui manque à la liste.',
+        url: '/courses',
+      },
+    },
+  ]);
+});
+
+test('a completion reaches only the assignee after a swap in the same batch', async (t) => {
+  const now = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, now);
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  const completion = { c: 'completions', k: today, v: { key: today, by: jules, at: now } };
+  await h.sync(jules, [
+    completion,
+    { c: 'overrides', k: today, v: { key: today, assignee: leo, by: jules } },
+  ]);
+  await h.sync(jules, [completion]);
+  assert.deepEqual(h.received, [
+    {
+      endpoint: 'https://push.test/leo-phone',
+      payload: { ...tablePayload, body: "Jules l'a fait à ta place" },
+    },
+  ]);
+});
+
 test('a nudge reaches only the target’s devices and every device sees it', async (t) => {
   const at = Date.parse('2026-11-16T22:02:00Z');
   const h = await household(t, at);
@@ -382,7 +425,7 @@ test('each refused nudge says why', async (t) => {
   h.at(sent + 3_600_000);
   assert.equal((await h.home.nudge(today, leo)).ok, true, 'an hour later it is allowed again');
 
-  await h.sync(leo, [{ c: 'completions', k: today, v: { key: today, by: leo, at: 1 } }]);
+  await h.sync(laura, [{ c: 'completions', k: today, v: { key: today, by: laura, at: 1 } }]);
   assert.deepEqual(await h.home.nudge(today, jules), { ok: false, code: 'done' });
   assert.equal(h.received.length, 2, 'only the two accepted nudges were sent');
 });

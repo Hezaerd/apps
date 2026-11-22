@@ -8,6 +8,9 @@ import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 
 import migrations from '../../migrations/home/migrations.js';
 import { assignmentPushes } from '../shared/assignments.ts';
+import { doneForYouPushes } from '../shared/doneForYou.ts';
+import { rowKey } from '../shared/notificationChange.ts';
+import type { Delivery, Notifier } from '../shared/notificationChange.ts';
 import { decideNudge } from '../shared/nudges.ts';
 import type { NudgeRefusal } from '../shared/nudges.ts';
 import { byKey } from '../shared/plan.ts';
@@ -16,6 +19,7 @@ import type { ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
 import { choreSchema, memberIdSchema } from '../shared/records.ts';
 import type {
   Chore,
+  Claim,
   CollectionName,
   Completion,
   Member,
@@ -25,6 +29,7 @@ import type {
 } from '../shared/records.ts';
 import { DEFAULT_ZONE, planReminders } from '../shared/reminders.ts';
 import type { Push, ReminderHousehold } from '../shared/reminders.ts';
+import { tripStartedPushes } from '../shared/tripStarted.ts';
 import { devices, facts, rows } from './homeSchema.ts';
 import { cleaned, refusalOf, refusedReply } from './rowPolicy.ts';
 
@@ -38,6 +43,9 @@ export type NudgeResult = { ok: true; nudge: Nudge } | ({ ok: false } & NudgeRef
 
 /** Collections whose changes can move a reminder. */
 const REMINDING = new Set<string>(['members', 'chores', 'overrides', 'completions']);
+
+const NOTIFIERS: readonly Notifier[] = [assignmentPushes, tripStartedPushes, doneForYouPushes];
+const NOTIFYING = new Set<string>(['chores', 'claims', 'completions']);
 
 /** Push services ask who is sending. A web address is enough; no personal contact is shared. */
 const SENDER = 'https://colibri.hezaerd.com';
@@ -259,17 +267,37 @@ export class Home extends DurableObject<Env> {
       }
     }
 
-    const previousChores = new Map<string, Chore | undefined>();
+    const before = new Map<string, SyncRow['v']>();
     for (const row of allowed) {
-      if (row.c !== 'chores' || previousChores.has(row.k)) continue;
-      const stored = choreSchema.safeParse(this.storedRow(row.c, row.k)?.v);
-      previousChores.set(row.k, stored.data);
+      const key = rowKey(row);
+      if (!before.has(key)) before.set(key, this.storedRow(row.c, row.k)?.v ?? null);
     }
+    const touchesClaims = allowed.some((row) => row.c === 'claims');
+    const hadClaims = touchesClaims && this.live<Claim>('claims').length > 0;
 
     const { accepted, newer } = this.commit(allowed, sender, memberId);
-    const chores = accepted.filter((row) => row.c === 'chores');
-    if (chores.length > 0)
-      this.ctx.waitUntil(this.deliverAssignments(chores, previousChores, memberId));
+    if (accepted.some((row) => NOTIFYING.has(row.c))) {
+      const trip = accepted.some((row) => row.c === 'claims')
+        ? {
+            hadClaims,
+            holders: new Set(
+              this.liveRows('claims')
+                .toSorted((a, b) => a.s - b.s)
+                .map(({ v }) => (v as Claim).by),
+            ),
+          }
+        : null;
+      const change = {
+        home: this.household(),
+        rows: accepted,
+        before,
+        memberId,
+        trip,
+        now: Date.now(),
+        timeZone: this.timeZone(),
+      };
+      this.ctx.waitUntil(this.deliverPushes(NOTIFIERS.flatMap((notify) => notify(change))));
+    }
 
     const first = accepted[0];
     const last = accepted.at(-1);
@@ -281,23 +309,12 @@ export class Home extends DurableObject<Env> {
     });
   }
 
-  private async deliverAssignments(
-    chores: ServerRow[],
-    previousChores: Map<string, Chore | undefined>,
-    memberId: MemberId,
-  ): Promise<void> {
-    const home = this.household();
-    const now = Date.now();
-    const timeZone = this.timeZone();
-    const deliveries = chores.flatMap((row) => {
-      const before = previousChores.get(row.k);
-      const after = row.v === null ? undefined : choreSchema.parse(row.v);
-      previousChores.set(row.k, after);
-      return assignmentPushes(home, before, after, memberId, now, timeZone).flatMap(
-        ({ to, push }) => this.devicesOf(to).map((device) => this.deliver(device, push)),
-      );
-    });
-    await Promise.all(deliveries);
+  private async deliverPushes(deliveries: readonly Delivery[]): Promise<void> {
+    await Promise.all(
+      deliveries.flatMap(({ to, push }) =>
+        this.devicesOf(to).map((device) => this.deliver(device, push)),
+      ),
+    );
   }
 
   private fact(key: string): string | null {
