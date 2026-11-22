@@ -43,4 +43,4 @@ Preconditions:
 - `Annuler` appears twice while the editor is open: the sheet's close button and, after a delete, the toast's undo. Scope it with `[role="dialog"]` or `output.toast.on`.
 - `chores-suggest` needs a household with no chores, and the seed always creates eight. From the baseline, it is unreachable. Reaching it means deleting all eight through the UI first. Don't add a seed variant to skip that; report it as unverified if you didn't do it.
 - `Rappel à l'heure` appears only once at least one time is set. The time input is native `type="time"` and steps by 15 minutes. Type `20:00` into `[role="dialog"] input[type="time"]`.
-- New chores default to `🧹`. To change it, use the native emoji keyboard in the `Symbole` field beside `Nom`. `Plus d'options` holds `Tours` (`Chacun son tour` or `Une semaine chacun`).
+- New chores default to `🧹`. To change it, use the native emoji keyboard in the `Symbole` field beside `Nom`. `Tours` (`Chacun son tour` or `Une semaine chacun`) shows under `Qui s'en occupe` only while two or more members are picked. With nobody picked, the chore is saved with `rotation: []` and lands under `Qui veut` on Aujourd'hui.

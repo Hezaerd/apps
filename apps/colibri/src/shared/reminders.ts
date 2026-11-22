@@ -110,11 +110,13 @@ export function planReminders(
         const at = zonedTime(day, time, timeZone);
         if (at <= from) continue;
         const occurrence = occurrenceOf(home, chore, day, slot);
-        if (!occurrence || occurrence.completion || !members.has(occurrence.assignee)) continue;
+        if (!occurrence || occurrence.completion) continue;
+        const { assignee } = occurrence;
+        if (assignee === null || !members.has(assignee)) continue;
         pending.push({
           at,
           key: occurrence.key,
-          to: occurrence.assignee,
+          to: assignee,
           title: `${chore.emoji} ${chore.title}`,
           body: `C'est ton tour · ${time}`,
           url: `/?open=${encodeURIComponent(occurrence.key)}`,

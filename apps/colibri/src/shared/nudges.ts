@@ -19,6 +19,7 @@ export function isQuietHour(now: number, timeZone: string): boolean {
 export type NudgeRefusal =
   | { code: 'unknown_occurrence' }
   | { code: 'done' }
+  | { code: 'unassigned' }
   | { code: 'self' }
   | { code: 'no_devices' }
   | { code: 'quiet_hours' }
@@ -51,6 +52,7 @@ export function decideNudge(home: ReminderHousehold, request: NudgeRequest): Nud
   if (!occurrence || occurrence.chore.archived) return { ok: false, code: 'unknown_occurrence' };
   if (occurrence.completion) return { ok: false, code: 'done' };
   const to = occurrence.assignee;
+  if (to === null) return { ok: false, code: 'unassigned' };
   if (to === request.from) return { ok: false, code: 'self' };
   if (!request.reachable.has(to)) return { ok: false, code: 'no_devices' };
   if (isQuietHour(request.now, request.timeZone)) return { ok: false, code: 'quiet_hours' };

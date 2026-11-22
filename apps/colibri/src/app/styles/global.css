@@ -799,9 +799,6 @@ section + section {
 .disclosure[open] summary::after {
   rotate: 45deg;
 }
-.more summary {
-  border-bottom: 1px solid var(--rule);
-}
 .archived .what {
   color: var(--ink2);
 }

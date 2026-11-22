@@ -60,7 +60,8 @@ function Details({
 
   let action = "C'est fait";
   if (completion) action = `Annuler · fait par ${nameFor(home, completion.by)}`;
-  else if (assignee !== home.me) action = `Je l'ai fait à la place de ${nameFor(home, assignee)}`;
+  else if (assignee !== null && assignee !== home.me)
+    action = `Je l'ai fait à la place de ${nameFor(home, assignee)}`;
 
   return (
     <>
@@ -88,13 +89,24 @@ function Details({
         >
           {action}
         </button>
-        {!completion && assignee !== home.me && occurrence.date === today && (
+        {!completion && assignee !== null && assignee !== home.me && occurrence.date === today && (
           <NudgeButton home={home} occurrence={occurrence} variant="sheet" onSent={onClose} />
         )}
       </div>
       <fieldset className="reassign">
-        <legend className="lbl">Quelqu'un d'autre s'en occupe ?</legend>
+        <legend className="lbl">
+          {occurrence.turn === null ? "Qui s'en occupe ?" : "Quelqu'un d'autre s'en occupe ?"}
+        </legend>
         <div className="seg">
+          {occurrence.turn === null && (
+            <button
+              type="button"
+              aria-pressed={assignee === null}
+              onClick={() => assign(data, occurrence, null, home.me)}
+            >
+              Personne
+            </button>
+          )}
           {home.members.map((member) => (
             <button
               key={member.id}

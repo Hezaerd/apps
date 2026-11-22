@@ -91,6 +91,13 @@ test('a week-turn chore that starts mid-week counts only its days from the start
   assert.deepEqual(dayOfWeekTurn(late, date('2026-11-22')), { day: 4, of: 4 });
 });
 
+test('a single member has no week-turn note', () => {
+  const fixed = chore({ ...vaisselle, rotation: [leo] });
+  const occurrence = occurrenceOf(household([fixed]), fixed, date('2026-11-17'))!;
+  assert.equal(occurrence.assignee, leo);
+  assert.equal(turnNote(occurrence, leo!), undefined);
+});
+
 test('a day lists chores in time order, untimed ones last', () => {
   assert.deepEqual(
     occurrencesOn(household(), date('2026-11-21')).map((occurrence) => occurrence.chore.id),

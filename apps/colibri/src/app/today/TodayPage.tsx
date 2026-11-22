@@ -54,7 +54,10 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
 
   const occurrences = occurrencesOn(home, day);
   const mine = occurrences.filter((occurrence) => occurrence.assignee === home.me);
-  const others = occurrences.filter((occurrence) => occurrence.assignee !== home.me);
+  const open = occurrences.filter((occurrence) => occurrence.assignee === null);
+  const others = occurrences.filter(
+    (occurrence) => occurrence.assignee !== null && occurrence.assignee !== home.me,
+  );
   const done = mine.filter((occurrence) => occurrence.completion).length;
   const when = dayWord(day, today);
 
@@ -110,22 +113,28 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
             </ul>
           </section>
 
-          {others.length > 0 && (
-            <section>
-              <h2 className="lbl">Les autres</h2>
-              <ul className="timeline">
-                {others.map((occurrence) => (
-                  <TimelineRow
-                    key={occurrence.key}
-                    home={home}
-                    data={data}
-                    occurrence={occurrence}
-                    today={today}
-                    onOpen={setOpenKey}
-                  />
-                ))}
-              </ul>
-            </section>
+          {[
+            { title: 'Qui veut', rows: open },
+            { title: 'Les autres', rows: others },
+          ].map(
+            ({ title, rows }) =>
+              rows.length > 0 && (
+                <section key={title}>
+                  <h2 className="lbl">{title}</h2>
+                  <ul className="timeline">
+                    {rows.map((occurrence) => (
+                      <TimelineRow
+                        key={occurrence.key}
+                        home={home}
+                        data={data}
+                        occurrence={occurrence}
+                        today={today}
+                        onOpen={setOpenKey}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ),
           )}
         </>
       )}

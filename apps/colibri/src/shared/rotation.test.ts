@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { byKey, occurrenceOf } from './plan.ts';
 import {
   choreSchema,
   COLLECTIONS,
@@ -8,14 +9,14 @@ import {
   parseIsoDate,
   parseOccurrenceKey,
 } from './records.ts';
-import type { Chore, OccurrenceKey, Override } from './records.ts';
+import type { Chore } from './records.ts';
 import {
   addDays,
-  assigneeOf,
   choresOn,
   occurrenceIndex,
   occurrenceKey,
   occursOn,
+  turnOf,
   weekdayOf,
   weekOf,
 } from './rotation.ts';
@@ -24,7 +25,6 @@ const laura = memberIdSchema.parse('laura');
 const jules = memberIdSchema.parse('jules');
 const leo = memberIdSchema.parse('moi');
 const date = parseIsoDate;
-const empty = new Map<OccurrenceKey, Override>();
 const daily = choreSchema.parse({
   id: 'table',
   title: 'Mettre la table',
@@ -36,25 +36,38 @@ const daily = choreSchema.parse({
   remind: true,
   archived: false,
 });
+const home = { chores: [daily], overrides: new Map(), completions: new Map() };
 
 test('daily turns rotate over three members and wrap around', () => {
   assert.deepEqual(
-    ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05'].map((day) =>
-      assigneeOf(daily, date(day), empty),
-    ),
+    ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05'].map((day) => turnOf(daily, date(day))),
     [laura, jules, leo, laura],
   );
   assert.equal(occurrenceIndex(daily, date('2026-11-18')), 16);
 });
 
+test('one member gets every turn across slots and weeks', () => {
+  for (const turns of ['each', 'week'] as const) {
+    const chore = choreSchema.parse({
+      ...daily,
+      rotation: [leo],
+      turns,
+      times: ['08:00', '19:30'],
+    });
+    for (const offset of [0, 1, 7, 16]) {
+      for (const slot of [0, 1]) {
+        assert.equal(turnOf(chore, addDays(chore.start, offset), slot), leo);
+      }
+    }
+  }
+});
+
 test('Monday and Thursday chores skip days and rotate by occurrence', () => {
   const chore: Chore = { ...daily, days: [1, 4], rotation: [jules, leo] };
   assert.equal(occursOn(chore, date('2026-11-03')), false);
-  assert.equal(assigneeOf(chore, date('2026-11-03'), empty), undefined);
+  assert.equal(occurrenceOf(home, chore, date('2026-11-03')), undefined);
   assert.deepEqual(
-    ['2026-11-02', '2026-11-05', '2026-11-09', '2026-11-12'].map((day) =>
-      assigneeOf(chore, date(day), empty),
-    ),
+    ['2026-11-02', '2026-11-05', '2026-11-09', '2026-11-12'].map((day) => turnOf(chore, date(day))),
     [jules, leo, jules, leo],
   );
   assert.equal(occurrenceIndex(chore, date('2026-11-12')), 3);
@@ -68,27 +81,30 @@ test('a start between scheduled weekdays begins at the next occurrence', () => {
     rotation: [leo, laura],
   };
   assert.equal(occurrenceIndex(chore, date('2026-11-05')), 0);
-  assert.equal(assigneeOf(chore, date('2026-11-05'), empty), leo);
-  assert.equal(assigneeOf(chore, date('2026-11-09'), empty), laura);
+  assert.equal(turnOf(chore, date('2026-11-05')), leo);
+  assert.equal(turnOf(chore, date('2026-11-09')), laura);
   assert.equal(occurrenceIndex(chore, date('2026-11-12')), 2);
 });
 
 test('an override wins only for its own occurrence', () => {
   const key = occurrenceKey(daily.id, date('2026-11-02'));
-  const overrides = new Map<OccurrenceKey, Override>([[key, { key, assignee: leo, by: laura }]]);
+  const swapped = { ...home, overrides: byKey([{ key, assignee: leo, by: laura }]) };
   assert.equal(key, 'table:2026-11-02');
-  assert.equal(assigneeOf(daily, date('2026-11-02'), overrides), leo);
-  assert.equal(assigneeOf(daily, date('2026-11-03'), overrides), jules);
-  assert.equal(assigneeOf({ ...daily, id: 'chat' }, date('2026-11-02'), overrides), laura);
+  assert.equal(occurrenceOf(swapped, daily, date('2026-11-02'))?.assignee, leo);
+  assert.equal(occurrenceOf(swapped, daily, date('2026-11-03'))?.assignee, jules);
+  assert.equal(
+    occurrenceOf(swapped, { ...daily, id: 'chat' }, date('2026-11-02'))?.assignee,
+    laura,
+  );
 });
 
 test('dates before start have no occurrence, even with an override', () => {
   const day = date('2026-11-01');
   const key = occurrenceKey(daily.id, day);
-  const overrides = new Map<OccurrenceKey, Override>([[key, { key, assignee: leo, by: laura }]]);
+  const swapped = { ...home, overrides: byKey([{ key, assignee: leo, by: laura }]) };
   assert.equal(occursOn(daily, day), false);
   assert.equal(occurrenceIndex(daily, day), -1);
-  assert.equal(assigneeOf(daily, day, overrides), undefined);
+  assert.equal(occurrenceOf(swapped, daily, day), undefined);
   assert.deepEqual(choresOn([daily], day), []);
 });
 
@@ -139,8 +155,8 @@ test('daily lists omit archived chores and sort by time, then French title', () 
   assert.equal(chores[0]?.id, 'untimed');
 });
 
-test('schemas reject empty rotations, invalid dates, and unknown colours', () => {
-  assert.equal(choreSchema.safeParse({ ...daily, rotation: [] }).success, false);
+test('schemas reject invalid schedules, dates, and unknown colours', () => {
+  assert.equal(choreSchema.safeParse({ ...daily, rotation: [''] }).success, false);
   assert.equal(choreSchema.safeParse({ ...daily, days: [] }).success, false);
   assert.equal(choreSchema.safeParse({ ...daily, days: [1, 1] }).success, false);
   for (const invalid of ['2026-02-29', '2026-04-31', '2026-13-01', '2026-1-01', 'garbage']) {

@@ -57,7 +57,7 @@ export function toggleDone(data: HomeData, occurrence: Occurrence, me: MemberId)
 export function assign(
   data: HomeData,
   occurrence: Occurrence,
-  assignee: MemberId,
+  assignee: MemberId | null,
   me: MemberId,
 ): void {
   const { key } = occurrence;
