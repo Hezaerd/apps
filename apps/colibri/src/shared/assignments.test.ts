@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { assignmentPushes } from './assignments.ts';
+import { assignmentPushes as notifyAssignments } from './assignments.ts';
+import { rowKey } from './notificationChange.ts';
 import { choreSchema, memberIdSchema, memberSchema } from './records.ts';
+import type { Chore, MemberId } from './records.ts';
 import type { ReminderHousehold } from './reminders.ts';
 
 const laura = memberIdSchema.parse('laura');
@@ -37,6 +39,26 @@ const push = {
   body: 'Laura te confie cette corvée',
   url: '/corvees',
 };
+
+function assignmentPushes(
+  household: ReminderHousehold,
+  before: Chore | undefined,
+  after: Chore | undefined,
+  memberId: MemberId,
+  at: number,
+  zone: string,
+) {
+  const row = { c: 'chores', k: table.id, v: after ?? null, u: at, s: 1 };
+  return notifyAssignments({
+    home: household,
+    before: new Map([[rowKey(row), before ?? null]]),
+    rows: [row],
+    memberId,
+    trip: null,
+    now: at,
+    timeZone: zone,
+  });
+}
 
 test('a new chore notifies everyone in the rotation except its author', () => {
   assert.deepEqual(assignmentPushes(home, undefined, table, laura, now, timeZone), [

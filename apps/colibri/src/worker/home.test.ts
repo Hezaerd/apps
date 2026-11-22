@@ -6,8 +6,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { finishTrip } from '../shared/groceries.ts';
 import { memberIdSchema } from '../shared/records.ts';
-import type { Chore, MemberId } from '../shared/records.ts';
+import type { Chore, Grocery, MemberId } from '../shared/records.ts';
 import type { Home as HomeClass } from './home.ts';
 
 const laura = memberIdSchema.parse('laura');
@@ -35,6 +36,11 @@ const tablePayload = {
   body: "C'est ton tour · 19:30",
   url: '/?open=table%3A2026-11-16',
 };
+const minute = 60_000;
+const milk: Grocery = { id: 'lait', name: 'Lait', aisle: 'frais', status: 'needed', by: laura };
+const butter: Grocery = { ...milk, id: 'beurre', name: 'Beurre' };
+const grocery = (v: Grocery) => ({ c: 'groceries', k: v.id, v });
+const digest = (body: string) => ({ title: '🛒 Liste de courses', body, url: '/courses' });
 
 async function loadHome(): Promise<typeof HomeClass> {
   const hooks = registerHooks({
@@ -311,6 +317,318 @@ test('accepted chore writes notify the newly assigned members’ devices once', 
   ]);
 });
 
+test('a new shopping trip reaches only members without a claim', async (t) => {
+  const h = await household(t, Date.parse('2026-11-16T22:00:00Z'));
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.sync(laura, [
+    { c: 'claims', k: 'frais', v: { aisle: 'frais', by: laura } },
+    { c: 'claims', k: 'boissons', v: { aisle: 'boissons', by: jules } },
+    { c: 'claims', k: 'maison', v: { aisle: 'maison', by: laura } },
+  ]);
+  await h.sync(leo, [{ c: 'claims', k: 'maison', v: { aisle: 'maison', by: leo } }]);
+  assert.deepEqual(h.received, [
+    {
+      endpoint: 'https://push.test/leo-phone',
+      payload: {
+        title: '🛒 Laura et Jules font les courses',
+        body: 'Ajoute ce qui manque à la liste.',
+        url: '/courses',
+      },
+    },
+  ]);
+});
+
+test('a completion reaches only the assignee after a swap in the same batch', async (t) => {
+  const now = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, now);
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  const completion = { c: 'completions', k: today, v: { key: today, by: jules, at: now } };
+  await h.sync(jules, [
+    completion,
+    { c: 'overrides', k: today, v: { key: today, assignee: leo, by: jules } },
+  ]);
+  await h.sync(jules, [completion]);
+  assert.deepEqual(h.received, [
+    {
+      endpoint: 'https://push.test/leo-phone',
+      payload: { ...tablePayload, body: "Jules l'a fait à ta place" },
+    },
+  ]);
+});
+
+test('grocery changes wait for idle and send the first-edit order only once', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.sync(laura, [grocery(milk), grocery(butter)]);
+  assert.equal(h.alarm(), start + 5 * minute);
+
+  h.at(start + 2 * minute);
+  await h.sync(laura, [grocery({ ...milk, qty: '2 L' })]);
+  const due = start + 7 * minute;
+  assert.equal(h.alarm(), due);
+  h.at(due - 1);
+  await h.home.alarm();
+  assert.deepEqual(h.received, []);
+
+  h.at(due);
+  await h.home.alarm();
+  assert.deepEqual(h.sentTo(), ['https://push.test/jules-phone', 'https://push.test/leo-phone']);
+  for (const { payload } of h.received) {
+    assert.deepEqual(payload, digest('Laura a ajouté Lait et Beurre'));
+  }
+  assert.equal(h.alarm(), reminderAt);
+  await h.home.alarm();
+  assert.equal(h.received.length, 2);
+});
+
+test('a later edit moves the household digest and one alarm sends each member their own summary', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  const lauraEndpoint = 'https://push.test/laura-phone';
+  const julesEndpoint = 'https://push.test/jules-phone';
+  const moiEndpoint = 'https://push.test/leo-phone';
+  await h.subscribe(laura, lauraEndpoint);
+  await h.subscribe(jules, julesEndpoint);
+  await h.subscribe(leo, moiEndpoint);
+  await h.sync(laura, [grocery({ ...milk, id: 'oeufs', name: 'Œufs' })]);
+  assert.equal(h.alarm(), start + 5 * minute);
+
+  h.at(start + 2 * minute);
+  await h.sync(jules, [grocery({ ...milk, by: jules })]);
+  const due = start + 7 * minute;
+  assert.equal(h.alarm(), due);
+  h.at(start + 5 * minute);
+  await h.home.alarm();
+  assert.deepEqual(h.received, []);
+
+  h.at(due);
+  await h.home.alarm();
+  assert.deepEqual(
+    h.received.toSorted((a, b) => a.endpoint.localeCompare(b.endpoint)),
+    [
+      { endpoint: julesEndpoint, payload: digest('Laura a ajouté Œufs') },
+      { endpoint: lauraEndpoint, payload: digest('Jules a ajouté Lait') },
+      { endpoint: moiEndpoint, payload: digest('Laura et Jules ont ajouté Œufs et Lait') },
+    ],
+  );
+  assert.equal(h.alarm(), reminderAt);
+  await h.home.alarm();
+  assert.equal(h.received.length, 3);
+});
+
+test('the household grocery idle delay cannot run past the earliest edit’s cap', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.sync(laura, [grocery(milk)]);
+  async function editAt(elapsed: number) {
+    h.at(start + elapsed * minute);
+    await h.sync(jules, [grocery({ ...milk, qty: `${elapsed} L` })]);
+  }
+  await editAt(4);
+  await editAt(8);
+  await editAt(12);
+  await editAt(16);
+  await editAt(20);
+  await editAt(24);
+  await editAt(28);
+  const at = start + 30 * minute;
+  assert.equal(h.alarm(), at);
+  h.at(at);
+  await h.home.alarm();
+  assert.deepEqual(h.received, [
+    { endpoint: 'https://push.test/leo-phone', payload: digest('Laura et Jules ont ajouté Lait') },
+  ]);
+});
+
+test('deletes and quantity edits by different authors share one digest', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  await h.sync(laura, [grocery(milk), grocery(butter)]);
+  assert.equal(h.alarm(), start + 5 * minute, 'a digest is scheduled even without devices');
+  h.at(start + 5 * minute);
+  await h.home.alarm();
+  assert.equal(h.alarm(), null);
+
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.sync(jules, [grocery({ ...milk, qty: '2 L' })]);
+  h.at(start + 7 * minute);
+  await h.sync(laura, [{ c: 'groceries', k: butter.id, v: null }]);
+  h.at(start + 10 * minute);
+  await h.home.alarm();
+  assert.deepEqual(h.received, []);
+  assert.equal(h.alarm(), start + 12 * minute);
+  h.at(start + 12 * minute);
+  await h.home.alarm();
+  assert.deepEqual(h.received, [
+    {
+      endpoint: 'https://push.test/leo-phone',
+      payload: digest('Jules et Laura ont modifié 2 articles'),
+    },
+  ]);
+});
+
+test('co-edited groceries use the earliest snapshot even for its author’s digest', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  const lauraEndpoint = 'https://push.test/laura-phone';
+  const moiEndpoint = 'https://push.test/leo-phone';
+  await h.subscribe(laura, lauraEndpoint);
+  await h.subscribe(leo, moiEndpoint);
+  await h.sync(laura, [grocery(milk)]);
+  await h.sync(jules, [grocery({ ...milk, qty: '2 L' })]);
+  await h.sync(leo, [grocery(butter), { c: 'groceries', k: butter.id, v: null }]);
+
+  h.at(start + 5 * minute);
+  await h.home.alarm();
+  assert.deepEqual(
+    h.received.toSorted((a, b) => a.endpoint.localeCompare(b.endpoint)),
+    [
+      { endpoint: lauraEndpoint, payload: digest('Jules a ajouté Lait') },
+      { endpoint: moiEndpoint, payload: digest('Laura et Jules ont ajouté Lait') },
+    ],
+  );
+});
+
+test('adding and removing a grocery by different authors before the digest cancels it', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.sync(laura, [grocery(milk)]);
+  h.at(start + minute);
+  await h.sync(jules, [{ c: 'groceries', k: milk.id, v: null }]);
+
+  h.at(start + 6 * minute);
+  await h.home.alarm();
+  assert.deepEqual(h.received, []);
+  assert.equal(h.alarm(), reminderAt);
+});
+
+test('cart and end-trip moves cancel pending list edits by every author', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.sync(laura, [grocery(milk)]);
+  await h.sync(jules, [grocery({ ...milk, qty: '2 L' })]);
+  const claim = { aisle: milk.aisle, by: leo };
+  const cart = { ...milk, qty: '2 L', status: 'cart' } as const;
+  await h.sync(leo, [{ c: 'claims', k: claim.aisle, v: claim }, grocery(cart)]);
+  const finished = finishTrip([cart], [claim]);
+  await h.sync(leo, [
+    ...finished.items.map(grocery),
+    ...finished.deleteClaims.map((k) => ({ c: 'claims', k, v: null })),
+  ]);
+
+  h.at(start + 5 * minute);
+  await h.home.alarm();
+  assert.deepEqual(h.received, []);
+  assert.equal(h.alarm(), reminderAt);
+  await h.sync(jules, [grocery(milk)]);
+  h.at(start + 10 * minute);
+  await h.home.alarm();
+  assert.deepEqual(h.received, [
+    { endpoint: 'https://push.test/leo-phone', payload: digest('Jules a ajouté Lait') },
+  ]);
+});
+
+test('claims move the same pending digest between the normal and trip idle delays', async (t) => {
+  const start = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, start);
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.sync(laura, [grocery(milk)]);
+  assert.equal(h.alarm(), start + 5 * minute);
+
+  const claim = { c: 'claims', k: 'frais', v: { aisle: 'frais', by: jules } };
+  await h.sync(jules, [claim]);
+  assert.equal(h.alarm(), start + minute);
+  await h.sync(jules, [{ ...claim, v: null }]);
+  assert.equal(h.alarm(), start + 5 * minute);
+  await h.sync(jules, [claim]);
+  h.at(start + minute);
+  await h.home.alarm();
+  assert.deepEqual(h.received, [
+    { endpoint: 'https://push.test/jules-phone', payload: digest('Laura a ajouté Lait') },
+  ]);
+});
+
+test('a grocery digest due in quiet hours waits until 07:00 in the household zone', async (t) => {
+  const h = await household(t, Date.parse('2026-11-17T02:57:00Z'));
+  await h.home.setTimeZone('America/New_York');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.sync(laura, [grocery(milk)]);
+
+  const morning = Date.parse('2026-11-17T12:00:00Z');
+  assert.equal(h.alarm(), morning);
+  h.at(morning - 1);
+  await h.home.alarm();
+  assert.deepEqual(h.received, []);
+  assert.equal(h.alarm(), morning);
+  h.at(morning);
+  await h.home.alarm();
+  assert.deepEqual(h.received, [
+    { endpoint: 'https://push.test/jules-phone', payload: digest('Laura a ajouté Lait') },
+  ]);
+});
+
+test('the alarm sends a reminder and a digest due together before the next digest', async (t) => {
+  const h = await household(t, reminderAt - 7 * minute);
+  const endpoint = 'https://push.test/laura-phone';
+  await h.subscribe(laura, endpoint);
+  await h.sync(jules, [grocery({ ...milk, by: jules })]);
+  h.at(reminderAt - 5 * minute);
+  await h.sync(leo, [grocery({ ...butter, by: leo })]);
+  assert.equal(h.alarm(), reminderAt);
+
+  h.at(reminderAt);
+  await h.home.alarm();
+  assert.deepEqual(
+    new Set(h.received.map(({ payload }) => payload)),
+    new Set([tablePayload, digest('Jules et Léo ont ajouté Lait et Beurre')]),
+  );
+  assert.deepEqual(h.sentTo(), [endpoint, endpoint]);
+  h.at(reminderAt + minute);
+  await h.sync(leo, [grocery({ ...butter, by: leo, qty: '2 kg' })]);
+  const next = reminderAt + 6 * minute;
+  assert.equal(h.alarm(), next);
+  h.at(next);
+  await h.home.alarm();
+  assert.deepEqual(h.received.at(-1), { endpoint, payload: digest('Moi a modifié Beurre') });
+  assert.equal(h.alarm(), tomorrowAt);
+});
+
+test('a reminder due before a pending digest keeps the earlier alarm', async (t) => {
+  const h = await household(t, reminderAt - 2 * minute);
+  const endpoint = 'https://push.test/laura-phone';
+  await h.subscribe(laura, endpoint);
+  await h.sync(jules, [grocery({ ...milk, by: jules })]);
+  assert.equal(h.alarm(), reminderAt);
+
+  h.at(reminderAt);
+  await h.home.alarm();
+  assert.deepEqual(h.received, [{ endpoint, payload: tablePayload }]);
+  assert.equal(h.alarm(), reminderAt + 3 * minute);
+});
+
+test('a digest alarm before the first subscription does not enable past reminders', async (t) => {
+  const h = await household(t, reminderAt - 6 * minute);
+  await h.sync(jules, [grocery(milk)]);
+  h.at(reminderAt - minute);
+  await h.home.alarm();
+  assert.equal(h.alarm(), null);
+
+  h.at(reminderAt + minute);
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  assert.equal(h.alarm(), tomorrowAt);
+});
+
 test('a nudge reaches only the target’s devices and every device sees it', async (t) => {
   const at = Date.parse('2026-11-16T22:02:00Z');
   const h = await household(t, at);
@@ -322,8 +640,8 @@ test('a nudge reaches only the target’s devices and every device sees it', asy
   const nudge = { key: today, from: jules, to: laura, at };
   assert.deepEqual(await h.home.nudge(today, jules), { ok: true, nudge });
   const payload = {
-    title: 'Colibri',
-    body: 'Jules te relance : Mettre la table',
+    title: '🍴 Mettre la table',
+    body: 'Jules te relance',
     url: tablePayload.url,
   };
   assert.deepEqual(
@@ -382,7 +700,7 @@ test('each refused nudge says why', async (t) => {
   h.at(sent + 3_600_000);
   assert.equal((await h.home.nudge(today, leo)).ok, true, 'an hour later it is allowed again');
 
-  await h.sync(leo, [{ c: 'completions', k: today, v: { key: today, by: leo, at: 1 } }]);
+  await h.sync(laura, [{ c: 'completions', k: today, v: { key: today, by: laura, at: 1 } }]);
   assert.deepEqual(await h.home.nudge(today, jules), { ok: false, code: 'done' });
   assert.equal(h.received.length, 2, 'only the two accepted nudges were sent');
 });

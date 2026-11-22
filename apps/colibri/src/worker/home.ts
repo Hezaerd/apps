@@ -1,13 +1,22 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { and, eq, gt, isNotNull, max } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, max, min, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 
 import migrations from '../../migrations/home/migrations.js';
 import { assignmentPushes } from '../shared/assignments.ts';
+import { doneForYouPushes } from '../shared/doneForYou.ts';
+import {
+  classifyGroceryEdit,
+  groceryDigestDue,
+  groceryDigestPush,
+} from '../shared/groceryDigest.ts';
+import type { GroceryChange } from '../shared/groceryDigest.ts';
+import { rowKey } from '../shared/notificationChange.ts';
+import type { Delivery, Notifier } from '../shared/notificationChange.ts';
 import { decideNudge } from '../shared/nudges.ts';
 import type { NudgeRefusal } from '../shared/nudges.ts';
 import { byKey } from '../shared/plan.ts';
@@ -16,8 +25,10 @@ import type { ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
 import { choreSchema, memberIdSchema } from '../shared/records.ts';
 import type {
   Chore,
+  Claim,
   CollectionName,
   Completion,
+  Grocery,
   Member,
   MemberId,
   Nudge,
@@ -25,7 +36,8 @@ import type {
 } from '../shared/records.ts';
 import { DEFAULT_ZONE, planReminders } from '../shared/reminders.ts';
 import type { Push, ReminderHousehold } from '../shared/reminders.ts';
-import { devices, facts, rows } from './homeSchema.ts';
+import { tripStartedPushes } from '../shared/tripStarted.ts';
+import { devices, facts, groceryEdits, rows } from './homeSchema.ts';
 import { cleaned, refusalOf, refusedReply } from './rowPolicy.ts';
 
 /** Set by the Worker after it checks the session. A client's own copy never reaches here. */
@@ -36,16 +48,25 @@ export type PushDevice = Pick<typeof devices.$inferSelect, 'endpoint' | 'p256dh'
 
 export type NudgeResult = { ok: true; nudge: Nudge } | ({ ok: false } & NudgeRefusal);
 
-/** Collections whose changes can move a reminder. */
-const REMINDING = new Set<string>(['members', 'chores', 'overrides', 'completions']);
+const ALARM_CHANGES = new Set<string>([
+  'members',
+  'chores',
+  'overrides',
+  'completions',
+  'groceries',
+  'claims',
+]);
+
+const NOTIFIERS: readonly Notifier[] = [assignmentPushes, tripStartedPushes, doneForYouPushes];
+const NOTIFYING = new Set<string>(['chores', 'claims', 'completions']);
 
 /** Push services ask who is sending. A web address is enough; no personal contact is shared. */
 const SENDER = 'https://colibri.hezaerd.com';
 
 /** Sent when a device turns notifications on, which also proves that sending works. */
 const GREETING: Push = {
-  title: 'Colibri',
-  body: 'Les notifications sont activées sur cet appareil.',
+  title: 'Notifications activées',
+  body: 'Tes rappels de corvées arriveront sur cet appareil.',
   url: '/',
 };
 
@@ -175,13 +196,16 @@ export class Home extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
-    const { due } = planReminders(this.household(), this.timeZone(), now, this.lastSent(now));
-    this.setFact('lastSent', String(now));
-    await Promise.all(
-      due.flatMap((reminder) =>
-        this.devicesOf(reminder.to).map((device) => this.deliver(device, reminder)),
-      ),
-    );
+    const home = this.household();
+    const timeZone = this.timeZone();
+    const haveDevices = this.devices().length > 0;
+    const due = haveDevices ? planReminders(home, timeZone, now, this.lastSent(now)).due : [];
+    const digests = this.flushGroceries(home.members, now, timeZone);
+    if (haveDevices) this.setFact('lastSent', String(now));
+    await this.deliverPushes([
+      ...due.map((reminder) => ({ to: reminder.to, push: reminder })),
+      ...digests,
+    ]);
     await this.planAlarm();
   }
 
@@ -259,17 +283,37 @@ export class Home extends DurableObject<Env> {
       }
     }
 
-    const previousChores = new Map<string, Chore | undefined>();
+    const before = new Map<string, SyncRow['v']>();
     for (const row of allowed) {
-      if (row.c !== 'chores' || previousChores.has(row.k)) continue;
-      const stored = choreSchema.safeParse(this.storedRow(row.c, row.k)?.v);
-      previousChores.set(row.k, stored.data);
+      const key = rowKey(row);
+      if (!before.has(key)) before.set(key, this.storedRow(row.c, row.k)?.v ?? null);
     }
+    const touchesClaims = allowed.some((row) => row.c === 'claims');
+    const hadClaims = touchesClaims && this.live<Claim>('claims').length > 0;
 
     const { accepted, newer } = this.commit(allowed, sender, memberId);
-    const chores = accepted.filter((row) => row.c === 'chores');
-    if (chores.length > 0)
-      this.ctx.waitUntil(this.deliverAssignments(chores, previousChores, memberId));
+    if (accepted.some((row) => NOTIFYING.has(row.c))) {
+      const trip = accepted.some((row) => row.c === 'claims')
+        ? {
+            hadClaims,
+            holders: new Set(
+              this.liveRows('claims')
+                .toSorted((a, b) => a.s - b.s)
+                .map(({ v }) => (v as Claim).by),
+            ),
+          }
+        : null;
+      const change = {
+        home: this.household(),
+        rows: accepted,
+        before,
+        memberId,
+        trip,
+        now: Date.now(),
+        timeZone: this.timeZone(),
+      };
+      this.ctx.waitUntil(this.deliverPushes(NOTIFIERS.flatMap((notify) => notify(change))));
+    }
 
     const first = accepted[0];
     const last = accepted.at(-1);
@@ -281,23 +325,12 @@ export class Home extends DurableObject<Env> {
     });
   }
 
-  private async deliverAssignments(
-    chores: ServerRow[],
-    previousChores: Map<string, Chore | undefined>,
-    memberId: MemberId,
-  ): Promise<void> {
-    const home = this.household();
-    const now = Date.now();
-    const timeZone = this.timeZone();
-    const deliveries = chores.flatMap((row) => {
-      const before = previousChores.get(row.k);
-      const after = row.v === null ? undefined : choreSchema.parse(row.v);
-      previousChores.set(row.k, after);
-      return assignmentPushes(home, before, after, memberId, now, timeZone).flatMap(
-        ({ to, push }) => this.devicesOf(to).map((device) => this.deliver(device, push)),
-      );
-    });
-    await Promise.all(deliveries);
+  private async deliverPushes(deliveries: readonly Delivery[]): Promise<void> {
+    await Promise.all(
+      deliveries.flatMap(({ to, push }) =>
+        this.devicesOf(to).map((device) => this.deliver(device, push)),
+      ),
+    );
   }
 
   private fact(key: string): string | null {
@@ -355,14 +388,86 @@ export class Home extends DurableObject<Env> {
     };
   }
 
-  /** Sets the one alarm to the next reminder, or clears it when no device would receive it. */
+  private groceryDue(now: number, timeZone: string): number | null {
+    const window = this.db
+      .select({
+        firstAt: min(groceryEdits.firstAt),
+        lastAt: max(groceryEdits.lastAt),
+      })
+      .from(groceryEdits)
+      .get();
+    if (window?.firstAt == null || window.lastAt == null) return null;
+
+    const tripActive = this.live<Claim>('claims').length > 0;
+    return groceryDigestDue(
+      { firstAt: window.firstAt, lastAt: window.lastAt },
+      tripActive,
+      now,
+      timeZone,
+    );
+  }
+
+  private flushGroceries(members: readonly Member[], now: number, timeZone: string): Delivery[] {
+    const due = this.groceryDue(now, timeZone);
+    if (due === null || due > now) return [];
+
+    return this.db.transaction((tx) => {
+      const edits = tx
+        .select({
+          groceryId: groceryEdits.groceryId,
+          author: groceryEdits.author,
+          before: groceryEdits.before,
+          after: rows.v,
+        })
+        .from(groceryEdits)
+        .leftJoin(rows, and(eq(rows.c, 'groceries'), eq(rows.k, groceryEdits.groceryId)))
+        .orderBy(groceryEdits.firstAt, sql`${groceryEdits}.rowid`)
+        .all();
+      tx.delete(groceryEdits).run();
+
+      const items = new Map<string, { change: GroceryChange; authors: MemberId[] }>();
+      const authorOrder = new Set<MemberId>();
+      for (const { groceryId, author, before, after } of edits) {
+        authorOrder.add(author);
+        const item = items.get(groceryId);
+        if (item) item.authors.push(author);
+        else
+          items.set(groceryId, {
+            change: { before, after: after as Grocery | null },
+            authors: [author],
+          });
+      }
+
+      const changedItems = [...items.values()].filter(({ change }) => classifyGroceryEdit(change));
+      const names = new Map(members.map(({ id, name }) => [id, name]));
+      const authorsByFirstEdit = [...authorOrder];
+      return members.flatMap(({ id }) => {
+        const changes: GroceryChange[] = [];
+        const authors = new Set<MemberId>();
+        for (const { change, authors: editors } of changedItems) {
+          const others = editors.filter((author) => author !== id);
+          if (others.length === 0) continue;
+          changes.push(change);
+          for (const author of others) authors.add(author);
+        }
+        const authorNames = authorsByFirstEdit
+          .filter((author) => authors.has(author))
+          .map((author) => names.get(author) ?? "Quelqu'un");
+        const push = groceryDigestPush(authorNames, changes);
+        return push ? [{ to: id, push }] : [];
+      });
+    });
+  }
+
   private async planAlarm(): Promise<void> {
     const now = Date.now();
-    const next =
+    const timeZone = this.timeZone();
+    const reminder =
       this.devices().length > 0
-        ? planReminders(this.household(), this.timeZone(), now, this.lastSent(now)).next
+        ? planReminders(this.household(), timeZone, now, this.lastSent(now)).next
         : null;
-    if (next === null) await this.ctx.storage.deleteAlarm();
+    const next = Math.min(this.groceryDue(now, timeZone) ?? Infinity, reminder ?? Infinity);
+    if (next === Infinity) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.max(next, now));
   }
 
@@ -423,7 +528,8 @@ export class Home extends DurableObject<Env> {
           .select({ s: max(rows.s) })
           .from(rows)
           .get()?.s ?? 0;
-      const latest = Date.now() + MAX_CLOCK_LEAD_MS;
+      const now = Date.now();
+      const latest = now + MAX_CLOCK_LEAD_MS;
       for (const { u: pushed, ...row } of incoming) {
         const u = Math.min(pushed, latest);
         const stored = tx
@@ -440,13 +546,27 @@ export class Home extends DurableObject<Env> {
           .values({ c: row.c, k: row.k, v: row.v, u, s: seq, by })
           .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u, s: seq, by } })
           .run();
+        if (row.c === 'groceries' && by !== null) {
+          const before = (stored?.v ?? null) as Grocery | null;
+          if (before?.status === 'cart' || row.v?.status === 'cart') {
+            tx.delete(groceryEdits).where(eq(groceryEdits.groceryId, row.k)).run();
+          } else {
+            tx.insert(groceryEdits)
+              .values({ author: by, groceryId: row.k, before, firstAt: now, lastAt: now })
+              .onConflictDoUpdate({
+                target: [groceryEdits.author, groceryEdits.groceryId],
+                set: { lastAt: now },
+              })
+              .run();
+          }
+        }
         accepted.push({ c: row.c, k: row.k, v: row.v, u, s: seq });
       }
     });
 
     const last = accepted.at(-1);
     if (!last) return { accepted, newer };
-    if (accepted.some((row) => REMINDING.has(row.c))) this.ctx.waitUntil(this.planAlarm());
+    if (accepted.some((row) => ALARM_CHANGES.has(row.c))) this.ctx.waitUntil(this.planAlarm());
     // A device takes the cursor of a live update as its own. Before its catch-up it lacks rows
     // below that cursor, and would skip them for good after a reconnect.
     const update: ServerMessage = { t: 'rows', rows: accepted, cursor: last.s, more: false };

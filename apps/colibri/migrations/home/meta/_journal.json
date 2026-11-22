@@ -15,6 +15,13 @@
       "when": 1794886485406,
       "tag": "0001_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795380927412,
+      "tag": "0002_grocery_edits",
+      "breakpoints": true
     }
   ]
 }
