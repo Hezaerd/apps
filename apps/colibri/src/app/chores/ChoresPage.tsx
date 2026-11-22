@@ -30,13 +30,11 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
   const everyone = home.members.map((member) => member.id);
 
   function addSuggestion(suggestion: Suggestion) {
-    const [first, ...rest] = everyone;
-    if (!first) return;
     saveChore(data, {
       id: newChoreId(),
       ...suggestion,
       start: today,
-      rotation: [first, ...rest],
+      rotation: everyone,
       turns: 'each',
       remind: false,
       archived: false,
@@ -66,7 +64,6 @@ function Chores({ userId, data }: { userId: string; data: HomeData }) {
                 <button
                   type="button"
                   className="item chore-item"
-                  disabled={everyone.length === 0}
                   onClick={() => addSuggestion(suggestion)}
                 >
                   <span className="chore-emoji" aria-hidden="true">
@@ -141,11 +138,14 @@ function ChoreRow({
   today: IsoDate;
   onOpen: (target: EditorTarget) => void;
 }) {
-  const owner = chore.turns === 'week' ? weekOwnerOf(chore, today) : undefined;
-  const members = owner ? [owner] : chore.rotation;
-  const names = new Intl.ListFormat('fr', { type: 'conjunction' }).format(
-    members.map((id) => displayName(home, id)),
-  );
+  const owner = chore.turns === 'week' ? weekOwnerOf(chore, today) : null;
+  const members = owner === null ? chore.rotation : [owner];
+  const names =
+    members.length === 0
+      ? 'Qui veut'
+      : new Intl.ListFormat('fr', { type: 'conjunction' }).format(
+          members.map((id) => displayName(home, id)),
+        );
   const label = [chore.title, whenLabel(chore).replaceAll(', ', ' et ').replace(' · ', ', '), names]
     .filter(Boolean)
     .join(', ');
@@ -174,9 +174,11 @@ function ChoreRow({
           <span className="sub">{whenLabel(chore)}</span>
         </span>
         <span className="chore-members" aria-hidden="true">
-          {members.map((id) => (
-            <Avatar key={id} home={home} id={id} />
-          ))}
+          {members.length === 0 ? (
+            <span className="end">{names}</span>
+          ) : (
+            members.map((id) => <Avatar key={id} home={home} id={id} />)
+          )}
         </span>
       </button>
     </SwipeRow>
