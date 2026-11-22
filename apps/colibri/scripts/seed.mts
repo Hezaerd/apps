@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
 
 import { localDate } from '../src/shared/plan.ts';
-import { addDays, assigneeOf, choresOn, occurrenceKey, weekOf } from '../src/shared/rotation.ts';
+import { addDays, choresOn, occurrenceKey, turnOf, weekOf } from '../src/shared/rotation.ts';
 import { SUGGESTIONS } from '../src/shared/suggestions.ts';
 import { base, closeSockets, inviteCode, signUp, socket } from './client.mts';
 
@@ -117,7 +117,6 @@ async function main() {
   );
 
   const byId = new Map(Object.values(members).map((member) => [member.id, member]));
-  const empty = new Map();
   const ticks = new Map(Object.values(members).map((member) => [member, []]));
   let skipped = 0;
   for (let day = addDays(monday, -7); day <= today; day = addDays(day, 1)) {
@@ -126,7 +125,7 @@ async function main() {
         const key = occurrenceKey(chore.id, day, slot);
         const forgotten = day === addDays(today, -1) && skipped++ === 0;
         if (forgotten || (day === today && chore.id !== 'chat')) continue;
-        const member = byId.get(assigneeOf(chore, day, empty, slot));
+        const member = byId.get(turnOf(chore, day, slot));
         const at = new Date(`${day}T${time ?? '12:00'}:00`).getTime() - 8 * 60_000;
         ticks.get(member).push({ c: 'completions', k: key, v: { key, by: member.id, at }, u: now });
       }
