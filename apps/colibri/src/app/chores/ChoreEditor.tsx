@@ -1,11 +1,11 @@
 import { Switch } from '@base-ui/react/switch';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 
+import { DEFAULT_EMOJI, pickEmoji } from '../../shared/emoji.ts';
 import { choreSchema } from '../../shared/records.ts';
 import type { Chore, IsoDate, MemberId, Weekday } from '../../shared/records.ts';
 import { shiftWeekOwner, weekOwnerOf } from '../../shared/rotation.ts';
-import { EMOJIS } from '../../shared/suggestions.ts';
 import type { HomeData } from '../data/db.ts';
 import { deleteChore, saveChore } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
@@ -83,8 +83,9 @@ function ChoreForm({
   onClose: () => void;
 }) {
   const editing = target.kind === 'edit' ? target.chore : undefined;
+  const titleId = useId();
   const [title, setTitle] = useState(editing?.title ?? '');
-  const [emoji, setEmoji] = useState(editing?.emoji ?? EMOJIS[0]);
+  const [emoji, setEmoji] = useState(editing?.emoji ?? DEFAULT_EMOJI);
   const [days, setDays] = useState<Weekday[]>(editing?.days ?? [...WEEK_ORDER]);
   const [rotation, setRotation] = useState<MemberId[]>(
     editing?.rotation ?? home.members.map((member) => member.id),
@@ -140,18 +141,32 @@ function ChoreForm({
         {editing ? 'Modifier' : 'Nouvelle corvée'}
       </SheetTitle>
 
-      <label className="field">
-        <span className="lbl">Nom</span>
-        <input
-          className="input"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          placeholder="Mettre la table"
-          maxLength={60}
-          autoComplete="off"
-          enterKeyHint="done"
-        />
-      </label>
+      <div className="field">
+        <label className="lbl" htmlFor={titleId}>
+          Nom
+        </label>
+        <div className="name-row">
+          <input
+            className="input emoji-input"
+            value={emoji}
+            onChange={(event) => setEmoji(pickEmoji(event.target.value, emoji))}
+            onFocus={(event) => event.currentTarget.select()}
+            aria-label="Symbole"
+            autoComplete="off"
+            enterKeyHint="done"
+          />
+          <input
+            className="input"
+            id={titleId}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Mettre la table"
+            maxLength={60}
+            autoComplete="off"
+            enterKeyHint="done"
+          />
+        </div>
+      </div>
 
       <fieldset className="field">
         <legend className="lbl">Jours</legend>
@@ -260,22 +275,6 @@ function ChoreForm({
 
       <details className="disclosure more" open={editing?.turns === 'week'}>
         <summary>Plus d'options</summary>
-        <fieldset className="field">
-          <legend className="lbl">Symbole</legend>
-          <div className="emoji-grid">
-            {EMOJIS.map((option) => (
-              <button
-                key={option}
-                type="button"
-                className="emoji"
-                aria-pressed={option === emoji}
-                onClick={() => setEmoji(option)}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
-        </fieldset>
         <fieldset className="field">
           <legend className="lbl">Tours</legend>
           <div className="seg">

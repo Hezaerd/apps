@@ -1031,21 +1031,18 @@ section + section {
 .input::placeholder {
   color: var(--ink3);
 }
-.emoji-grid {
+.name-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
-  gap: 2px;
+  grid-template-columns: var(--tap) minmax(0, 1fr);
+  gap: 8px;
 }
-.emoji {
-  display: grid;
-  place-items: center;
+.emoji-input {
+  width: var(--tap);
   height: var(--tap);
-  border-radius: 10px;
+  padding: 0;
   font-size: 22px;
-}
-.emoji[aria-pressed='true'] {
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+  text-align: center;
+  caret-color: transparent;
 }
 .switch {
   position: relative;
@@ -1128,7 +1125,6 @@ section + section {
     .check,
     .seg button,
     .strip button,
-    .emoji,
     .me,
     .dock a,
     .update
@@ -1188,7 +1184,6 @@ section + section {
     .seg button,
     .strip button,
     .strip b,
-    .emoji,
     .me,
     .dock a,
     .update
