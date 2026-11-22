@@ -96,15 +96,22 @@ function ChoreForm({
   );
   const times = slots.map((slot) => slot.time);
   const [remind, setRemind] = useState(editing?.remind ?? false);
+  const schedule = { start: editing?.start ?? today, rotation };
+  const rotates = rotation.length > 1;
+  const assigneeHint =
+    rotation.length === 0
+      ? "Personne en particulier : qui veut s'en occupe."
+      : rotates
+        ? "Touche dans l'ordre des tours. Touche encore pour retirer."
+        : `Toujours ${displayName(home, rotation[0]!)}.`;
 
   const candidate = choreSchema.safeParse({
     id: target.kind === 'edit' ? target.chore.id : target.id,
     title: title.trim(),
     emoji,
     days,
-    start: editing?.start ?? today,
-    rotation,
-    turns,
+    ...schedule,
+    turns: rotates ? turns : 'each',
     times,
     remind,
     archived: editing?.archived ?? false,
@@ -128,11 +135,6 @@ function ChoreForm({
         : [...rotation, member],
     );
   }
-
-  const [first, ...rest] = rotation;
-  const weekRotation: Pick<Chore, 'start' | 'rotation'> | undefined = first
-    ? { start: editing?.start ?? today, rotation: [first, ...rest] }
-    : undefined;
 
   return (
     <form className="form" onSubmit={submit}>
@@ -253,28 +255,10 @@ function ChoreForm({
             );
           })}
         </div>
-        <p className="hint">Touche dans l'ordre des tours. Touche encore pour retirer.</p>
+        <p className="hint">{assigneeHint}</p>
       </fieldset>
 
-      {times.some((time) => time !== null) && (
-        <div className="field field-line">
-          <span className="lbl" id="remind-label">
-            Rappel à l'heure
-          </span>
-          <Switch.Root
-            className="switch"
-            nativeButton
-            render={<button type="button" aria-labelledby="remind-label" />}
-            checked={remind}
-            onCheckedChange={setRemind}
-          >
-            <Switch.Thumb className="switch-thumb" />
-          </Switch.Root>
-        </div>
-      )}
-
-      <details className="disclosure more" open={editing?.turns === 'week'}>
-        <summary>Plus d'options</summary>
+      {rotates && (
         <fieldset className="field">
           <legend className="lbl">Tours</legend>
           <div className="seg">
@@ -295,25 +279,43 @@ function ChoreForm({
             ))}
           </div>
         </fieldset>
-        {turns === 'week' && weekRotation && (
-          <fieldset className="field">
-            <legend className="lbl">Cette semaine</legend>
-            <div className="seg">
-              {rotation.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={toneOf(home.memberOf.get(id))}
-                  aria-pressed={weekOwnerOf(weekRotation, today) === id}
-                  onClick={() => setRotation(shiftWeekOwner(weekRotation, today, id).rotation)}
-                >
-                  {displayName(home, id)}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        )}
-      </details>
+      )}
+
+      {rotates && turns === 'week' && (
+        <fieldset className="field">
+          <legend className="lbl">Cette semaine</legend>
+          <div className="seg">
+            {rotation.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={toneOf(home.memberOf.get(id))}
+                aria-pressed={weekOwnerOf(schedule, today) === id}
+                onClick={() => setRotation(shiftWeekOwner(schedule, today, id).rotation)}
+              >
+                {displayName(home, id)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      {rotation.length > 0 && times.some((time) => time !== null) && (
+        <div className="field field-line">
+          <span className="lbl" id="remind-label">
+            Rappel à l'heure
+          </span>
+          <Switch.Root
+            className="switch"
+            nativeButton
+            render={<button type="button" aria-labelledby="remind-label" />}
+            checked={remind}
+            onCheckedChange={setRemind}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+        </div>
+      )}
 
       <div className="form-actions">
         <button type="submit" className="primary" disabled={!candidate.success}>
