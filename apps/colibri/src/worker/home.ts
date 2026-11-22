@@ -94,9 +94,7 @@ export class Home extends DurableObject<Env> {
       const chore = choreSchema.safeParse(row.v);
       if (!chore.success) continue;
       const rotation = chore.data.rotation.filter((id) => id !== memberId);
-      // A chore only they did keeps its rotation: an empty one is not a valid chore, and every
-      // reminder of the household is planned from valid chores.
-      if (rotation.length === chore.data.rotation.length || rotation.length === 0) continue;
+      if (rotation.length === chore.data.rotation.length) continue;
       changes.push({
         c: 'chores',
         k: row.k,

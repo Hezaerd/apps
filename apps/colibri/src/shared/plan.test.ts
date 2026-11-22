@@ -7,12 +7,14 @@ import {
   dateOfKey,
   localDate,
   occurrenceAt,
+  occurrenceOf,
   occurrenceState,
   occurrencesOn,
 } from './plan.ts';
 import type { Household } from './plan.ts';
 import { choreSchema, memberIdSchema, parseIsoDate } from './records.ts';
 import type { Chore, Completion, Override } from './records.ts';
+import { turnNote } from './roster.ts';
 import { occurrenceKey } from './rotation.ts';
 
 const laura = memberIdSchema.parse('laura');
@@ -72,6 +74,26 @@ test('a day lists each chore with its turn, its swap and its tick', () => {
       { key: done, turn: jules, assignee: jules, by: laura },
     ],
   );
+});
+
+test('an open chore has a scheduled occurrence anyone can take', () => {
+  const chore = choreSchema.parse({ ...poubelles, rotation: [] });
+  const day = date('2026-11-16');
+  const home = household([chore]);
+  const [open] = occurrencesOn(home, day);
+  assert.ok(open);
+  assert.equal(open.turn, null);
+  assert.equal(open.assignee, null);
+  assert.equal(occurrenceOf(home, chore, day, 1), undefined);
+  assert.deepEqual(occurrencesOn(home, date('2026-11-17')), []);
+
+  const claimed = household([chore], [{ key: open.key, assignee: leo, by: leo }]);
+  const taken = occurrenceAt(claimed, open.key);
+  assert.ok(taken);
+  assert.equal(taken.turn, null);
+  assert.equal(taken.assignee, leo);
+  assert.equal(turnNote(taken, leo), undefined);
+  assert.equal(occurrenceOf(claimed, chore, date('2026-11-19'))?.assignee, null);
 });
 
 test('archived chores leave the day but stay reachable by key', () => {

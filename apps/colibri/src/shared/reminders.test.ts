@@ -73,6 +73,21 @@ test('a swap moves the reminder to the swapped-in member', () => {
   );
 });
 
+test('an open chore only reminds the member who took the occurrence', () => {
+  const open = { ...table, rotation: [] };
+  assert.deepEqual(planReminders(household([open]), PARIS, at, at - 60_000), {
+    due: [],
+    next: null,
+  });
+  const taken = household([open], [{ key, assignee: jules, by: jules }]);
+  const { due } = planReminders(taken, PARIS, at, at - 60_000);
+  assert.deepEqual(
+    due.map((reminder) => reminder.to),
+    [jules],
+  );
+  assert.deepEqual(planReminders(taken, PARIS, at, at), { due: [], next: null });
+});
+
 test('a ticked occurrence is not reminded and the plan moves to the next one', () => {
   const { due, next } = planReminders(
     household([table], [], [{ key, by: laura, at: at - 3_600_000 }]),

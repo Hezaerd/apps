@@ -5,14 +5,7 @@ import { decideNudge } from './nudges.ts';
 import { byKey, occurrenceOf } from './plan.ts';
 import { choreSchema, memberSchema, parseIsoDate } from './records.ts';
 import { planReminders, zonedTime } from './reminders.ts';
-import {
-  addDays,
-  assigneeOf,
-  occurrenceKey,
-  shiftWeekOwner,
-  turnOf,
-  weekOwnerOf,
-} from './rotation.ts';
+import { addDays, occurrenceKey, shiftWeekOwner, turnOf, weekOwnerOf } from './rotation.ts';
 
 const date = parseIsoDate;
 const members = ['a', 'b', 'c'].map((id) => memberSchema.parse({ id, name: id, color: 'rose' }));
@@ -42,7 +35,7 @@ test('three members own four whole Monday to Sunday weeks', () => {
       assert.equal(turnOf(weekly, addDays(weekly.start, week * 7 + day)), [a, b, c, a][week]);
     }
   }
-  assert.equal(turnOf(weekly, date('2026-11-01')), undefined);
+  assert.equal(occurrenceOf(home(), weekly, date('2026-11-01')), undefined);
 });
 
 test('week turns cross the year boundary on Monday', () => {
@@ -55,7 +48,7 @@ test('week turns cross the year boundary on Monday', () => {
 test('a midweek start anchors week zero to its Monday', () => {
   const chore = { ...weekly, start: date('2026-11-04') };
   assert.equal(weekOwnerOf(chore, date('2026-11-02')), a);
-  assert.equal(turnOf(chore, date('2026-11-03')), undefined);
+  assert.equal(occurrenceOf(home(chore), chore, date('2026-11-03')), undefined);
   assert.equal(turnOf(chore, date('2026-11-08')), a);
   assert.equal(turnOf(chore, date('2026-11-09')), b);
 });
@@ -64,7 +57,10 @@ test('weekday edits preserve ownership and still restrict occurrences', () => {
   for (const days of [[1], [1, 3], [3]]) {
     const chore = choreSchema.parse({ ...weekly, days });
     assert.equal(weekOwnerOf(chore, date('2026-11-11')), b);
-    assert.equal(turnOf(chore, date('2026-11-11')), days.includes(3) ? b : undefined);
+    assert.equal(
+      occurrenceOf(home(chore), chore, date('2026-11-11'))?.turn,
+      days.includes(3) ? b : undefined,
+    );
   }
 });
 
@@ -72,10 +68,11 @@ test('a one day override wins without changing the rest of the week or completio
   const day = date('2026-11-10');
   const key = occurrenceKey(weekly.id, day);
   const overrides = byKey([{ key, assignee: c!, by: a! }]);
-  assert.equal(assigneeOf(weekly, day, overrides), c);
-  assert.equal(assigneeOf(weekly, addDays(day, 1), overrides), b);
   const completions = byKey([{ key, by: a!, at: 1 }]);
-  const occurrence = occurrenceOf({ ...home(), overrides, completions }, weekly, day);
+  const swapped = { ...home(), overrides, completions };
+  const occurrence = occurrenceOf(swapped, weekly, day);
+  assert.equal(occurrence?.assignee, c);
+  assert.equal(occurrenceOf(swapped, weekly, addDays(day, 1))?.assignee, b);
   assert.equal(occurrence?.completion?.by, a);
 });
 
@@ -110,6 +107,26 @@ test('reminders and nudges target the week owner', () => {
   });
   assert.equal(decision.ok, true);
   if (decision.ok) assert.equal(decision.nudge.to, b);
+});
+
+test('an unassigned occurrence cannot be nudged', () => {
+  const chore = { ...weekly, rotation: [] };
+  const day = date('2026-11-11');
+  const key = occurrenceKey(chore.id, day);
+  const request = {
+    key,
+    from: a!,
+    now: zonedTime(day, '19:30', 'Europe/Paris'),
+    timeZone: 'Europe/Paris',
+    reachable: new Set(members.map((member) => member.id)),
+    last: undefined,
+  };
+  assert.equal(weekOwnerOf(chore, day), null);
+  assert.deepEqual(decideNudge(home(chore), request), { ok: false, code: 'unassigned' });
+  const taken = { ...home(chore), overrides: byKey([{ key, assignee: b!, by: b! }]) };
+  const decision = decideNudge(taken, request);
+  assert.ok(decision.ok);
+  assert.equal(decision.nudge.to, b);
 });
 
 test('shifting selects the current owner and preserves cyclic order without mutation', () => {

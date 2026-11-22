@@ -43,7 +43,7 @@ export function TimelineRow({
   const classes = ['line', mine ? '' : 'other', completion ? 'done' : ''].join(' ');
 
   let end = null;
-  if (mine) {
+  if (mine || assignee === null) {
     end = (
       <Check
         checked={completion !== undefined}
@@ -73,7 +73,7 @@ export function TimelineRow({
             note && <span className="sub">{note.charAt(0).toUpperCase() + note.slice(1)}</span>
           ) : (
             <span className="sub">
-              <Name home={home} id={assignee} />
+              {assignee === null ? 'Qui veut' : <Name home={home} id={assignee} />}
               {note && ` · ${note}`}
             </span>
           )}

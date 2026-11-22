@@ -73,7 +73,7 @@ export const choreSchema = z.preprocess(
       }),
     start: isoDateSchema,
     turns: z.enum(['each', 'week']).default('each'),
-    rotation: z.tuple([memberIdSchema], memberIdSchema),
+    rotation: z.array(memberIdSchema),
     times: z
       .array(clockSchema.nullable())
       .min(1)

@@ -14,10 +14,11 @@ export type TurnNote =
   | undefined;
 
 export function turnNote(occurrence: Occurrence, me: MemberId): TurnNote {
+  if (occurrence.turn === null) return undefined;
   if (occurrence.assignee !== occurrence.turn) {
     return { kind: 'instead-of', member: occurrence.turn };
   }
-  if (occurrence.chore.turns !== 'week') return undefined;
+  if (occurrence.chore.turns !== 'week' || occurrence.chore.rotation.length < 2) return undefined;
   if (occurrence.assignee !== me) return { kind: 'their-week' };
   return { kind: 'my-week', ...dayOfWeekTurn(occurrence.chore, occurrence.date) };
 }

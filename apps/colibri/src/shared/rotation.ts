@@ -1,5 +1,5 @@
 import { parseIsoDate, parseOccurrenceKey } from './records.ts';
-import type { Chore, IsoDate, MemberId, OccurrenceKey, Override, Weekday } from './records.ts';
+import type { Chore, IsoDate, MemberId, OccurrenceKey, Weekday } from './records.ts';
 
 const DAY_MS = 86_400_000;
 const utcTime = (date: IsoDate): number => Date.parse(`${date}T00:00:00Z`);
@@ -27,24 +27,12 @@ export function occurrenceKey(choreId: string, date: IsoDate, slot = 0): Occurre
   return parseOccurrenceKey(`${choreId}:${date}${slot === 0 ? '' : `:${slot}`}`);
 }
 
-/** Whose turn the rotation gives on `date`, before any swap. */
-export function turnOf(chore: Chore, date: IsoDate, slot = 0): MemberId | undefined {
-  if (!Number.isInteger(slot) || slot < 0 || slot >= chore.times.length || !occursOn(chore, date))
-    return undefined;
+/** Whose turn the rotation gives for a scheduled occurrence, before any reassignment. */
+export function turnOf(chore: Chore, date: IsoDate, slot = 0): MemberId | null {
+  if (chore.rotation.length === 0) return null;
   if (chore.turns === 'week') return weekOwnerOf(chore, date);
   const index = occurrenceIndex(chore, date, slot);
-  return chore.rotation[index % chore.rotation.length];
-}
-
-export function assigneeOf(
-  chore: Chore,
-  date: IsoDate,
-  overrides: ReadonlyMap<OccurrenceKey, Override>,
-  slot = 0,
-): MemberId | undefined {
-  const turn = turnOf(chore, date, slot);
-  if (turn === undefined) return undefined;
-  return overrides.get(occurrenceKey(chore.id, date, slot))?.assignee ?? turn;
+  return chore.rotation[index % chore.rotation.length]!;
 }
 
 export function choresOn(chores: readonly Chore[], date: IsoDate): Chore[] {
@@ -73,9 +61,10 @@ function weekIndex(chore: Pick<Chore, 'start'>, date: IsoDate): number {
 export function weekOwnerOf(
   chore: Pick<Chore, 'start' | 'rotation'>,
   date: IsoDate,
-): MemberId | undefined {
+): MemberId | null {
   const length = chore.rotation.length;
-  return chore.rotation[((weekIndex(chore, date) % length) + length) % length];
+  if (length === 0) return null;
+  return chore.rotation[((weekIndex(chore, date) % length) + length) % length]!;
 }
 
 export function shiftWeekOwner<T extends Pick<Chore, 'start' | 'rotation'>>(
@@ -88,5 +77,5 @@ export function shiftWeekOwner<T extends Pick<Chore, 'start' | 'rotation'>>(
   const length = chore.rotation.length;
   const offset = (((chosen - weekIndex(chore, date)) % length) + length) % length;
   const shifted = [...chore.rotation.slice(offset), ...chore.rotation.slice(0, offset)];
-  return { ...chore, rotation: [shifted[0]!, ...shifted.slice(1)] };
+  return { ...chore, rotation: shifted };
 }

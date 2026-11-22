@@ -8,7 +8,7 @@ import type {
   OccurrenceKey,
   Override,
 } from './records.ts';
-import { choresOn, occurrenceKey, turnOf } from './rotation.ts';
+import { choresOn, occurrenceKey, occursOn, turnOf } from './rotation.ts';
 
 export interface Household {
   chores: readonly Chore[];
@@ -23,9 +23,9 @@ export interface Occurrence {
   time: Clock | null;
   key: OccurrenceKey;
   /** The member the rotation gives, before any swap. */
-  turn: MemberId;
-  /** The swapped-in member if there is a swap, otherwise `turn`. */
-  assignee: MemberId;
+  turn: MemberId | null;
+  /** The member named by an override if there is one, otherwise `turn`. */
+  assignee: MemberId | null;
   override: Override | undefined;
   completion: Completion | undefined;
 }
@@ -54,8 +54,9 @@ export function occurrenceOf(
   date: IsoDate,
   slot = 0,
 ): Occurrence | undefined {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= chore.times.length || !occursOn(chore, date))
+    return undefined;
   const turn = turnOf(chore, date, slot);
-  if (turn === undefined) return undefined;
   const key = occurrenceKey(chore.id, date, slot);
   const override = household.overrides.get(key);
   return {

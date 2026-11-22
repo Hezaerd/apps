@@ -44,6 +44,8 @@ function toastFor(outcome: Outcome, name: string, title: string): [title: string
       return ["C'est ton tour", 'Pas besoin de te relancer toi-même.'];
     case 'done':
       return ['Déjà fait', "Quelqu'un l'a coché entre-temps."];
+    case 'unassigned':
+      return ['Personne à relancer', "Personne ne s'en occupe pour l'instant."];
     case 'not_today':
       return ['Pas aujourd’hui', 'On ne relance que pour les corvées du jour.'];
     case 'unknown_occurrence':
@@ -72,7 +74,9 @@ export function NudgeButton({
 }) {
   const minute = useMinute();
   const [busy, setBusy] = useState(false);
-  const name = home.memberOf.get(occurrence.assignee)?.name ?? '?';
+  if (occurrence.assignee === null) return null;
+  const member = home.memberOf.get(occurrence.assignee);
+  const name = member?.name ?? '?';
   const last = home.nudges.get(occurrence.key);
   const sentAt = last && last.at + NUDGE_COOLDOWN_MS > minute ? clockTime(last.at) : null;
 
@@ -92,7 +96,7 @@ export function NudgeButton({
   return (
     <button
       type="button"
-      className={`${variant === 'row' ? 'nudge' : 'text-button'} ${sentAt ? 'sent' : toneOf(home.memberOf.get(occurrence.assignee))}`}
+      className={`${variant === 'row' ? 'nudge' : 'text-button'} ${sentAt ? 'sent' : toneOf(member)}`}
       disabled={busy}
       aria-label={variant === 'row' && !sentAt ? `Relancer ${name}` : undefined}
       onClick={() => void send()}
