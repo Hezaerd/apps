@@ -7,6 +7,7 @@ import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 
 import migrations from '../../migrations/home/migrations.js';
+import { assignmentPushes } from '../shared/assignments.ts';
 import { decideNudge } from '../shared/nudges.ts';
 import type { NudgeRefusal } from '../shared/nudges.ts';
 import { byKey } from '../shared/plan.ts';
@@ -260,7 +261,18 @@ export class Home extends DurableObject<Env> {
       }
     }
 
+    const previousChores = new Map<string, Chore | undefined>();
+    for (const row of allowed) {
+      if (row.c !== 'chores' || previousChores.has(row.k)) continue;
+      const stored = choreSchema.safeParse(this.storedRow(row.c, row.k)?.v);
+      previousChores.set(row.k, stored.data);
+    }
+
     const { accepted, newer } = this.commit(allowed, sender, memberId);
+    const chores = accepted.filter((row) => row.c === 'chores');
+    if (chores.length > 0)
+      this.ctx.waitUntil(this.deliverAssignments(chores, previousChores, memberId));
+
     const first = accepted[0];
     const last = accepted.at(-1);
     this.send(sender, {
@@ -269,6 +281,25 @@ export class Home extends DurableObject<Env> {
       range: first && last ? { from: first.s, to: last.s } : null,
       newer: [...refused, ...newer],
     });
+  }
+
+  private async deliverAssignments(
+    chores: ServerRow[],
+    previousChores: Map<string, Chore | undefined>,
+    memberId: MemberId,
+  ): Promise<void> {
+    const home = this.household();
+    const now = Date.now();
+    const timeZone = this.timeZone();
+    const deliveries = chores.flatMap((row) => {
+      const before = previousChores.get(row.k);
+      const after = row.v === null ? undefined : choreSchema.parse(row.v);
+      previousChores.set(row.k, after);
+      return assignmentPushes(home, before, after, memberId, now, timeZone).flatMap(
+        ({ to, push }) => this.devicesOf(to).map((device) => this.deliver(device, push)),
+      );
+    });
+    await Promise.all(deliveries);
   }
 
   private fact(key: string): string | null {

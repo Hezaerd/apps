@@ -276,6 +276,41 @@ test('the reminder follows a swap and stops once someone ticks it', async (t) =>
   assert.equal(h.alarm(), Date.parse('2026-11-18T23:30:00Z'), 'a tick moves the alarm on');
 });
 
+test('accepted chore writes notify the newly assigned members’ devices once', async (t) => {
+  const now = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, now);
+  await h.subscribe(laura, 'https://push.test/laura-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  const chore: Chore = {
+    ...table,
+    id: 'plants',
+    title: 'Arroser les plantes',
+    emoji: '🌱',
+    rotation: [laura, jules],
+  };
+  const row = { c: 'chores', k: chore.id, v: chore };
+  await h.sync(laura, [row, row]);
+  await h.sync(laura, [row]);
+
+  const payload = {
+    title: '🌱 Arroser les plantes',
+    body: 'Laura te confie cette corvée',
+    url: '/corvees',
+  };
+  assert.deepEqual(h.received, [{ endpoint: 'https://push.test/jules-phone', payload }]);
+
+  const edit = { ...row, v: { ...chore, rotation: [laura, jules, leo] } };
+  await h.sync(laura, [{ ...edit, u: now - 1 }]);
+  assert.deepEqual(h.sentTo(), ['https://push.test/jules-phone'], 'a rejected edit sends nothing');
+
+  await h.sync(laura, [{ ...edit, u: now + 1 }]);
+  assert.deepEqual(h.received, [
+    { endpoint: 'https://push.test/jules-phone', payload },
+    { endpoint: 'https://push.test/leo-phone', payload },
+  ]);
+});
+
 test('a nudge reaches only the target’s devices and every device sees it', async (t) => {
   const at = Date.parse('2026-11-16T22:02:00Z');
   const h = await household(t, at);
