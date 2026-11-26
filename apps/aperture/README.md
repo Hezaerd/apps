@@ -1,0 +1,47 @@
+# Glint
+
+Glint is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Glint copies or saves that region.
+
+## Use it
+
+1. Run `glint.exe`. A Glint icon appears in the tray.
+2. Press `Print Screen` to freeze the screens. If Windows already owns `Print Screen`, Glint uses `Ctrl+Shift+S`, and the tray tooltip shows the active hotkey.
+3. Drag a rectangle. The label above the rectangle shows its size in physical pixels.
+4. Choose what to do with the region:
+	- Press `Enter` or `Ctrl+C` to copy it to the clipboard.
+	- Press `Ctrl+S` to save it as a PNG file in `%USERPROFILE%\Pictures\glint`.
+	- Press `Escape` to close the picker without copying.
+
+To make `Print Screen` the hotkey, turn off **Use the Print screen key to open screen capture** in **Settings > Accessibility > Keyboard**, then restart Glint.
+
+## Build it
+
+You need the MSVC Rust toolchain. `rust-toolchain.toml` pins the version.
+
+```powershell
+cargo build --release
+cargo test
+```
+
+The release binary is `target/release/glint.exe`.
+
+## Check it on the desktop
+
+`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. Then it checks that the clipboard image and the saved PNG match the dragged rectangle. It also prints the hotkey latency and the private working set of the process.
+
+```powershell
+powershell.exe -STA -File scripts/verify-windows.ps1
+```
+
+The script moves your mouse and replaces your clipboard while it runs.
+
+## Render the picker without a display
+
+A build with the `tooling` feature renders the picker scenes to PNG files:
+
+```powershell
+cargo build --release --features tooling
+target/release/glint.exe --scene selected --snap target/selected.png
+```
+
+The scenes are `picking` and `selected`.
