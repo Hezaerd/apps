@@ -1,0 +1,281 @@
+param(
+    [string]$Exe = (Join-Path $PSScriptRoot '../target/release/glint.exe'),
+    [switch]$KeepPng
+)
+
+$ErrorActionPreference = 'Stop'
+if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
+    throw 'Run verify-windows.ps1 with powershell.exe -STA.'
+}
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class GlintTest {
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    public struct Rect { public int Left, Top, Right, Bottom; public uint Affinity; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyInput { public ushort Key, Scan; public uint Flags, Time; public UIntPtr Extra; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputData {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyInput Key;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input { public uint Type; public InputData Data; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Memory {
+        public uint Size, PageFaults;
+        public UIntPtr PeakWorkingSet, WorkingSet, PeakPagedPool, PagedPool;
+        public UIntPtr PeakNonPagedPool, NonPagedPool, PageFile, PeakPageFile, PrivateUsage;
+        public UIntPtr PrivateWorkingSet;
+        public ulong SharedCommit;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder text, int length);
+    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
+    delegate bool WindowCallback(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+    [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint size, Input[] input, int stride);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("psapi.dll", SetLastError = true)] static extern bool GetProcessMemoryInfo(IntPtr process, ref Memory memory, uint size);
+
+    public static void UsePhysicalCoordinates() {
+        if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
+            throw new Win32Exception();
+    }
+
+    public static Rect[] VisibleWindows(int processId) {
+        var windows = new List<Rect>();
+        EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == processId && IsWindowVisible(hwnd)) {
+                var name = new System.Text.StringBuilder(64);
+                GetClassName(hwnd, name, name.Capacity);
+                if (name.ToString() == "Winit Thread Event Target") return true;
+                NativeRect rect;
+                if (GetWindowRect(hwnd, out rect)) {
+                    uint affinity;
+                    GetWindowDisplayAffinity(hwnd, out affinity);
+                    windows.Add(new Rect { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom, Affinity = affinity });
+                }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return windows.ToArray();
+    }
+
+    public static ulong PrivateWorkingSet(IntPtr process) {
+        Memory memory = new Memory();
+        memory.Size = (uint)Marshal.SizeOf(typeof(Memory));
+        if (!GetProcessMemoryInfo(process, ref memory, memory.Size))
+            throw new Win32Exception();
+        return memory.PrivateWorkingSet.ToUInt64();
+    }
+
+    public static void Chord(params ushort[] keys) {
+        var events = new Input[keys.Length * 2];
+        for (int i = 0; i < keys.Length; i++) {
+            uint flags = keys[i] == 0x2C ? 1u : 0u;
+            events[i] = new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = keys[i], Flags = flags } } };
+            events[events.Length - i - 1] = new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = keys[i], Flags = flags | 2u } } };
+        }
+        Inject(events);
+    }
+
+    public static void Move(int x, int y) {
+        if (!SetCursorPos(x, y)) throw new Win32Exception();
+    }
+
+    public static void Button(bool down) {
+        Inject(new[] { new Input { Data = new InputData { Mouse = new MouseInput { Flags = down ? 2u : 4u } } } });
+    }
+
+    static void Inject(Input[] events) {
+        if (SendInput((uint)events.Length, events, Marshal.SizeOf(typeof(Input))) != events.Length)
+            throw new Win32Exception();
+    }
+}
+"@
+
+function Wait-For([string]$Name, [scriptblock]$Predicate) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $process.Refresh()
+        if ($process.HasExited) { throw "Glint exited before $Name." }
+        if (& $Predicate) { return }
+        Start-Sleep -Milliseconds 25
+    } while ($deadline.Elapsed.TotalSeconds -lt 12)
+    throw "Timed out waiting for $Name."
+}
+
+function Read-AppLog {
+    Get-Content -Raw -LiteralPath $log
+}
+
+function Start-Picker {
+    $activation = [Diagnostics.Stopwatch]::StartNew()
+    [GlintTest]::Chord($hotkey)
+    Wait-For 'full-screen overlays' {
+        $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
+        $windows = @([GlintTest]::VisibleWindows($process.Id))
+        if ($windows.Count -ne $displayCount) { return $false }
+        foreach ($screen in $screens) {
+            $b = $screen.Bounds
+            $match = $windows | Where-Object { $_.Left -eq $b.Left -and $_.Top -eq $b.Top -and $_.Right -eq $b.Right -and $_.Bottom -eq $b.Bottom }
+            if (!$match) { return $false }
+        }
+        return $true
+    }
+    $script:activations.Add($activation.ElapsedMilliseconds)
+    if ([GlintTest]::VisibleWindows($process.Id) | Where-Object { $_.Affinity -ne 0x11 }) {
+        throw 'A picker window did not have WDA_EXCLUDEFROMCAPTURE.'
+    }
+    Start-Sleep -Milliseconds 200
+    $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
+}
+
+function Drag-Selection {
+    [GlintTest]::Move($x, $y)
+    Start-Sleep -Milliseconds 80
+    [GlintTest]::Button($true)
+    try {
+        Start-Sleep -Milliseconds 50
+        [GlintTest]::Move(($x + $width), ($y + $height))
+        Start-Sleep -Milliseconds 100
+    } finally {
+        [GlintTest]::Button($false)
+    }
+    Start-Sleep -Milliseconds 100
+    $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
+}
+
+function Assert-Hidden {
+    Wait-For 'all overlays to hide' { @([GlintTest]::VisibleWindows($process.Id)).Count -eq 0 }
+}
+
+function Check-Copy([string]$Label, [uint16[]]$Keys) {
+    Start-Picker
+    Drag-Selection
+    $before = [GlintTest]::GetClipboardSequenceNumber()
+    [GlintTest]::Chord($Keys)
+    Wait-For "$Label clipboard write" {
+        [GlintTest]::GetClipboardSequenceNumber() -ne $before -and
+            (Read-AppLog) -match "Glint copied ${width}x${height}"
+    }
+    $image = [Windows.Forms.Clipboard]::GetImage()
+    if (!$image) { throw "$Label did not copy an image." }
+    try {
+        if ($image.Width -ne $width -or $image.Height -ne $height) {
+            throw "$Label copied $($image.Width)x$($image.Height). Expected ${width}x${height}."
+        }
+        Write-Output "$Label clipboard image: $($image.Width)x$($image.Height) physical pixels"
+    } finally {
+        $image.Dispose()
+    }
+    Assert-Hidden
+}
+
+[GlintTest]::UsePhysicalCoordinates()
+$screens = @([Windows.Forms.Screen]::AllScreens)
+$displayCount = $screens.Count
+$primary = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$x = $primary.Left + 120
+$y = $primary.Top + 100
+$width = 217
+$height = 139
+$log = New-TemporaryFile
+$process = $null
+$png = $null
+$script:peak = [uint64]0
+$script:activations = [Collections.Generic.List[long]]::new()
+try {
+    $binary = (Resolve-Path -LiteralPath $Exe).Path
+    $process = Start-Process -PassThru -WindowStyle Hidden -FilePath $binary -RedirectStandardError $log
+    Wait-For 'tray and hotkey registration' { (Read-AppLog) -match 'Glint tray ready' }
+    $hotkeyText = [regex]::Match((Read-AppLog), 'Glint hotkey: ([^\r\n]+)').Groups[1].Value
+    [uint16[]]$hotkey = switch ($hotkeyText) {
+        'Print Screen' { 0x2C }
+        'Ctrl+Shift+S' { 0x11; 0x10; 0x53 }
+        default { throw "Glint hotkey is $hotkeyText." }
+    }
+    Start-Sleep -Milliseconds 500
+    if (@([GlintTest]::VisibleWindows($process.Id)).Count -ne 0) {
+        throw 'Glint has a visible window while idle.'
+    }
+    $idle = [GlintTest]::PrivateWorkingSet($process.Handle)
+    Write-Output "Active hotkey: $hotkeyText"
+    Write-Output "Displays: $displayCount ($($primary.Width)x$($primary.Height) primary)"
+    Check-Copy 'Enter' @(0x0D)
+    if ($displayCount -gt 1) {
+        $secondary = ($screens | Where-Object { !$_.Primary } | Select-Object -First 1).Bounds
+        $x = $secondary.Left + 120
+        $y = $secondary.Top + 100
+    }
+    Check-Copy 'Ctrl+C' @(0x11, 0x43)
+
+    Start-Picker
+    Drag-Selection
+    [GlintTest]::Chord(@(0x11, 0x53))
+    Wait-For 'PNG save' { (Read-AppLog) -match 'Glint saved ' }
+    $png = [regex]::Match((Read-AppLog), 'Glint saved ([^\r\n]+)').Groups[1].Value
+    $saved = [Drawing.Image]::FromFile($png)
+    try {
+        if ($saved.Width -ne $width -or $saved.Height -ne $height) {
+            throw "Ctrl+S saved $($saved.Width)x$($saved.Height). Expected ${width}x${height}."
+        }
+        Write-Output "Ctrl+S PNG: $($saved.Width)x$($saved.Height) physical pixels"
+    } finally {
+        $saved.Dispose()
+    }
+    Assert-Hidden
+
+    Start-Picker
+    Drag-Selection
+    $before = [GlintTest]::GetClipboardSequenceNumber()
+    [GlintTest]::Chord(@(0x1B))
+    Assert-Hidden
+    if ([GlintTest]::GetClipboardSequenceNumber() -ne $before) {
+        throw 'Escape changed the clipboard.'
+    }
+    Write-Output 'Escape: all overlays hidden, clipboard unchanged'
+
+    Start-Picker
+    [GlintTest]::Chord(@(0x1B))
+    Assert-Hidden
+    Write-Output 'Escape before mouse input: all overlays hidden'
+    Write-Output 'All picker windows matched physical display bounds and had capture exclusion'
+
+    Start-Sleep -Milliseconds 500
+    $returned = [GlintTest]::PrivateWorkingSet($process.Handle)
+    Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
+    Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
+    Write-Output (Read-AppLog).Trim()
+    if ($KeepPng) { Write-Output "Saved PNG kept at $png" }
+} catch {
+    Write-Output (Read-AppLog)
+    throw
+} finally {
+    if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id; $process.WaitForExit() }
+    if ($png -and !$KeepPng) { Remove-Item -LiteralPath $png }
+    Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+}
