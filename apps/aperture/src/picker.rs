@@ -46,10 +46,10 @@ struct FrozenShot {
     pixels: Pixels,
 }
 
-impl From<Shot> for FrozenShot {
-    fn from(shot: Shot) -> Self {
+impl FrozenShot {
+    fn new(shot: Shot, rgba: Vec<u8>) -> Self {
         let pixels = Pixels::new();
-        pixels.set(shot.size_px.0, shot.size_px.1, shot.rgba.to_vec());
+        pixels.set(shot.size_px.0, shot.size_px.1, rgba);
         Self { shot, pixels }
     }
 }
@@ -101,7 +101,7 @@ impl Desktop {
         };
         if shots.is_empty()
             || shots.len() != self.surfaces.len()
-            || shots.iter().any(|shot| {
+            || shots.iter().any(|(shot, _)| {
                 !self
                     .surfaces
                     .iter()
@@ -111,7 +111,7 @@ impl Desktop {
             eprintln!("Glint display topology changed. Restart Glint to pick on the new displays.");
             return;
         }
-        for shot in &shots {
+        for (shot, _) in &shots {
             eprintln!(
                 "Glint froze display {} at {:?}, {}x{} pixels, scale {}",
                 shot.display, shot.origin_px, shot.size_px.0, shot.size_px.1, shot.scale
@@ -119,7 +119,10 @@ impl Desktop {
         }
         let shortcuts = self.register_commands();
         self.session = Session::Picking {
-            shots: shots.into_iter().map(FrozenShot::from).collect(),
+            shots: shots
+                .into_iter()
+                .map(|(shot, rgba)| FrozenShot::new(shot, rgba))
+                .collect(),
             selection: Selection::None,
             shortcuts,
         };
@@ -171,16 +174,15 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
         }
     }
     picker.desktop.borrow_mut().session = Session::Picking {
-        shots: vec![
+        shots: vec![FrozenShot::new(
             Shot {
                 display: picker.display,
                 origin_px: (0, 0),
                 size_px: SCENE_SIZE,
                 scale: 1.0,
-                rgba: rgba.into(),
-            }
-            .into(),
-        ],
+            },
+            rgba,
+        )],
         shortcuts: Vec::new(),
         selection: rect.map_or(Selection::None, |rect| Selection::Selected {
             display: picker.display,
@@ -388,7 +390,12 @@ impl Desktop {
         let Some(frame) = shots.iter().find(|frame| frame.shot.display == *display) else {
             return;
         };
-        let (w, h, rgba) = crop(&frame.shot, *rect);
+        let Some((w, h, rgba)) = frame
+            .pixels
+            .with_rgba(|_, _, rgba| crop(&frame.shot, rgba, *rect))
+        else {
+            return;
+        };
         if matches!(command, Command::Save) {
             self.end();
             std::thread::spawn(move || match save_png((w, h), &rgba) {

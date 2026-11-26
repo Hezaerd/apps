@@ -4,20 +4,20 @@ use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::shot::{Point, Shot};
+use crate::shot::{Frame, Point, Shot};
 
-pub fn capture() -> Result<Vec<Shot>, Box<dyn Error>> {
+pub fn capture() -> Result<Vec<Frame>, Box<dyn Error>> {
     xcap::Monitor::all()?
         .into_iter()
         .map(|monitor| {
             let image = monitor.capture_image()?;
-            Ok(Shot {
+            let shot = Shot {
                 display: monitor.id()?,
                 origin_px: (monitor.x()?, monitor.y()?),
                 size_px: image.dimensions(),
                 scale: f64::from(monitor.scale_factor()?),
-                rgba: image.into_raw().into(),
-            })
+            };
+            Ok((shot, image.into_raw()))
         })
         .collect()
 }

@@ -1,14 +1,13 @@
-use std::sync::Arc;
-
 pub type Display = u32;
 pub type Point = (u32, u32);
+/// A captured display and its RGBA bytes, row-major at `Shot::size_px`.
+pub type Frame = (Shot, Vec<u8>);
 
 pub struct Shot {
     pub display: Display,
     pub origin_px: (i32, i32),
     pub size_px: Point,
     pub scale: f64,
-    pub rgba: Arc<[u8]>,
 }
 
 impl Shot {
@@ -41,7 +40,7 @@ impl Rect {
     }
 }
 
-pub fn crop(shot: &Shot, rect: Rect) -> (u32, u32, Vec<u8>) {
+pub fn crop(shot: &Shot, rgba: &[u8], rect: Rect) -> (u32, u32, Vec<u8>) {
     let (frame_w, frame_h) = shot.size_px;
     let rect = Rect {
         min: (rect.min.0.min(frame_w), rect.min.1.min(frame_h)),
@@ -53,63 +52,63 @@ pub fn crop(shot: &Shot, rect: Rect) -> (u32, u32, Vec<u8>) {
     }
     let row_bytes = w as usize * 4;
     let stride = frame_w as usize * 4;
-    let mut rgba = Vec::with_capacity(row_bytes * h as usize);
+    let mut rgba_out = Vec::with_capacity(row_bytes * h as usize);
     for y in rect.min.1..rect.max.1 {
         let start = y as usize * stride + rect.min.0 as usize * 4;
-        rgba.extend_from_slice(&shot.rgba[start..start + row_bytes]);
+        rgba_out.extend_from_slice(&rgba[start..start + row_bytes]);
     }
-    (w, h, rgba)
+    (w, h, rgba_out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn frame(scale: f64) -> Shot {
-        Shot {
+    fn frame(scale: f64) -> (Shot, Vec<u8>) {
+        let shot = Shot {
             display: 0,
             origin_px: (-5, 0),
             size_px: (5, 4),
             scale,
-            rgba: (0..80).collect(),
-        }
+        };
+        (shot, (0..80).collect())
     }
 
     #[test]
     fn full_frame_and_bottom_right_pixel() {
-        let shot = frame(1.0);
+        let (shot, rgba) = frame(1.0);
         assert_eq!(
-            crop(&shot, Rect::between((5, 4), (0, 0))),
-            (5, 4, shot.rgba.to_vec())
+            crop(&shot, &rgba, Rect::between((5, 4), (0, 0))),
+            (5, 4, rgba.to_vec())
         );
         assert_eq!(
-            crop(&shot, Rect::between((4, 3), (5, 4))),
+            crop(&shot, &rgba, Rect::between((4, 3), (5, 4))),
             (1, 1, vec![76, 77, 78, 79])
         );
     }
 
     #[test]
     fn clamps_each_edge_and_empty_crops() {
-        let shot = frame(1.0);
-        let expected = [&shot.rgba[32..40], &shot.rgba[52..60], &shot.rgba[72..80]].concat();
+        let (shot, rgba) = frame(1.0);
+        let expected = [&rgba[32..40], &rgba[52..60], &rgba[72..80]].concat();
         assert_eq!(
-            crop(&shot, Rect::between((3, 1), (100, 100))),
+            crop(&shot, &rgba, Rect::between((3, 1), (100, 100))),
             (2, 3, expected)
         );
         assert_eq!(
-            crop(&shot, Rect::between((9, 3), (100, 100))),
+            crop(&shot, &rgba, Rect::between((9, 3), (100, 100))),
             (0, 1, Vec::new())
         );
     }
 
     #[test]
     fn logical_drag_at_fractional_scale_crops_physical_pixels() {
-        let shot = frame(1.75);
+        let (shot, rgba) = frame(1.75);
         let rect = Rect::between(shot.to_pixels((0.57, 0.57)), shot.to_pixels((2.28, 1.71)));
         assert_eq!(rect, Rect::between((1, 1), (4, 3)));
         assert_eq!(
-            crop(&shot, rect),
-            (3, 2, [&shot.rgba[24..36], &shot.rgba[44..56]].concat())
+            crop(&shot, &rgba, rect),
+            (3, 2, [&rgba[24..36], &rgba[44..56]].concat())
         );
         assert_eq!(shot.to_pixels((-0.8, 100.0)), (0, 4));
     }
