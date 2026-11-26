@@ -53,7 +53,6 @@ public static class GlintTest {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", SetLastError = true)] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint size, Input[] input, int stride);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("psapi.dll", SetLastError = true)] static extern bool GetProcessMemoryInfo(IntPtr process, ref Memory memory, uint size);
@@ -102,12 +101,20 @@ public static class GlintTest {
         Inject(events);
     }
 
-    public static void Move(int x, int y) {
-        if (!SetCursorPos(x, y)) throw new Win32Exception();
+    public static void Mouse(int x, int y, int left, int top, int width, int height, uint button) {
+        Inject(new[] { MouseAt(x, y, left, top, width, height, button) });
     }
 
-    public static void Button(bool down) {
-        Inject(new[] { new Input { Data = new InputData { Mouse = new MouseInput { Flags = down ? 2u : 4u } } } });
+    static Input MouseAt(int x, int y, int left, int top, int width, int height, uint button) {
+        const uint move = 0x0001;
+        const uint noCoalesce = 0x2000;
+        const uint virtualDesktop = 0x4000;
+        const uint absolute = 0x8000;
+        return new Input { Data = new InputData { Mouse = new MouseInput {
+            X = (int)(((long)(x - left) * 65536 + width - 1) / width),
+            Y = (int)(((long)(y - top) * 65536 + height - 1) / height),
+            Flags = move | noCoalesce | virtualDesktop | absolute | button
+        } } };
     }
 
     static void Inject(Input[] events) {
@@ -155,17 +162,15 @@ function Start-Picker {
 }
 
 function Drag-Selection {
-    [GlintTest]::Move($x, $y)
-    Start-Sleep -Milliseconds 80
-    [GlintTest]::Button($true)
+    [GlintTest]::Mouse($x, $y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
     try {
-        Start-Sleep -Milliseconds 50
-        [GlintTest]::Move(($x + $width), ($y + $height))
-        Start-Sleep -Milliseconds 100
+        Start-Sleep -Milliseconds 90
+        [GlintTest]::Mouse(($x + $width), ($y + $height), $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+        Start-Sleep -Milliseconds 75
     } finally {
-        [GlintTest]::Button($false)
+        [GlintTest]::Mouse(($x + $width), ($y + $height), $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
     }
-    Start-Sleep -Milliseconds 100
+    Start-Sleep -Milliseconds 150
     $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
 }
 
@@ -177,10 +182,11 @@ function Check-Copy([string]$Label, [uint16[]]$Keys) {
     Start-Picker
     Drag-Selection
     $before = [GlintTest]::GetClipboardSequenceNumber()
+    $logStart = (Read-AppLog).Length
     [GlintTest]::Chord($Keys)
     Wait-For "$Label clipboard write" {
         [GlintTest]::GetClipboardSequenceNumber() -ne $before -and
-            (Read-AppLog) -match "Glint copied ${width}x${height}"
+            (Read-AppLog).Substring($logStart) -match 'Glint copied \d+x\d+'
     }
     $image = [Windows.Forms.Clipboard]::GetImage()
     if (!$image) { throw "$Label did not copy an image." }
@@ -198,6 +204,7 @@ function Check-Copy([string]$Label, [uint16[]]$Keys) {
 [GlintTest]::UsePhysicalCoordinates()
 $screens = @([Windows.Forms.Screen]::AllScreens)
 $displayCount = $screens.Count
+$virtual = [Windows.Forms.SystemInformation]::VirtualScreen
 $primary = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $x = $primary.Left + 120
 $y = $primary.Top + 100

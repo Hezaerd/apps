@@ -4,17 +4,12 @@ mod io;
 mod picker;
 mod shot;
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use picker::{Desktop, Picker, Surface};
+use picker::{Picker, State, Surface};
 use rune::{
     App, AppSpec, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayInput, OverlayLevel,
     OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem,
     TraySpec, Tx, WindowSpec,
 };
-
-type State = Rc<RefCell<Desktop>>;
 
 fn capture(state: &mut State, _: &mut Tx) {
     state.borrow_mut().begin();
@@ -61,6 +56,7 @@ fn main() {
             picker::idle_view,
         ))
         .windowless()
+        .allow_unmodified_shortcuts()
         .global_shortcut("printscreen", capture);
         for monitor in displays {
             let (Some(id), Some(NativeDisplayId::Windows(native))) =
@@ -101,6 +97,7 @@ fn main() {
         }
 
         let handle = app.handle();
+        state.borrow_mut().app = Some(handle.clone());
         let startup = handle.clone();
 
         app = app.init(move || state);

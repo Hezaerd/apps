@@ -9,9 +9,11 @@ use rune::{
 use crate::io::{capture, save_png};
 use crate::shot::{Display, Point, Rect, Shot, crop};
 
+pub type State = Rc<RefCell<Desktop>>;
+
 #[derive(Default)]
 pub struct Picker {
-    pub desktop: Rc<RefCell<Desktop>>,
+    pub desktop: State,
     pub display: Display,
 }
 
@@ -25,6 +27,7 @@ pub struct Desktop {
     session: Session,
     pub surfaces: Vec<Surface>,
     pub tray: Option<rune::Tray>,
+    pub app: Option<rune::AppHandle<State>>,
 }
 
 #[derive(Default)]
@@ -34,6 +37,7 @@ enum Session {
     Picking {
         shots: Vec<FrozenShot>,
         selection: Selection,
+        shortcuts: Vec<rune::ShortcutId>,
     },
 }
 
@@ -113,9 +117,11 @@ impl Desktop {
                 shot.display, shot.origin_px, shot.size_px.0, shot.size_px.1, shot.scale
             );
         }
+        let shortcuts = self.register_commands();
         self.session = Session::Picking {
             shots: shots.into_iter().map(FrozenShot::from).collect(),
             selection: Selection::None,
+            shortcuts,
         };
         for surface in &self.surfaces {
             surface.overlay.update(|_, tx| tx.instant());
@@ -127,7 +133,17 @@ impl Desktop {
     }
 
     fn end(&mut self) {
-        if let Session::Picking { shots, .. } = std::mem::take(&mut self.session) {
+        if let Session::Picking {
+            shots, shortcuts, ..
+        } = std::mem::take(&mut self.session)
+        {
+            if let Some(app) = &self.app {
+                for id in shortcuts {
+                    if let Err(error) = app.unregister_shortcut(id) {
+                        eprintln!("Glint shortcut release failed: {error}");
+                    }
+                }
+            }
             for frame in shots {
                 frame.pixels.set(0, 0, Vec::new());
             }
@@ -165,6 +181,7 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
             }
             .into(),
         ],
+        shortcuts: Vec::new(),
         selection: rect.map_or(Selection::None, |rect| Selection::Selected {
             display: picker.display,
             rect,
@@ -172,13 +189,16 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
     };
 }
 
-pub fn idle_view(_: &Rc<RefCell<Desktop>>, _: &mut Cx<Rc<RefCell<Desktop>>>) -> El {
+pub fn idle_view(_: &State, _: &mut Cx<State>) -> El {
     el()
 }
 
 pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
     let desktop = picker.desktop.borrow();
-    let Session::Picking { shots, selection } = &desktop.session else {
+    let Session::Picking {
+        shots, selection, ..
+    } = &desktop.session
+    else {
         return el();
     };
     let Some(frame) = shots
@@ -262,13 +282,17 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect) -> El {
 fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     let display = picker.display;
     let mut desktop = picker.desktop.borrow_mut();
-    let Session::Picking { shots, selection } = &mut desktop.session else {
+    let Session::Picking {
+        shots, selection, ..
+    } = &mut desktop.session
+    else {
         return;
     };
     let Some(frame) = shots.iter().find(|frame| frame.shot.display == display) else {
         return;
     };
-    let cursor = frame.shot.to_pixels((drag.x, drag.y));
+    let [x, y] = drag.window_point();
+    let cursor = frame.shot.to_pixels((x, y));
     let previous_display = selection.rectangle().map(|(display, _)| display);
     *selection = match (drag.phase, *selection) {
         (Phase::Down, _) => Selection::Dragging {
@@ -315,52 +339,93 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     }
 }
 
-pub fn key(picker: &mut Picker, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let mut desktop = picker.desktop.borrow_mut();
-    let save = match event.key {
-        Key::Escape => {
-            desktop.end();
-            return true;
+#[derive(Clone, Copy)]
+enum Command {
+    Cancel,
+    Copy,
+    Save,
+}
+
+impl Desktop {
+    fn register_commands(&self) -> Vec<rune::ShortcutId> {
+        let Some(app) = &self.app else {
+            return Vec::new();
+        };
+        [
+            ("escape", Command::Cancel),
+            ("enter", Command::Copy),
+            ("ctrl+c", Command::Copy),
+            ("ctrl+s", Command::Save),
+        ]
+        .into_iter()
+        .filter_map(|(chord, command)| {
+            match app.register_shortcut(chord.parse().expect("valid shortcut"), move |state, tx| {
+                state.borrow_mut().command(command, tx);
+            }) {
+                Ok(id) => Some(id),
+                Err(error) => {
+                    eprintln!("Glint {chord} registration failed: {error}");
+                    None
+                }
+            }
+        })
+        .collect()
+    }
+
+    fn command(&mut self, command: Command, tx: &mut Tx) {
+        if matches!(command, Command::Cancel) {
+            self.end();
+            return;
         }
+        let Session::Picking {
+            shots,
+            selection: Selection::Selected { display, rect },
+            ..
+        } = &self.session
+        else {
+            return;
+        };
+        let Some(frame) = shots.iter().find(|frame| frame.shot.display == *display) else {
+            return;
+        };
+        let (w, h, rgba) = crop(&frame.shot, *rect);
+        if matches!(command, Command::Save) {
+            self.end();
+            std::thread::spawn(move || match save_png((w, h), &rgba) {
+                Ok(path) => eprintln!("Glint saved {}", path.display()),
+                Err(error) => eprintln!("Glint save failed: {error}"),
+            });
+        } else {
+            let cache = ImageCache::new(std::sync::Arc::new(|| {}));
+            let image = cache.rgba(w, h, rgba);
+            match image.wait() {
+                Ok(_) => {
+                    tx.copy_image_then(&image, move |_: &mut State, result, _| match result {
+                        Ok(()) => eprintln!("Glint copied {w}x{h}"),
+                        Err(error) => eprintln!("Glint copy failed: {error}"),
+                    });
+                    self.end();
+                }
+                Err(error) => eprintln!("Glint copy failed: {error}"),
+            }
+        }
+    }
+}
+
+pub fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
+    let command = match event.key {
+        Key::Escape => Command::Cancel,
         Key::Enter
             if !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift) =>
         {
-            false
+            Command::Copy
         }
-        Key::Command('c') if !event.mods.shift && !event.mods.alt => false,
-        Key::Command('s') if !event.mods.shift && !event.mods.alt => true,
+        Key::Command('c') if !event.mods.shift && !event.mods.alt => Command::Copy,
+        Key::Command('s') if !event.mods.shift && !event.mods.alt => Command::Save,
         _ => return false,
     };
-    let Session::Picking {
-        shots,
-        selection: Selection::Selected { display, rect },
-    } = &desktop.session
-    else {
-        return true;
-    };
-    let Some(frame) = shots.iter().find(|frame| frame.shot.display == *display) else {
-        return true;
-    };
-    let (w, h, rgba) = crop(&frame.shot, *rect);
-    if save {
-        desktop.end();
-        std::thread::spawn(move || match save_png((w, h), &rgba) {
-            Ok(path) => eprintln!("Glint saved {}", path.display()),
-            Err(error) => eprintln!("Glint save failed: {error}"),
-        });
-    } else {
-        let cache = ImageCache::new(std::sync::Arc::new(|| {}));
-        let image = cache.rgba(w, h, rgba);
-        match image.wait() {
-            Ok(_) => {
-                tx.copy_image_then(&image, move |_: &mut Picker, result, _| match result {
-                    Ok(()) => eprintln!("Glint copied {w}x{h}"),
-                    Err(error) => eprintln!("Glint copy failed: {error}"),
-                });
-                desktop.end();
-            }
-            Err(error) => eprintln!("Glint copy failed: {error}"),
-        }
+    if let Some(app) = &picker.desktop.borrow().app {
+        app.update(move |state, tx| state.borrow_mut().command(command, tx));
     }
     true
 }
