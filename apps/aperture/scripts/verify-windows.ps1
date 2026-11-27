@@ -25,7 +25,7 @@ public static class ApertureTest {
     [StructLayout(LayoutKind.Sequential)]
     struct NotifyIconIdentifier { public uint Size; public IntPtr Window; public uint Id; public Guid Guid; }
 
-    public struct Rect { public int Left, Top, Right, Bottom; public uint Affinity; }
+    public struct Rect { public int Left, Top, Right, Bottom; public uint Affinity; public IntPtr Hwnd; }
 
     public struct MenuItem { public int Left, Top, Right, Bottom; public bool Checked; }
 
@@ -127,7 +127,7 @@ public static class ApertureTest {
                 if (GetWindowRect(hwnd, out rect)) {
                     uint affinity;
                     GetWindowDisplayAffinity(hwnd, out affinity);
-                    windows.Add(new Rect { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom, Affinity = affinity });
+                    windows.Add(new Rect { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom, Affinity = affinity, Hwnd = hwnd });
                 }
             }
             return true;
@@ -198,7 +198,7 @@ function Wait-For([string]$Name, [scriptblock]$Predicate) {
 }
 
 function Read-AppLog {
-    Get-Content -Raw -LiteralPath $log
+    Get-Content -Raw -Encoding UTF8 -LiteralPath $log
 }
 
 function Start-Picker([scriptblock]$Activate) {
@@ -379,6 +379,24 @@ function Assert-Hidden {
     Wait-For 'all overlays to hide' { @([ApertureTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
+function Find-Notice([string]$Name) {
+    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    foreach ($window in [ApertureTest]::VisibleWindows($process.Id)) {
+        try {
+            $element = [Windows.Automation.AutomationElement]::FromHandle($window.Hwnd)
+            $notice = $element.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+            if ($notice -and !$notice.Current.IsOffscreen) { return $notice }
+        } catch [Windows.Automation.ElementNotAvailableException] {
+            continue
+        }
+    }
+}
+
+function Assert-Notice([string]$Label, [string]$NoticeName) {
+    Wait-For "$Label $NoticeName notice in UI Automation" { $null -ne (Find-Notice $NoticeName) }
+    Write-Output "$Label notice: $NoticeName was visible in UI Automation"
+}
+
 function Get-DisplayScale {
     $pattern = "Aperture froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
     $frozen = [regex]::Match((Read-AppLog), $pattern)
@@ -415,7 +433,8 @@ function Check-Copy(
     [int]$ExpectedWidth = $width,
     [int]$ExpectedHeight = $height,
     [scriptblock]$Select = { Drag-Selection },
-    [scriptblock]$Inspect = {}
+    [scriptblock]$Inspect = {},
+    [switch]$CheckNotice
 ) {
     Start-Picker
     & $Select
@@ -426,6 +445,7 @@ function Check-Copy(
         [ApertureTest]::GetClipboardSequenceNumber() -ne $before -and
             (Read-AppLog).Substring($logStart) -match 'Aperture copied \d+x\d+'
     }
+    if ($CheckNotice) { Assert-Notice $Label 'Copied' }
     $image = [Windows.Forms.Clipboard]::GetImage()
     if (!$image) { throw "$Label did not copy an image." }
     try {
@@ -444,7 +464,8 @@ function Check-Save(
     [string]$Label,
     [scriptblock]$Action,
     [scriptblock]$Select = { Drag-Selection },
-    [scriptblock]$Inspect = {}
+    [scriptblock]$Inspect = {},
+    [switch]$CheckNotice
 ) {
     Start-Picker
     & $Select
@@ -453,13 +474,24 @@ function Check-Save(
     Wait-For "$Label PNG save" { (Read-AppLog).Substring($logStart) -match 'Aperture saved ' }
     $png = [regex]::Match((Read-AppLog).Substring($logStart), 'Aperture saved ([^\r\n]+)').Groups[1].Value
     $pngs.Add($png)
+    if ($CheckNotice) {
+        Assert-Notice $Label 'Saved'
+        Wait-For 'the saved PNG message in aperture.log' {
+            Select-String -LiteralPath $appLog -Encoding UTF8 -Pattern " Aperture saved $png" -SimpleMatch -Quiet
+        }
+        Write-Output 'Log file: the completed PNG save reached aperture.log'
+    }
+    if ((Split-Path -Parent $png) -ne $screenshots -or
+        (Split-Path -Leaf $png) -cnotmatch '^Aperture \d{4}-\d{2}-\d{2} at \d{2}\.\d{2}\.\d{2}( \(([2-9]|\d{2,})\))?\.png$') {
+        throw "PNG was saved to an unexpected path: $png"
+    }
     $saved = [Drawing.Image]::FromFile($png)
     try {
         if ($saved.Width -ne $width -or $saved.Height -ne $height) {
             throw "$Label saved $($saved.Width)x$($saved.Height). Expected ${width}x${height}."
         }
         & $Inspect $saved
-        Write-Output "$Label PNG: $($saved.Width)x$($saved.Height) physical pixels"
+        Write-Output "$Label PNG: $($saved.Width)x$($saved.Height) physical pixels in the Pictures known folder, named $(Split-Path -Leaf $png)"
     } finally {
         $saved.Dispose()
     }
@@ -592,8 +624,8 @@ function Check-Recording {
     $x = $display.Left + 120
     $y = $display.Top + 100
     $existing = @(Get-ChildItem -LiteralPath $screenshots -File -Filter '*.gif*' | ForEach-Object FullName)
-    $newGifs = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif' | Where-Object FullName -NotIn $existing }
-    $newParts = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif.part' | Where-Object FullName -NotIn $existing }
+    $newGifs = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'Aperture *.gif' | Where-Object FullName -NotIn $existing }
+    $newParts = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'Aperture *.gif.part' | Where-Object FullName -NotIn $existing }
     $colors = @([Drawing.Color]::FromArgb(25, 76, 112), [Drawing.Color]::FromArgb(39, 124, 87))
     $fixture = [Windows.Forms.Form]::new()
     try {
@@ -639,7 +671,7 @@ function Check-Recording {
         }
         $gif = & $newGifs
         $files = [Windows.Forms.Clipboard]::GetFileDropList()
-        if (!$files.Contains($gif.FullName)) { throw "The clipboard file drop list did not contain $($gif.FullName)." }
+        if ($files -notcontains $gif.FullName) { throw "The clipboard file drop list did not contain $($gif.FullName)." }
         if (@(& $newParts).Count -ne 0) { throw 'A GIF part file remained after stop.' }
         Assert-RecordingFrames $gif.FullName ($right - $left) ($bottom - $top) $colors
         Write-Output 'GIF stop hotkey: the saved GIF was on the clipboard as a file and no part file remained'
@@ -712,6 +744,14 @@ try {
     $env:RUNE_PREFS_DIR = $prefsDir
     $process = Start-Process -PassThru -WindowStyle Hidden -FilePath $binary -RedirectStandardError $log
     Wait-For 'tray and hotkey registration' { (Read-AppLog) -match 'Aperture tray ready' }
+    $trayLine = [regex]::Match((Read-AppLog), '(?m)^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} Aperture tray ready\r?$').Value.TrimEnd()
+    if (!$trayLine) { throw 'The tray ready message on stderr had no timestamp.' }
+    $appLog = Join-Path $env:LOCALAPPDATA 'Aperture\aperture.log'
+    Wait-For 'the timestamped tray ready message in aperture.log' {
+        (Test-Path -LiteralPath $appLog) -and
+            (Select-String -LiteralPath $appLog -Encoding UTF8 -SimpleMatch $trayLine -Quiet)
+    }
+    Write-Output 'Log file: the timestamped tray ready message reached both stderr and aperture.log'
     $hotkeyText = Last-Hotkeys
     if ($hotkeyText -notmatch 'Ctrl\+Shift\+S') { throw "Aperture hotkeys are $hotkeyText. Expected Ctrl+Shift+S among them." }
     [uint16[]]$hotkey = switch (($hotkeyText -split ', ')[0]) {
@@ -764,7 +804,8 @@ try {
     Wait-For 'removal of the Aperture Run value' { $runKey.GetValueNames() -notcontains 'Aperture' }
     Write-Output 'Start with Windows: a stale path showed unchecked, toggling on wrote the quoted exe path, and toggling off deleted the value'
 
-    $screenshots = Join-Path $env:USERPROFILE 'Pictures\aperture'
+    $pictures = [Environment]::GetFolderPath([Environment+SpecialFolder]::MyPictures, [Environment+SpecialFolderOption]::DoNotVerify)
+    $screenshots = Join-Path $pictures 'Aperture'
     $shell = New-Object -ComObject Shell.Application
     $existingWindows = @($shell.Windows() | ForEach-Object { $_.HWND })
     $folderRequested = $true
@@ -802,7 +843,7 @@ try {
     Write-Output 'Settings: recording Ctrl+Alt+G replaced Ctrl+Shift+S, saved it, and opened the picker; Use Ctrl+Shift+S restored it'
     Write-Output 'Settings: Stop after saved the 5 minute GIF limit'
 
-    Check-Copy 'Enter' { [ApertureTest]::Chord(@(0x0D)) }
+    Check-Copy 'Enter' { [ApertureTest]::Chord(@(0x0D)) } -CheckNotice
     if ($displayCount -gt 1) {
         $display = ($screens | Where-Object { !$_.Primary } | Select-Object -First 1).Bounds
         $x = $display.Left + 120
@@ -832,7 +873,7 @@ try {
         Start-Sleep -Milliseconds 100
     }
 
-    Check-Save 'Ctrl+S' { [ApertureTest]::Chord(@(0x11, 0x53)) }
+    Check-Save 'Ctrl+S' { [ApertureTest]::Chord(@(0x11, 0x53)) } -CheckNotice
     Check-Close 'Escape' { [ApertureTest]::Chord(@(0x1B)) }
 
     Check-Copy 'Toolbar Copy after clicking toolbar padding' {
@@ -858,7 +899,7 @@ try {
     $returned = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
-    $parts = { @(Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif.part') }
+    $parts = { @(Get-ChildItem -LiteralPath $screenshots -File -Filter 'Aperture *.gif.part') }
     $existing = (& $parts).Count
     Start-Picker
     Drag-Selection

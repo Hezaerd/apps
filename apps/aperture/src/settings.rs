@@ -84,7 +84,7 @@ impl Settings {
 
     fn save(&self, update: impl FnOnce(&mut Prefs) -> Result<(), PrefsError>) {
         if let Err(error) = update(&mut self.prefs()) {
-            eprintln!("Aperture could not save the GIF setting: {error}");
+            crate::log::log!("Aperture could not save the GIF setting: {error}");
         }
     }
 }

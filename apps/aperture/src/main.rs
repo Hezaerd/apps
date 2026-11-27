@@ -3,6 +3,7 @@
 mod annotate;
 mod hotkey;
 mod io;
+mod log;
 mod picker;
 mod record;
 mod settings;
@@ -146,7 +147,7 @@ fn tray_icon() -> TrayIcon {
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--quit") {
         if let Err(error) = request_quit() {
-            eprintln!("Aperture could not quit: {error}");
+            crate::log::log!("Aperture could not quit: {error}");
             std::process::exit(1);
         }
         return;
@@ -158,21 +159,22 @@ fn main() {
         match instance_mutex() {
             Ok(Some(handle)) => Some(handle),
             Ok(None) => {
-                eprintln!("Aperture is already running in this session");
+                crate::log::log!("Aperture is already running in this session");
                 return;
             }
             Err(error) => {
-                eprintln!("Aperture could not check for another instance: {error}");
+                crate::log::log!("Aperture could not check for another instance: {error}");
                 return;
             }
         }
     };
 
+    let _logger = log::start();
     let quit_event = if instance.is_some() {
         let event = unsafe { CreateEventW(null(), 0, 0, QUIT_EVENT) };
         if event.is_null() {
             let error = std::io::Error::last_os_error();
-            eprintln!("Aperture could not create its quit event: {error}");
+            crate::log::log!("Aperture could not create its quit event: {error}");
             return;
         }
         Some(unsafe { OwnedHandle::from_raw_handle(event) })
@@ -274,6 +276,8 @@ fn main() {
             );
             state.borrow_mut().surfaces.push(Surface {
                 display,
+                size_px: monitor.size,
+                scale,
                 overlay,
                 recorder,
             });
@@ -288,7 +292,7 @@ fn main() {
                     app.quit();
                 } else {
                     let error = std::io::Error::last_os_error();
-                    eprintln!("Aperture could not wait for a quit request: {error}");
+                    crate::log::log!("Aperture could not wait for a quit request: {error}");
                 }
             });
         }
@@ -311,7 +315,7 @@ fn main() {
                     let result = io::screenshots_dir()
                         .and_then(|dir| tx.open_path(dir).map_err(std::io::Error::other));
                     if let Err(error) = result {
-                        eprintln!("Aperture could not open the screenshots folder: {error}");
+                        crate::log::log!("Aperture could not open the screenshots folder: {error}");
                     }
                 }),
                 Some(TrayAction::Settings) => {
@@ -320,7 +324,7 @@ fn main() {
                 }
                 Some(TrayAction::ToggleAutostart) => startup.update(|state, _| {
                     if let Err(error) = AUTOSTART.set(!AUTOSTART.enabled()) {
-                        eprintln!("Aperture could not change Start with Windows: {error}");
+                        crate::log::log!("Aperture could not change Start with Windows: {error}");
                     }
                     state.borrow().update_tray_menu();
                 }),
@@ -329,9 +333,9 @@ fn main() {
             }) {
                 Ok(active) => {
                     state.borrow_mut().tray = Some(active);
-                    eprintln!("Aperture tray ready");
+                    crate::log::log!("Aperture tray ready");
                 }
-                Err(error) => eprintln!("Aperture tray failed: {error}"),
+                Err(error) => crate::log::log!("Aperture tray failed: {error}"),
             }
         });
         vec![WindowSpec::from_app("aperture", app).boxed()]

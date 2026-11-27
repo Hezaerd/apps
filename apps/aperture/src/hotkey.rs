@@ -92,12 +92,12 @@ impl Desktop {
             self.hotkeys[slot] = match self.register(&shortcut) {
                 Ok(id) => Binding::Held(shortcut, id),
                 Err(error) => {
-                    eprintln!("Aperture {shortcut} registration failed: {error}");
+                    crate::log::log!("Aperture {shortcut} registration failed: {error}");
                     Binding::Refused(shortcut, error)
                 }
             };
         }
-        eprintln!("Aperture hotkeys: {}", self.hotkey_labels());
+        crate::log::log!("Aperture hotkeys: {}", self.hotkey_labels());
     }
 
     /// The held hotkeys, for the tray tooltip and the log.
@@ -148,12 +148,12 @@ impl Desktop {
         };
         let saved = next.map(Shortcut::to_string).unwrap_or_default();
         if let Err(error) = Prefs::open(PREFS).set(SLOTS[slot].key, &saved) {
-            eprintln!("Aperture could not save the hotkey: {error}");
+            crate::log::log!("Aperture could not save the hotkey: {error}");
         }
         if let Some(tray) = &self.tray {
             tray.set_tooltip(self.tooltip());
         }
-        eprintln!("Aperture hotkeys: {}", self.hotkey_labels());
+        crate::log::log!("Aperture hotkeys: {}", self.hotkey_labels());
         Ok(())
     }
 

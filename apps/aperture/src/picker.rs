@@ -1,13 +1,20 @@
 mod recording;
 mod toolbar;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
 use rune::{
     Color, Cursor, Cx, Drag, El, ImageCache, Key, KeyEvent, LineCap, OverlayHandle, Phase, Pixels,
     Shape, Tx, canvas, el, text,
 };
+use windows_sys::Win32::Foundation::POINT;
+use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use crate::annotate::{Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, primitives};
 use crate::io::{capture, save_png};
@@ -32,6 +39,8 @@ pub struct Picker {
 
 pub struct Surface {
     pub display: Display,
+    pub size_px: Point,
+    pub scale: f64,
     pub overlay: OverlayHandle<Picker>,
     /// Shows the recording border and pill. It never takes keys or the foreground.
     pub recorder: OverlayHandle<Picker>,
@@ -40,6 +49,7 @@ pub struct Surface {
 #[derive(Default)]
 pub struct Desktop {
     session: Session,
+    pending_notices: VecDeque<(Region, Notice)>,
     pub surfaces: Vec<Surface>,
     pub tray: Option<rune::Tray>,
     pub app: Option<rune::AppHandle<State>>,
@@ -62,11 +72,18 @@ enum Session {
         region: Region,
         recorder: Recorder,
     },
-    Recorded {
+    Notice {
         region: Region,
-        gif: Option<Gif>,
-        expires: std::time::Instant,
+        notice: Notice,
+        expires: Instant,
     },
+}
+
+enum Notice {
+    Copied { size: Point },
+    Saved { path: PathBuf },
+    Recorded { gif: Gif },
+    Failed(Cow<'static, str>),
 }
 
 struct FrozenShot {
@@ -172,22 +189,21 @@ impl Desktop {
             Session::Idle => self.begin(),
             Session::Picking { .. } => {}
             Session::Recording { .. } => self.stop_recording(tx),
-            Session::Recorded { .. } => {
-                self.end_recorded();
+            Session::Notice { .. } => {
+                self.dismiss_notice();
                 self.begin();
             }
         }
     }
 
     fn begin(&mut self) {
-        let capture = std::thread::spawn(|| capture().map_err(|error| error.to_string()));
-        let result = capture
-            .join()
-            .unwrap_or_else(|_| Err("capture worker stopped".into()));
+        let result = std::panic::catch_unwind(capture)
+            .unwrap_or_else(|_| Err(std::io::Error::other("capture panicked").into()));
         let shots = match result {
             Ok(shots) => shots,
             Err(error) => {
-                eprintln!("Aperture capture failed: {error}");
+                crate::log::log!("Aperture capture failed: {error}");
+                self.capture_failed();
                 return;
             }
         };
@@ -200,15 +216,20 @@ impl Desktop {
                     .any(|surface| surface.display == shot.display)
             })
         {
-            eprintln!(
+            crate::log::log!(
                 "Aperture display topology changed. Restart Aperture to pick on the new displays."
             );
+            self.capture_failed();
             return;
         }
         for (shot, _) in &shots {
-            eprintln!(
+            crate::log::log!(
                 "Aperture froze display {} at {:?}, {}x{} pixels, scale {}",
-                shot.display, shot.origin_px, shot.size_px.0, shot.size_px.1, shot.scale
+                shot.display,
+                shot.origin_px,
+                shot.size_px.0,
+                shot.size_px.1,
+                shot.scale
             );
         }
         let shortcuts = self.register_commands();
@@ -232,8 +253,22 @@ impl Desktop {
         }
     }
 
-    fn end(&mut self) {
-        self.release_picker();
+    fn capture_failed(&mut self) {
+        let mut cursor = POINT::default();
+        let surface = if unsafe { GetCursorPos(&mut cursor) } != 0 {
+            let display = unsafe { MonitorFromPoint(cursor, MONITOR_DEFAULTTONULL) } as Display;
+            self.surfaces
+                .iter()
+                .find(|surface| surface.display == display)
+        } else {
+            None
+        };
+        if let Some(surface) = surface.or_else(|| self.surfaces.first()) {
+            self.show_notice(
+                Region::centered(surface),
+                Notice::Failed("Capture failed".into()),
+            );
+        }
     }
 
     /// Leaves `Picking`: frees its shortcuts and frozen frames and hides the picker overlays.
@@ -250,7 +285,7 @@ impl Desktop {
         if let Some(app) = &self.app {
             for id in shortcuts {
                 if let Err(error) = app.unregister_shortcut(id) {
-                    eprintln!("Aperture shortcut release failed: {error}");
+                    crate::log::log!("Aperture shortcut release failed: {error}");
                 }
             }
         }
@@ -791,7 +826,7 @@ impl Desktop {
             }) {
                 Ok(id) => Some(id),
                 Err(error) => {
-                    eprintln!("Aperture {chord} registration failed: {error}");
+                    crate::log::log!("Aperture {chord} registration failed: {error}");
                     None
                 }
             }
@@ -801,7 +836,8 @@ impl Desktop {
 
     fn command(&mut self, command: Command, tx: &mut Tx) {
         if matches!(command, Command::Cancel) {
-            self.end();
+            self.release_picker();
+            self.show_next_notice();
             return;
         }
         let Session::Picking {
@@ -831,15 +867,28 @@ impl Desktop {
                 *rect = rect.adjusted(grab, delta, frame.shot.size_px);
             }
             Command::Copy | Command::Save => {
+                let region = Region::new(&frame.shot, *rect);
                 let Some((w, h, rgba)) = frame.render_crop(*rect, marks) else {
+                    let action = if matches!(command, Command::Save) {
+                        "Save"
+                    } else {
+                        "Copy"
+                    };
+                    crate::log::log!(
+                        "Aperture {} failed: could not crop the selection",
+                        action.to_lowercase()
+                    );
+                    self.release_picker();
+                    self.show_notice(region, Notice::Failed(format!("{action} failed").into()));
                     return;
                 };
-                self.export(command, (w, h), rgba, tx);
+                self.export(command, region, (w, h), rgba, tx);
                 return;
             }
             Command::Record => {
-                let region = Region::new(&frame.shot, *rect);
-                self.start_recording(region);
+                let rect = *rect;
+                let region = Region::new(&frame.shot, rect);
+                self.start_recording(region, rect);
                 return;
             }
             Command::Cancel => unreachable!(),
@@ -853,25 +902,59 @@ impl Desktop {
         }
     }
 
-    fn export(&mut self, command: Command, (w, h): Point, rgba: Vec<u8>, tx: &mut Tx) {
+    fn export(
+        &mut self,
+        command: Command,
+        region: Region,
+        (w, h): Point,
+        rgba: Vec<u8>,
+        tx: &mut Tx,
+    ) {
+        self.release_picker();
+        self.show_next_notice();
         if matches!(command, Command::Save) {
-            self.end();
-            std::thread::spawn(move || match save_png((w, h), &rgba) {
-                Ok(path) => eprintln!("Aperture saved {}", path.display()),
-                Err(error) => eprintln!("Aperture save failed: {error}"),
-            });
+            if let Some(app) = self.app.clone() {
+                let worker = std::thread::Builder::new().spawn(move || {
+                    let notice = match save_png((w, h), &rgba) {
+                        Ok(path) => {
+                            crate::log::log!("Aperture saved {}", path.display());
+                            Notice::Saved { path }
+                        }
+                        Err(error) => {
+                            crate::log::log!("Aperture save failed: {error}");
+                            Notice::Failed("Save failed".into())
+                        }
+                    };
+                    app.update(move |state, _| state.borrow_mut().show_notice(region, notice));
+                });
+                if let Err(error) = worker {
+                    crate::log::log!("Aperture save failed: {error}");
+                    self.show_notice(region, Notice::Failed("Save failed".into()));
+                }
+            }
         } else {
             let cache = ImageCache::new(std::sync::Arc::new(|| {}));
             let image = cache.rgba(w, h, rgba);
             match image.wait() {
                 Ok(_) => {
-                    tx.copy_image_then(&image, move |_: &mut State, result, _| match result {
-                        Ok(()) => eprintln!("Aperture copied {w}x{h}"),
-                        Err(error) => eprintln!("Aperture copy failed: {error}"),
+                    tx.copy_image_then(&image, move |state: &mut State, result, _| {
+                        let notice = match result {
+                            Ok(()) => {
+                                crate::log::log!("Aperture copied {w}x{h}");
+                                Notice::Copied { size: (w, h) }
+                            }
+                            Err(error) => {
+                                crate::log::log!("Aperture copy failed: {error}");
+                                Notice::Failed("Copy failed".into())
+                            }
+                        };
+                        state.borrow_mut().show_notice(region, notice);
                     });
-                    self.end();
                 }
-                Err(error) => eprintln!("Aperture copy failed: {error}"),
+                Err(error) => {
+                    crate::log::log!("Aperture copy failed: {error}");
+                    self.show_notice(region, Notice::Failed("Copy failed".into()));
+                }
             }
         }
     }

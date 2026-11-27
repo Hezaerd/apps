@@ -15,14 +15,18 @@ To remove Aperture, uninstall it from **Settings > Apps**.
 3. Drag a rectangle. The label above the rectangle shows its size in physical pixels.
 4. To annotate the screenshot, choose **Pen**, **Line**, **Arrow**, or **Box** in the toolbar, then drag to draw. Click the color swatch to cycle through red, yellow, green, blue, and white. Click **Undo** or press `Ctrl+Z` to remove the last mark. Click the active tool again to return to moving and resizing the selection.
 5. Choose an action from the toolbar beside the selection. Copied and saved screenshots include the marks inside the selection.
-	- Click **Copy** or press `Enter` or `Ctrl+C` to copy the region to the clipboard.
-	- Click **Save** or press `Ctrl+S` to save the region as a PNG file in `%USERPROFILE%\Pictures\aperture`.
+	- Click **Copy** or press `Enter` or `Ctrl+C` to copy the region to the clipboard. The **Copied** notice stays beside the selection for about a second and a half.
+	- Click **Save** or press `Ctrl+S` to save the region as a PNG. The **Saved** notice appears when the file is ready and stays for three seconds. Click it to select the PNG in Explorer.
 	- Click **Record** or press `R` to unfreeze the screens and start recording the region. The GIF skips any marks you drew.
 	- Click **Close** or press `Escape` to close the picker without copying.
 
 While you record, keep using your apps as usual. The pill beside the region shows the elapsed time and file size. Click **Stop**, press either capture hotkey, or click the tray icon to finish. Aperture also stops at the time limit you set in **Settings**. Click **Discard** to delete the recording.
 
 Aperture saves the GIF in the screenshots folder and copies it to your clipboard as a file. Paste it into Explorer or a chat app that accepts files. Click the **Copied** pill to select the GIF in Explorer.
+
+Aperture saves PNGs and GIFs in the `Aperture` subfolder of your Windows Pictures folder, wherever Windows stores it. File names use local time, such as `Aperture 2026-11-27 at 14.03.22.png`. If a name is taken, Aperture adds ` (2)`, ` (3)`, and so on.
+
+If capture, copy, save, or recording fails, Aperture shows a short notice. Press a capture hotkey to dismiss a notice and start another capture. For details, open `%LOCALAPPDATA%\Aperture\aperture.log`. At startup, Aperture moves logs larger than 1 MiB to `aperture.old.log`, replacing the previous backup.
 
 Right-click the tray icon and choose **Open screenshots folder** to find your saved PNGs and GIFs. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
 
@@ -74,7 +78,7 @@ The installer is `dist/aperture-<version>-setup.exe`.
 
 ## Check it on the desktop
 
-`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and leaves no part file after **Discard** or after **Quit** during a recording. The script changes a hotkey and the GIF time limit through **Settings** and checks both in a temporary preferences folder. It prints the hotkey latency and the private working set of the process.
+`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It checks the **Saved** and **Copied** notices through Windows UI Automation, the PNG name and folder, and the timestamped log file. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and leaves no part file after **Discard** or after **Quit** during a recording. The script changes a hotkey and the GIF time limit through **Settings** and checks both in a temporary preferences folder. It prints the hotkey latency and the private working set of the process.
 
 ```powershell
 powershell.exe -STA -File scripts/verify-windows.ps1

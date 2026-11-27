@@ -1,14 +1,15 @@
 use std::ffi::OsString;
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use rune::prefs::Prefs;
 use rune::{ClipboardContent, Color, Cursor, El, Tx, el, row, text};
 
-use super::{Desktop, Picker, Session, toolbar::toolbar_origin};
+use super::{Desktop, Notice, Picker, Session, Surface, toolbar::toolbar_origin};
 use crate::PREFS;
-use crate::record::{Gif, Options, Recorder};
+use crate::record::{Options, Recorder};
 use crate::shot::{Display, Point, Rect, Shot};
 
 const REFRESH: Duration = Duration::from_millis(250);
@@ -20,7 +21,7 @@ const RESULT_WIDTH: f32 = 152.0;
 #[derive(Clone, Copy)]
 pub(super) struct Region {
     display: Display,
-    rect: Rect,
+    rect: Option<Rect>,
     size_px: Point,
     scale: f64,
 }
@@ -29,9 +30,18 @@ impl Region {
     pub(super) fn new(shot: &Shot, rect: Rect) -> Self {
         Self {
             display: shot.display,
-            rect,
+            rect: Some(rect),
             size_px: shot.size_px,
             scale: shot.scale,
+        }
+    }
+
+    pub(super) fn centered(surface: &Surface) -> Self {
+        Self {
+            display: surface.display,
+            rect: None,
+            size_px: surface.size_px,
+            scale: surface.scale,
         }
     }
 }
@@ -46,20 +56,20 @@ impl Desktop {
         }
     }
 
-    pub(super) fn start_recording(&mut self, region: Region) {
+    pub(super) fn start_recording(&mut self, region: Region, rect: Rect) {
         if !self.release_picker() {
             return;
         }
         let options = Options::load(&Prefs::open(PREFS));
-        match Recorder::start(region.display, region.rect, options) {
+        match Recorder::start(region.display, rect, options) {
             Ok(recorder) => {
                 self.session = Session::Recording { region, recorder };
                 self.update_tray_menu();
                 self.show_recording(region.display);
             }
             Err(error) => {
-                eprintln!("Aperture recording failed: {error}");
-                self.show_recorded(region, None);
+                crate::log::log!("Aperture recording failed: {error}");
+                self.show_notice(region, Notice::Failed("Recording failed".into()));
             }
         }
     }
@@ -68,19 +78,26 @@ impl Desktop {
         let Session::Recording { region, recorder } = std::mem::take(&mut self.session) else {
             unreachable!();
         };
-        let gif = match recorder.stop() {
+        let notice = match recorder.stop() {
             Ok(gif) => {
                 tx.copy_rich(ClipboardContent::default().with_files([gif.path.clone()]));
-                eprintln!("Aperture recorded {}", gif.path.display());
-                Some(gif)
+                crate::log::log!("Aperture recorded {}", gif.path.display());
+                Notice::Recorded { gif }
             }
             Err(error) => {
-                eprintln!("Aperture recording failed: {error}");
-                None
+                crate::log::log!("Aperture recording failed: {error}");
+                Notice::Failed("Recording failed".into())
             }
         };
         self.update_tray_menu();
-        self.show_recorded(region, gif);
+        if self
+            .pending_notices
+            .front()
+            .is_some_and(|(next, _)| next.display != region.display)
+        {
+            self.hide_recording(region.display);
+        }
+        self.show_notice(region, notice);
     }
 
     /// Drops the recording and its part file. Also runs when Aperture quits.
@@ -94,22 +111,58 @@ impl Desktop {
         recorder.discard();
         self.update_tray_menu();
         self.hide_recording(region.display);
+        self.show_next_notice();
     }
 
-    fn show_recorded(&mut self, region: Region, gif: Option<Gif>) {
-        self.session = Session::Recorded {
+    pub(super) fn show_notice(&mut self, region: Region, notice: Notice) {
+        self.pending_notices.push_back((region, notice));
+        self.show_next_notice();
+    }
+
+    pub(super) fn show_next_notice(&mut self) {
+        if !matches!(self.session, Session::Idle) {
+            return;
+        }
+        let Some((region, notice)) = self.pending_notices.pop_front() else {
+            return;
+        };
+        let duration = match notice {
+            Notice::Copied { .. } => Duration::from_millis(1500),
+            _ => RESULT_TIME,
+        };
+        self.session = Session::Notice {
             region,
-            gif,
-            expires: Instant::now() + RESULT_TIME,
+            notice,
+            expires: Instant::now() + duration,
         };
         self.show_recording(region.display);
     }
 
-    pub(super) fn end_recorded(&mut self) {
-        let Session::Recorded { region, .. } = std::mem::take(&mut self.session) else {
+    pub(super) fn dismiss_notice(&mut self) {
+        let Session::Notice { region, .. } = std::mem::take(&mut self.session) else {
             unreachable!();
         };
         self.hide_recording(region.display);
+    }
+
+    fn notice_remaining(&mut self, display: Display, now: Instant) -> Option<Duration> {
+        let Session::Notice {
+            region, expires, ..
+        } = &self.session
+        else {
+            return None;
+        };
+        if region.display != display {
+            return None;
+        }
+        let remaining = expires.saturating_duration_since(now);
+        if remaining.is_zero() {
+            self.dismiss_notice();
+            self.show_next_notice();
+            None
+        } else {
+            Some(remaining)
+        }
     }
 
     fn hide_recording(&self, display: Display) {
@@ -149,13 +202,8 @@ pub fn poll(picker: &mut Picker, _: f64, tx: &mut Tx) -> bool {
             }
             true
         }
-        Session::Recorded {
-            region, expires, ..
-        } if region.display == picker.display => {
-            let remaining = expires.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                desktop.end_recorded();
-            } else {
+        Session::Notice { .. } => {
+            if let Some(remaining) = desktop.notice_remaining(picker.display, Instant::now()) {
                 tx.wake_after(remaining);
             }
             false
@@ -169,30 +217,30 @@ pub(super) fn view(session: &Session, display: Display) -> Option<El> {
         Session::Recording { region, recorder } if region.display == display => {
             Some(Pill::Recording(recorder.elapsed().as_secs(), recorder.bytes()).view(*region))
         }
-        Session::Recorded { region, gif, .. } if region.display == display => Some(
-            gif.as_ref()
-                .map_or(Pill::Failed, |gif| Pill::Copied(gif.bytes))
-                .view(*region),
-        ),
+        Session::Notice { region, notice, .. } if region.display == display => {
+            Some(Pill::Notice(notice).view(*region))
+        }
         _ => None,
     }
 }
 
-#[derive(Clone, Copy)]
-enum Pill {
+enum Pill<'a> {
     Recording(u64, u64),
-    Copied(u64),
-    Failed,
+    Notice(&'a Notice),
 }
 
-impl Pill {
+impl Pill<'_> {
     fn view(self, region: Region) -> El {
         let logical = |px: u32| (f64::from(px) / region.scale) as f32;
         let (sw, sh) = (logical(region.size_px.0), logical(region.size_px.1));
-        let x1 = logical(region.rect.min.0);
-        let x2 = logical(region.rect.max.0);
-        let y1 = logical(region.rect.min.1);
-        let y2 = logical(region.rect.max.1);
+        let bounds = region.rect.map(|rect| {
+            [
+                logical(rect.min.0),
+                logical(rect.min.1),
+                logical(rect.max.0),
+                logical(rect.max.1),
+            ]
+        });
         let red = super::swatch_color(crate::annotate::Swatch::Red);
         let (mut root, width) = (
             el().w_full().h_full(),
@@ -203,7 +251,9 @@ impl Pill {
         );
         let scale = (sw / width).min(sh / HEIGHT).min(1.0);
         let (w, h) = (width * scale, HEIGHT * scale);
-        let (x, y) = toolbar_origin([x1, y1, x2, y2], (w, h), (sw, sh));
+        let (x, y) = bounds.map_or(((sw - w) / 2.0, (sh - h) / 2.0), |bounds| {
+            toolbar_origin(bounds, (w, h), (sw, sh))
+        });
         let label = |value: String| {
             let mut font = rune::tok::type_::LABEL;
             font.size *= scale;
@@ -219,13 +269,15 @@ impl Pill {
         let pill = match self {
             Self::Recording(elapsed, bytes) => {
                 let line = logical(2);
-                for (x, y, w, h) in [
-                    (x1 - line, y1 - line, x2 - x1 + 2.0 * line, line),
-                    (x1 - line, y2, x2 - x1 + 2.0 * line, line),
-                    (x1 - line, y1, line, y2 - y1),
-                    (x2, y1, line, y2 - y1),
-                ] {
-                    root = root.child(el().absolute(x, y).size(w, h).fill(red));
+                if let Some([x1, y1, x2, y2]) = bounds {
+                    for (x, y, w, h) in [
+                        (x1 - line, y1 - line, x2 - x1 + 2.0 * line, line),
+                        (x1 - line, y2, x2 - x1 + 2.0 * line, line),
+                        (x1 - line, y1, line, y2 - y1),
+                        (x2, y1, line, y2 - y1),
+                    ] {
+                        root = root.child(el().absolute(x, y).size(w, h).fill(red));
+                    }
                 }
                 let button = |name: &'static str, width, press: fn(&mut Picker, &mut Tx)| {
                     el().size(width * scale, 30.0 * scale)
@@ -266,27 +318,51 @@ impl Pill {
                         picker.desktop.borrow_mut().discard_recording();
                     }))
             }
-            Self::Copied(bytes) => pill
-                .center()
-                .hit()
-                .cursor(Cursor::Pointer)
-                .hover(Color::BLACK)
-                .help("Show in Explorer")
-                .on_press(|picker: &mut Picker| {
-                    let desktop = picker.desktop.borrow();
-                    if let Session::Recorded { gif: Some(gif), .. } = &desktop.session {
-                        let mut arg = OsString::from("/select,\"");
-                        arg.push(&gif.path);
-                        arg.push("\"");
-                        if let Err(error) = Command::new("explorer.exe").raw_arg(arg).spawn() {
-                            eprintln!("Aperture could not show the GIF in Explorer: {error}");
-                        }
-                    }
-                })
-                .child(label(format!("Copied {}", file_size(bytes)))),
-            Self::Failed => pill.center().child(label("Recording failed".into())),
+            Self::Notice(notice) => {
+                let name = match notice {
+                    Notice::Copied { .. } => "Copied".into(),
+                    Notice::Saved { .. } => "Saved".into(),
+                    Notice::Recorded { gif } => format!("Copied {}", file_size(gif.bytes)),
+                    Notice::Failed(reason) => reason.to_string(),
+                };
+                let pill = pill.center().label(&name).child(label(name));
+                match notice {
+                    Notice::Saved { .. } | Notice::Recorded { .. } => pill
+                        .hit()
+                        .cursor(Cursor::Pointer)
+                        .hover(Color::BLACK)
+                        .role("button")
+                        .help("Show in Explorer")
+                        .on_press(|picker: &mut Picker| {
+                            let desktop = picker.desktop.borrow();
+                            if let Session::Notice { notice, .. } = &desktop.session {
+                                match notice {
+                                    Notice::Saved { path } => reveal(path),
+                                    Notice::Recorded { gif } => reveal(&gif.path),
+                                    _ => {}
+                                }
+                            }
+                        }),
+                    Notice::Copied { size: (w, h) } => pill
+                        .role("status")
+                        .description(format!("{w} by {h} pixels")),
+                    Notice::Failed(_) => pill.role("status"),
+                }
+            }
         };
         root.child(pill)
+    }
+}
+
+fn reveal(path: &Path) {
+    let mut arg = OsString::from("/select,\"");
+    arg.push(path);
+    arg.push("\"");
+    if let Err(error) = Command::new("explorer.exe").raw_arg(arg).spawn() {
+        crate::log::log!(
+            "Aperture could not show {} in Explorer: {error}",
+            path.display()
+        );
     }
 }
 
@@ -301,37 +377,99 @@ fn file_size(bytes: u64) -> String {
 }
 
 #[cfg(feature = "tooling")]
-pub(crate) struct Preview(Region, Pill);
+pub(crate) struct Preview(Region, Option<Notice>);
 
 #[cfg(feature = "tooling")]
 impl Preview {
     pub(super) fn view(&self) -> El {
+        let pill = self
+            .1
+            .as_ref()
+            .map_or(Pill::Recording(7, 1_200_000), Pill::Notice);
         el().w_full()
             .h_full()
             .fill(super::swatch_color(crate::annotate::Swatch::Blue).alpha(0.25))
-            .child(self.1.view(self.0))
+            .child(pill.view(self.0))
     }
 }
 
 #[cfg(feature = "tooling")]
-fn sample(picker: &mut Picker, pill: Pill) {
+fn sample(picker: &mut Picker, notice: Option<Notice>) {
     picker.preview = Some(Preview(
         Region {
             display: picker.display,
-            rect: Rect::between((128, 107), (476, 296)),
+            rect: Some(Rect::between((128, 107), (476, 296))),
             size_px: super::SCENE_SIZE,
             scale: 1.0,
         },
-        pill,
+        notice,
     ));
 }
 
 #[cfg(feature = "tooling")]
 pub fn sample_recording(picker: &mut Picker) {
-    sample(picker, Pill::Recording(7, 1_200_000));
+    sample(picker, None);
 }
 
 #[cfg(feature = "tooling")]
 pub fn sample_recorded(picker: &mut Picker) {
-    sample(picker, Pill::Copied(1_200_000));
+    sample(
+        picker,
+        Some(Notice::Recorded {
+            gif: crate::record::Gif {
+                path: Default::default(),
+                bytes: 1_200_000,
+            },
+        }),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copied_notice_expires_and_saved_notice_can_be_dismissed() {
+        let mut desktop = Desktop::default();
+        let shot = Shot {
+            display: 1,
+            origin_px: (0, 0),
+            size_px: (640, 480),
+            scale: 1.0,
+        };
+        let region = Region::new(&shot, Rect::between((10, 10), (40, 40)));
+
+        let before = Instant::now();
+        desktop.show_notice(region, Notice::Copied { size: (30, 30) });
+        assert!(
+            desktop
+                .notice_remaining(1, before + Duration::from_secs(1))
+                .is_some()
+        );
+        assert!(view(&desktop.session, 1).is_some());
+        assert!(view(&desktop.session, 2).is_none());
+        assert!(
+            desktop
+                .notice_remaining(1, Instant::now() + Duration::from_millis(1500))
+                .is_none()
+        );
+        assert!(view(&desktop.session, 1).is_none());
+
+        let before = Instant::now();
+        desktop.show_notice(
+            region,
+            Notice::Saved {
+                path: "Aperture.png".into(),
+            },
+        );
+        assert!(
+            desktop
+                .notice_remaining(1, before + Duration::from_millis(2500))
+                .is_some()
+        );
+        assert!(view(&desktop.session, 1).is_some());
+        desktop.dismiss_notice();
+        assert!(view(&desktop.session, 1).is_none());
+        assert!(desktop.notice_remaining(1, before).is_none());
+    }
 }
