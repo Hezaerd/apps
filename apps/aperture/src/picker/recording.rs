@@ -3,13 +3,14 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use rune::prefs::Prefs;
 use rune::{ClipboardContent, Color, Cursor, El, Tx, el, row, text};
 
 use super::{Desktop, Picker, Session, toolbar::toolbar_origin};
-use crate::record::{Gif, Recorder};
+use crate::PREFS;
+use crate::record::{Gif, Options, Recorder};
 use crate::shot::{Display, Point, Rect, Shot};
 
-const LIMIT: Duration = Duration::from_secs(60);
 const REFRESH: Duration = Duration::from_millis(250);
 const RESULT_TIME: Duration = Duration::from_secs(3);
 const HEIGHT: f32 = 38.0;
@@ -49,7 +50,8 @@ impl Desktop {
         if !self.release_picker() {
             return;
         }
-        match Recorder::start(region.display, region.rect) {
+        let options = Options::load(&Prefs::open(PREFS));
+        match Recorder::start(region.display, region.rect, options) {
             Ok(recorder) => {
                 self.session = Session::Recording { region, recorder };
                 self.update_tray_menu();
@@ -138,7 +140,7 @@ pub fn poll(picker: &mut Picker, _: f64, tx: &mut Tx) -> bool {
     let mut desktop = picker.desktop.borrow_mut();
     match &desktop.session {
         Session::Recording { region, recorder } if region.display == picker.display => {
-            let remaining = LIMIT.saturating_sub(recorder.elapsed());
+            let remaining = recorder.remaining();
             if remaining.is_zero() || recorder.is_finished() {
                 desktop.stop_recording(tx);
             } else {

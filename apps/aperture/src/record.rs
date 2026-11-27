@@ -10,6 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use gif::{DisposalMethod, Encoder, EncodingError, Frame, Repeat};
+use rune::prefs::Prefs;
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
 use windows_capture::frame::Frame as CaptureFrame;
 use windows_capture::graphics_capture_api::InternalCaptureControl;
@@ -22,11 +23,40 @@ use windows_capture::settings::{
 use crate::io::PendingSave;
 use crate::shot::{Display, Point, Rect};
 
-const FPS: u32 = 15;
 const CENTISECOND_NS: i128 = 10_000_000;
 const MIN_DELAY: i128 = 2;
 const MAX_DELAY: i128 = u16::MAX as i128;
 const TRANSPARENT: u8 = 0;
+
+pub const FPS_CHOICES: [u32; 3] = [10, 15, 30];
+pub const LIMIT_CHOICES: [u64; 3] = [30, 60, 300];
+pub const FPS_KEY: &str = "gif_fps";
+pub const LIMIT_KEY: &str = "gif_limit_seconds";
+pub const CURSOR_KEY: &str = "gif_show_cursor";
+
+pub struct Options {
+    pub fps: u32,
+    pub limit: Duration,
+    pub cursor: bool,
+}
+
+impl Options {
+    pub fn load(prefs: &Prefs) -> Self {
+        let fps = prefs
+            .get(FPS_KEY)
+            .filter(|fps| FPS_CHOICES.contains(fps))
+            .unwrap_or(FPS_CHOICES[1]);
+        let seconds = prefs
+            .get(LIMIT_KEY)
+            .filter(|seconds| LIMIT_CHOICES.contains(seconds))
+            .unwrap_or(LIMIT_CHOICES[1]);
+        Self {
+            fps,
+            limit: Duration::from_secs(seconds),
+            cursor: prefs.get(CURSOR_KEY).unwrap_or(true),
+        }
+    }
+}
 
 struct GifStream<W: Write> {
     encoder: Encoder<W>,
@@ -266,6 +296,7 @@ pub struct Gif {
 pub struct Recorder {
     workers: Option<Workers>,
     started: Instant,
+    limit: Duration,
     bytes: Arc<AtomicU64>,
 }
 
@@ -282,7 +313,7 @@ enum Encode {
 
 impl Recorder {
     /// `rect` is in physical pixels relative to `display`.
-    pub fn start(display: Display, rect: Rect) -> io::Result<Self> {
+    pub fn start(display: Display, rect: Rect, options: Options) -> io::Result<Self> {
         let monitor = Monitor::from_raw_hmonitor(display as usize as *mut _);
         let width = monitor.width().map_err(io::Error::other)?;
         let height = monitor.height().map_err(io::Error::other)?;
@@ -301,12 +332,17 @@ impl Recorder {
         let (sender, receiver) = sync_channel(2);
         let bytes = Arc::new(AtomicU64::new(0));
         let started = Instant::now();
+        let cursor = if options.cursor {
+            CursorCaptureSettings::WithCursor
+        } else {
+            CursorCaptureSettings::WithoutCursor
+        };
         let settings = Settings::new(
             monitor,
-            CursorCaptureSettings::WithCursor,
+            cursor,
             DrawBorderSettings::WithoutBorder,
             SecondaryWindowSettings::Default,
-            MinimumUpdateIntervalSettings::Custom(Duration::from_secs(1) / FPS),
+            MinimumUpdateIntervalSettings::Custom(Duration::from_secs(1) / options.fps),
             DirtyRegionSettings::Default,
             ColorFormat::Rgba8,
             Capture {
@@ -337,6 +373,7 @@ impl Recorder {
                 encoder,
             }),
             started,
+            limit: options.limit,
             bytes,
         })
     }
@@ -348,6 +385,10 @@ impl Recorder {
 
     pub fn elapsed(&self) -> Duration {
         self.started.elapsed()
+    }
+
+    pub fn remaining(&self) -> Duration {
+        self.limit.saturating_sub(self.elapsed())
     }
 
     pub fn is_finished(&self) -> bool {
@@ -608,7 +649,11 @@ mod tests {
     #[ignore = "captures the primary Windows display"]
     fn records_primary_display_region() -> Result<(), Box<dyn std::error::Error>> {
         let display = Monitor::primary()?.as_raw_hmonitor() as Display;
-        let recorder = Recorder::start(display, Rect::between((0, 0), (320, 240)))?;
+        let recorder = Recorder::start(
+            display,
+            Rect::between((0, 0), (320, 240)),
+            Options::load(&Prefs::memory()),
+        )?;
         thread::sleep(Duration::from_secs(1));
         let live_bytes = recorder.bytes();
         let gif = recorder.stop()?;

@@ -30,6 +30,7 @@ use windows_sys::core::{PCWSTR, w};
 
 const INSTANCE_MUTEX: PCWSTR = w!("Local\\Hezaerd.Aperture");
 const QUIT_EVENT: PCWSTR = w!("Local\\Hezaerd.Aperture.Quit");
+const PREFS: &str = "Aperture";
 
 #[derive(Clone, Copy)]
 enum TrayAction {

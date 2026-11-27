@@ -1,9 +1,9 @@
 use rune::prefs::Prefs;
 use rune::{Shortcut, ShortcutError, ShortcutId, Tx};
 
+use crate::PREFS;
 use crate::picker::{Desktop, State};
 
-const PREFS: &str = "Aperture";
 /// Aperture holds two capture hotkeys at once. Each slot is saved under its own key.
 pub const SLOTS: [Slot; 2] = [
     Slot {
