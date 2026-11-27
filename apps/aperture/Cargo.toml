@@ -9,6 +9,7 @@ tooling = ["rune/tooling"]
 [dependencies]
 png = "0.18"
 rune = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d", default-features = false, features = ["embedded-fonts"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_System_Registry", "Win32_System_Threading"] }
 xcap = { version = "0.9.10", default-features = false, features = ["wgc"] }
 
 [patch.crates-io]

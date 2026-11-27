@@ -5,7 +5,7 @@ Glint is a screenshot tool for Windows, written in Rust on the [Rune](https://gi
 ## Use it
 
 1. Run `glint.exe`. A Glint icon appears in the tray.
-2. Press `Print Screen` to freeze the screens. If Windows already owns `Print Screen`, Glint uses `Ctrl+Shift+S`, and the tray tooltip shows the active hotkey.
+2. Click the tray icon, choose **Capture** from its right-click menu, or press `Print Screen` to freeze the screens. If another app owns `Print Screen`, Glint tries `Ctrl+Shift+S`. Hover over the tray icon to see the active hotkey.
 3. Drag a rectangle. The label above the rectangle shows its size in physical pixels.
 4. Choose an action from the toolbar beside the selection:
 	- Click **Copy** or press `Enter` or `Ctrl+C` to copy the region to the clipboard.
@@ -13,6 +13,8 @@ Glint is a screenshot tool for Windows, written in Rust on the [Rune](https://gi
 	- Click **Close** or press `Escape` to close the picker without copying.
 
 To make `Print Screen` the hotkey, turn off **Use the Print screen key to open screen capture** in **Settings > Accessibility > Keyboard**, then restart Glint.
+
+Right-click the tray icon and choose **Open screenshots folder** to find your saved PNGs. Select **Start with Windows** to have Glint launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Glint. Glint allows one instance per Windows session.
 
 ## Build it
 

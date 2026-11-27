@@ -9,6 +9,8 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
 }
 
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
@@ -19,7 +21,12 @@ public static class GlintTest {
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct NotifyIconIdentifier { public uint Size; public IntPtr Window; public uint Id; public Guid Guid; }
+
     public struct Rect { public int Left, Top, Right, Bottom; public uint Affinity; }
+
+    public struct MenuItem { public int Left, Top, Right, Bottom; public bool Checked; }
 
     [StructLayout(LayoutKind.Sequential)]
     struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
@@ -51,6 +58,11 @@ public static class GlintTest {
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint milliseconds, out IntPtr result);
+    [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr hwnd, IntPtr menu, uint item, out NativeRect rect);
+    [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+    [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier icon, out NativeRect rect);
     [DllImport("user32.dll", SetLastError = true)] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint size, Input[] input, int stride);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
@@ -60,6 +72,44 @@ public static class GlintTest {
     public static void UsePhysicalCoordinates() {
         if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
             throw new Win32Exception();
+    }
+
+    public static Rect? TrayIconRect(int processId) {
+        var icon = new NotifyIconIdentifier { Size = (uint)Marshal.SizeOf(typeof(NotifyIconIdentifier)), Id = 1 };
+        while ((icon.Window = FindWindowEx(new IntPtr(-3), icon.Window, "RuneTray", null)) != IntPtr.Zero) {
+            uint pid;
+            GetWindowThreadProcessId(icon.Window, out pid);
+            if (pid != processId) continue;
+            NativeRect rect;
+            if (Shell_NotifyIconGetRect(ref icon, out rect) >= 0 && rect.Right > rect.Left && rect.Bottom > rect.Top)
+                return new Rect { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom };
+        }
+        return null;
+    }
+
+    public static MenuItem? TrayMenuItem(int processId, uint item) {
+        const uint getMenuHandle = 0x01E1;
+        const uint byPosition = 0x0400;
+        const uint isChecked = 0x0008;
+        const uint abortIfHung = 0x0002;
+        MenuItem? result = null;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid != processId || !IsWindowVisible(hwnd)) return true;
+            var name = new System.Text.StringBuilder(64);
+            GetClassName(hwnd, name, name.Capacity);
+            if (name.ToString() != "#32768") return true;
+            IntPtr menu;
+            if (SendMessageTimeout(hwnd, getMenuHandle, IntPtr.Zero, IntPtr.Zero, abortIfHung, 250, out menu) == IntPtr.Zero || menu == IntPtr.Zero)
+                return true;
+            NativeRect rect;
+            uint state = GetMenuState(menu, item, byPosition);
+            if (state == uint.MaxValue || !GetMenuItemRect(IntPtr.Zero, menu, item, out rect)) return true;
+            result = new MenuItem { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom, Checked = (state & isChecked) != 0 };
+            return false;
+        }, IntPtr.Zero);
+        return result;
     }
 
     public static Rect[] VisibleWindows(int processId) {
@@ -139,9 +189,10 @@ function Read-AppLog {
     Get-Content -Raw -LiteralPath $log
 }
 
-function Start-Picker {
+function Start-Picker([scriptblock]$Activate) {
     $activation = [Diagnostics.Stopwatch]::StartNew()
-    [GlintTest]::Chord($hotkey)
+    if ($Activate) { & $Activate }
+    else { [GlintTest]::Chord($hotkey) }
     Wait-For 'full-screen overlays' {
         $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
         $windows = @([GlintTest]::VisibleWindows($process.Id))
@@ -153,12 +204,78 @@ function Start-Picker {
         }
         return $true
     }
-    $script:activations.Add($activation.ElapsedMilliseconds)
+    if (!$Activate) { $script:activations.Add($activation.ElapsedMilliseconds) }
     if ([GlintTest]::VisibleWindows($process.Id) | Where-Object { $_.Affinity -ne 0x11 }) {
         throw 'A picker window did not have WDA_EXCLUDEFROMCAPTURE.'
     }
     Start-Sleep -Milliseconds 200
     $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
+}
+
+function Click-At([int]$X, [int]$Y, [switch]$Right) {
+    $down = if ($Right) { 8 } else { 2 }
+    $up = if ($Right) { 16 } else { 4 }
+    [GlintTest]::Mouse($X, $Y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, $down)
+    try {
+        Start-Sleep -Milliseconds 75
+    } finally {
+        [GlintTest]::Mouse($X, $Y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, $up)
+    }
+}
+
+function Get-TrayIcon {
+    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Glint | $hotkeyText")
+    [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+}
+
+function Click-Tray([switch]$Right) {
+    $icon = Get-TrayIcon
+    if (!$icon -or $icon.Current.IsOffscreen) {
+        $root = [Windows.Automation.AutomationElement]::RootElement
+        $trayClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
+        $tray = $root.FindFirst([Windows.Automation.TreeScope]::Children, $trayClass)
+        $buttonId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemTrayIcon')
+        $buttonClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'SystemTray.NormalButton')
+        $overflow = if ($tray) {
+            $tray.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($buttonId, $buttonClass))
+        }
+        if ($overflow) {
+            $bounds = $overflow.Current.BoundingRectangle
+            Click-At ([int]($bounds.Left + $bounds.Width / 2)) ([int]($bounds.Top + $bounds.Height / 2))
+        } else {
+            [GlintTest]::Chord(@(0x5B, 0x42))
+            Start-Sleep -Milliseconds 150
+            [GlintTest]::Chord(@(0x0D))
+        }
+        Wait-For 'Glint icon in the notification area overflow' {
+            $found = Get-TrayIcon
+            $found -and !$found.Current.IsOffscreen
+        }
+    }
+    $rect = [GlintTest]::TrayIconRect($process.Id)
+    if (!$rect) { throw 'Shell_NotifyIconGetRect did not find the Glint tray icon.' }
+    Click-At ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2)) -Right:$Right
+}
+
+function Select-TrayMenu([int]$Item, [bool]$AutostartChecked) {
+    Click-Tray -Right
+    Wait-For 'the Glint context menu' { $null -ne [GlintTest]::TrayMenuItem($process.Id, 2) }
+    $checked = [GlintTest]::TrayMenuItem($process.Id, 2).Checked
+    if ($checked -ne $AutostartChecked) {
+        throw "Start with Windows check mark was $checked. Expected $AutostartChecked."
+    }
+    $rect = [GlintTest]::TrayMenuItem($process.Id, $Item)
+    if (!$rect) { throw "The Glint context menu did not have an item at position $Item." }
+    Click-At ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2))
+}
+
+function Find-ScreenshotsWindow {
+    foreach ($window in $shell.Windows()) {
+        if ($window.HWND -notin $existingWindows -and $window.LocationURL -like 'file:*' -and
+            ([uri]$window.LocationURL).LocalPath -eq $screenshots) {
+            return $window
+        }
+    }
 }
 
 function Drag-Selection(
@@ -283,11 +400,27 @@ $width = 217
 $height = 139
 $log = New-TemporaryFile
 $process = $null
+$duplicate = $null
+$runKey = $null
+$originalKind = $null
+$runValueSaved = $false
+$shell = $null
+$existingWindows = @()
+$folderRequested = $false
 $pngs = [Collections.Generic.List[string]]::new()
 $script:peak = [uint64]0
 $script:activations = [Collections.Generic.List[long]]::new()
 try {
     $binary = (Resolve-Path -LiteralPath $Exe).Path
+    $runKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run', $true)
+    if (!$runKey) { throw 'The current user Run key is unavailable.' }
+    if ($runKey.GetValueNames() -contains 'Glint') {
+        $originalKind = $runKey.GetValueKind('Glint')
+        $originalValue = $runKey.GetValue('Glint', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    }
+    $runValueSaved = $true
+    $runKey.SetValue('Glint', '"C:\Different install\glint.exe"', [Microsoft.Win32.RegistryValueKind]::String)
+
     $process = Start-Process -PassThru -WindowStyle Hidden -FilePath $binary -RedirectStandardError $log
     Wait-For 'tray and hotkey registration' { (Read-AppLog) -match 'Glint tray ready' }
     $hotkeyText = [regex]::Match((Read-AppLog), 'Glint hotkey: ([^\r\n]+)').Groups[1].Value
@@ -303,6 +436,54 @@ try {
     $idle = [GlintTest]::PrivateWorkingSet($process.Handle)
     Write-Output "Active hotkey: $hotkeyText"
     Write-Output "Displays: $displayCount ($($primary.Width)x$($primary.Height) primary)"
+
+    $duplicateStart = [Diagnostics.ProcessStartInfo]::new($binary)
+    $duplicateStart.UseShellExecute = $false
+    $duplicateStart.CreateNoWindow = $true
+    $duplicateStart.RedirectStandardError = $true
+    $duplicate = [Diagnostics.Process]::Start($duplicateStart)
+    if (!$duplicate.WaitForExit(2000) -or ($duplicate.ExitTime - $duplicate.StartTime).TotalSeconds -gt 2) {
+        throw 'The second Glint instance did not exit within 2 seconds.'
+    }
+    $duplicateMessage = $duplicate.StandardError.ReadToEnd()
+    if ($duplicate.ExitCode -ne 0 -or $duplicateMessage -notmatch 'Glint is already running in this session') {
+        throw "Expected a successful duplicate exit with an already-running log. Exit code: $($duplicate.ExitCode). Log: $duplicateMessage"
+    }
+    $process.Refresh()
+    if ($process.HasExited) { throw 'The first Glint instance exited after launching a second instance.' }
+    Write-Output 'Single instance: the second launch exited within 2 seconds and the first stayed running'
+
+    Start-Picker { Click-Tray }
+    [GlintTest]::Chord(@(0x1B))
+    Assert-Hidden
+    Write-Output 'Primary tray click: full-screen overlays appeared and Escape hid them'
+
+    Start-Picker { Select-TrayMenu 0 -AutostartChecked $false }
+    [GlintTest]::Chord(@(0x1B))
+    Assert-Hidden
+    Write-Output 'Tray Capture: full-screen overlays appeared and Escape hid them'
+
+    Select-TrayMenu 2 -AutostartChecked $false
+    $expectedCommand = '"' + $binary + '"'
+    Wait-For 'the quoted Glint Run value' {
+        $runKey.GetValue('Glint') -ceq $expectedCommand -and
+            $runKey.GetValueKind('Glint') -eq [Microsoft.Win32.RegistryValueKind]::String
+    }
+    Select-TrayMenu 2 -AutostartChecked $true
+    Wait-For 'removal of the Glint Run value' { $runKey.GetValueNames() -notcontains 'Glint' }
+    Write-Output 'Start with Windows: a stale path showed unchecked, toggling on wrote the quoted exe path, and toggling off deleted the value'
+
+    $screenshots = Join-Path $env:USERPROFILE 'Pictures\glint'
+    $shell = New-Object -ComObject Shell.Application
+    $existingWindows = @($shell.Windows() | ForEach-Object { $_.HWND })
+    $folderRequested = $true
+    Select-TrayMenu 1 -AutostartChecked $false
+    Wait-For 'a new Explorer window on the screenshots folder' { $null -ne (Find-ScreenshotsWindow) }
+    (Find-ScreenshotsWindow).Quit()
+    Wait-For 'the screenshots Explorer window to close' { $null -eq (Find-ScreenshotsWindow) }
+    $folderRequested = $false
+    Write-Output 'Open screenshots folder: Explorer opened on the folder and the test closed the window'
+
     Check-Copy 'Enter' { [GlintTest]::Chord(@(0x0D)) }
     if ($displayCount -gt 1) {
         $display = ($screens | Where-Object { !$_.Primary } | Select-Object -First 1).Bounds
@@ -357,13 +538,38 @@ try {
     $returned = [GlintTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
+    Select-TrayMenu 4 -AutostartChecked $false
+    if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Glint successfully.' }
+    Write-Output 'Tray Quit: Glint exited successfully'
     Write-Output (Read-AppLog).Trim()
     if ($KeepPng) { $pngs | ForEach-Object { Write-Output "Saved PNG kept at $_" } }
 } catch {
     Write-Output (Read-AppLog)
     throw
 } finally {
-    if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id; $process.WaitForExit() }
-    if ($pngs.Count -gt 0 -and !$KeepPng) { Remove-Item -LiteralPath $pngs.ToArray() }
-    Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    try {
+        foreach ($appProcess in @($duplicate, $process)) {
+            if ($appProcess -and !$appProcess.HasExited) {
+                Stop-Process -Id $appProcess.Id
+                $appProcess.WaitForExit()
+            }
+        }
+    } finally {
+        if ($runKey) {
+            try {
+                if ($runValueSaved) {
+                    if ($null -ne $originalKind) { $runKey.SetValue('Glint', $originalValue, $originalKind) }
+                    else { $runKey.DeleteValue('Glint', $false) }
+                }
+            } finally {
+                $runKey.Dispose()
+            }
+        }
+        if ($folderRequested) {
+            $window = Find-ScreenshotsWindow
+            if ($window) { $window.Quit() }
+        }
+        if ($pngs.Count -gt 0 -and !$KeepPng) { Remove-Item -LiteralPath $pngs.ToArray() }
+        Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    }
 }

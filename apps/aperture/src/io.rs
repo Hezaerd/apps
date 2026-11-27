@@ -22,11 +22,16 @@ pub fn capture() -> Result<Vec<Frame>, Box<dyn Error>> {
         .collect()
 }
 
-pub fn save_png((w, h): Point, rgba: &[u8]) -> Result<PathBuf, Box<dyn Error>> {
+pub fn screenshots_dir() -> io::Result<PathBuf> {
     let profile = std::env::var_os("USERPROFILE")
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "USERPROFILE is missing"))?;
     let dir = PathBuf::from(profile).join("Pictures").join("glint");
     fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+pub fn save_png((w, h): Point, rgba: &[u8]) -> Result<PathBuf, Box<dyn Error>> {
+    let dir = screenshots_dir()?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let path = dir.join(format!("glint-{stamp}.png"));
     let pending = path.with_extension("png.part");
