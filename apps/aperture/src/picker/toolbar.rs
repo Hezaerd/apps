@@ -1,6 +1,37 @@
 use rune::{Color, Cursor, El, Icon, el, icon, row};
 
-use super::{Command, Picker};
+use super::{Command, Picker, swatch_color};
+use crate::annotate::{Swatch, Tool};
+
+static PEN: Icon = Icon {
+    name: "glint-pen",
+    view: 16.0,
+    body: r#"<path d="M3 13L3.75 9.25L10.5 2.5Q11.25 1.75 12 2.5L13.5 4Q14.25 4.75 13.5 5.5L6.75 12.25L3 13ZM9.5 3.5L12.5 6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
+};
+
+static LINE: Icon = Icon {
+    name: "glint-line",
+    view: 16.0,
+    body: r#"<path d="M3 13L13 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
+};
+
+static ARROW: Icon = Icon {
+    name: "glint-arrow",
+    view: 16.0,
+    body: r#"<path d="M3 13L13 3M7.5 3H13V8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static BOX: Icon = Icon {
+    name: "glint-box",
+    view: 16.0,
+    body: r#"<rect x="2.75" y="3.5" width="10.5" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
+};
+
+static UNDO: Icon = Icon {
+    name: "glint-undo",
+    view: 16.0,
+    body: r#"<path d="M5.75 3L2.75 6L5.75 9M2.75 6H9.75A3.5 3.5 0 0 1 9.75 13H7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 
 static COPY: Icon = Icon {
     name: "glint-copy",
@@ -20,10 +51,23 @@ static CLOSE: Icon = Icon {
     body: r#"<path d="M4.25 4.25L11.75 11.75M11.75 4.25L4.25 11.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
 
-const BUTTONS: [(Command, &Icon, &str); 3] = [
-    (Command::Copy, &COPY, "Copy"),
-    (Command::Save, &SAVE, "Save"),
-    (Command::Cancel, &CLOSE, "Close"),
+#[derive(Clone, Copy)]
+enum Button {
+    Tool(Tool, &'static Icon),
+    Swatch,
+    Action(Command, &'static Icon),
+}
+
+const BUTTONS: [(&str, Button); 9] = [
+    ("Pen", Button::Tool(Tool::Pen, &PEN)),
+    ("Line", Button::Tool(Tool::Line, &LINE)),
+    ("Arrow", Button::Tool(Tool::Arrow, &ARROW)),
+    ("Box", Button::Tool(Tool::Box, &BOX)),
+    ("Color", Button::Swatch),
+    ("Undo", Button::Action(Command::Undo, &UNDO)),
+    ("Copy", Button::Action(Command::Copy, &COPY)),
+    ("Save", Button::Action(Command::Save, &SAVE)),
+    ("Close", Button::Action(Command::Cancel, &CLOSE)),
 ];
 const BUTTON_SIZE: f32 = 30.0;
 const PADDING: f32 = 4.0;
@@ -79,7 +123,7 @@ impl Toolbar {
         }
     }
 
-    pub(super) fn view(self) -> El {
+    pub(super) fn view(self, active: Option<Tool>, swatch: Swatch) -> El {
         let scale = self.scale;
         row()
             .key("toolbar")
@@ -90,8 +134,21 @@ impl Toolbar {
             .fill(Color::BLACK.alpha(0.92))
             .cursor(Cursor::Default)
             .no_window_drag()
-            .children(BUTTONS.map(|(command, glyph, label)| {
-                el().key(glyph.name)
+            .children(BUTTONS.map(|(label, kind)| {
+                let glyph = |glyph| icon(glyph, 16.0 * scale).a11y_hidden();
+                let (command, contents) = match kind {
+                    Button::Tool(tool, icon) => (Command::Tool(tool), glyph(icon)),
+                    Button::Action(command, icon) => (command, glyph(icon)),
+                    Button::Swatch => (
+                        Command::CycleColor,
+                        el().size(13.0 * scale, 13.0 * scale)
+                            .radius(3.0 * scale)
+                            .fill(swatch_color(swatch))
+                            .a11y_hidden(),
+                    ),
+                };
+                let button = el()
+                    .key(label)
                     .size(BUTTON_SIZE * scale, BUTTON_SIZE * scale)
                     .center()
                     .radius(4.0 * scale)
@@ -102,7 +159,14 @@ impl Toolbar {
                     .help(label)
                     .focusable(true)
                     .on_press(move |picker: &mut Picker| picker.command(command))
-                    .child(icon(glyph, 16.0 * scale).a11y_hidden())
+                    .child(contents);
+                match kind {
+                    Button::Tool(tool, _) if active == Some(tool) => {
+                        button.fill(Color::WHITE.alpha(0.28)).checked(true)
+                    }
+                    Button::Tool(_, _) => button.checked(false),
+                    _ => button,
+                }
             }))
     }
 }
@@ -141,6 +205,14 @@ mod tests {
     fn moves_size_label_clear_of_the_toolbar() {
         let toolbar = Toolbar::new([220.0, 50.0, 280.0, 200.0], SCREEN);
         assert_eq!(toolbar.label_y([184.0, 20.0, 116.0, 24.0], SCREEN.1), 46.0);
-        assert_eq!(toolbar.label_y([20.0, 20.0, 116.0, 24.0], SCREEN.1), 20.0);
+        assert_eq!(toolbar.label_y([20.0, 46.0, 116.0, 24.0], SCREEN.1), 46.0);
+    }
+
+    #[test]
+    fn wide_toolbar_fits_beside_a_small_selection_on_a_narrow_display() {
+        let toolbar = Toolbar::new([4.0, 20.0, 32.0, 62.0], (200.0, 140.0));
+        assert_eq!(toolbar.x, 0.0);
+        assert_eq!(toolbar.y, 70.0);
+        assert!((toolbar.x + WIDTH * toolbar.scale - 200.0).abs() < 0.001);
     }
 }

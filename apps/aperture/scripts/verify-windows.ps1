@@ -284,13 +284,22 @@ function Drag-Selection(
     [int]$ToX = ($x + $width),
     [int]$ToY = ($y + $height)
 ) {
-    [GlintTest]::Mouse($FromX, $FromY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
+    Drag-Path @(@($FromX, $FromY), @($ToX, $ToY))
+}
+
+function Drag-Path([array]$Points) {
+    $start = $Points[0]
+    $end = $Points[-1]
+    [GlintTest]::Mouse($start[0], $start[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
     try {
         Start-Sleep -Milliseconds 90
-        [GlintTest]::Mouse($ToX, $ToY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
-        Start-Sleep -Milliseconds 75
+        for ($i = 1; $i -lt $Points.Count; $i++) {
+            $point = $Points[$i]
+            [GlintTest]::Mouse($point[0], $point[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+            Start-Sleep -Milliseconds 75
+        }
     } finally {
-        [GlintTest]::Mouse($ToX, $ToY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
+        [GlintTest]::Mouse($end[0], $end[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
     }
     Start-Sleep -Milliseconds 150
     $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
@@ -300,7 +309,13 @@ function Assert-Hidden {
     Wait-For 'all overlays to hide' { @([GlintTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
-function Click-Toolbar([int]$Button, [int]$Edge = ($y + $height), [switch]$Above, [switch]$Padding) {
+function Click-Toolbar(
+    [ValidateSet('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close')]
+    [string]$Button,
+    [int]$Edge = ($y + $height),
+    [switch]$Above,
+    [switch]$Padding
+) {
     $pattern = "Glint froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
     $frozen = [regex]::Match((Read-AppLog), $pattern)
     if (!$frozen.Success) { throw 'The selected display scale was missing from the Glint log.' }
@@ -308,19 +323,16 @@ function Click-Toolbar([int]$Button, [int]$Edge = ($y + $height), [switch]$Above
     $buttonSize = 30
     $barPadding = 4
     $gap = 8
-    $barWidth = 3 * $buttonSize + 2 * $barPadding
+    $buttons = @('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close')
+    $barWidth = $buttons.Count * $buttonSize + 2 * $barPadding
     $barHeight = $buttonSize + 2 * $barPadding
     $barLeft = [Math]::Max($display.Left, $x + $width - $barWidth * $scale)
-    $offsetX = if ($Padding) { $barPadding / 2 } else { $barPadding + $buttonSize * ($Button + 0.5) }
+    $offsetX = if ($Padding) { $barPadding / 2 } else { $barPadding + $buttonSize * ([array]::IndexOf($buttons, $Button) + 0.5) }
     $mouseX = [int][Math]::Round($barLeft + $offsetX * $scale)
     $centerOffset = ($gap + $barHeight / 2) * $scale
     $mouseY = if ($Above) { [int][Math]::Round($Edge - $centerOffset) } else { [int][Math]::Round($Edge + $centerOffset) }
-    [GlintTest]::Mouse($mouseX, $mouseY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
-    try {
-        Start-Sleep -Milliseconds 75
-    } finally {
-        [GlintTest]::Mouse($mouseX, $mouseY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
-    }
+    Click-At $mouseX $mouseY
+    Start-Sleep -Milliseconds 100
 }
 
 function Check-Copy(
@@ -328,7 +340,8 @@ function Check-Copy(
     [scriptblock]$Action,
     [int]$ExpectedWidth = $width,
     [int]$ExpectedHeight = $height,
-    [scriptblock]$Select = { Drag-Selection }
+    [scriptblock]$Select = { Drag-Selection },
+    [scriptblock]$Inspect = {}
 ) {
     Start-Picker
     & $Select
@@ -345,6 +358,7 @@ function Check-Copy(
         if ($image.Width -ne $ExpectedWidth -or $image.Height -ne $ExpectedHeight) {
             throw "$Label copied $($image.Width)x$($image.Height). Expected ${ExpectedWidth}x${ExpectedHeight}."
         }
+        & $Inspect $image
         Write-Output "$Label clipboard image: $($image.Width)x$($image.Height) physical pixels"
     } finally {
         $image.Dispose()
@@ -355,7 +369,8 @@ function Check-Copy(
 function Check-Save(
     [string]$Label,
     [scriptblock]$Action,
-    [scriptblock]$Select = { Drag-Selection }
+    [scriptblock]$Select = { Drag-Selection },
+    [scriptblock]$Inspect = {}
 ) {
     Start-Picker
     & $Select
@@ -369,11 +384,94 @@ function Check-Save(
         if ($saved.Width -ne $width -or $saved.Height -ne $height) {
             throw "$Label saved $($saved.Width)x$($saved.Height). Expected ${width}x${height}."
         }
+        & $Inspect $saved
         Write-Output "$Label PNG: $($saved.Width)x$($saved.Height) physical pixels"
     } finally {
         $saved.Dispose()
     }
     Assert-Hidden
+}
+
+function Assert-Pixel([Drawing.Bitmap]$Image, [int]$X, [int]$Y, [Drawing.Color]$Expected, [string]$Label, [int]$Tolerance = 0) {
+    $pixel = $Image.GetPixel($X, $Y)
+    foreach ($channel in @('R', 'G', 'B')) {
+        if ([Math]::Abs([int]$pixel.$channel - [int]$Expected.$channel) -gt $Tolerance) {
+            throw "$Label at ($X, $Y) was $pixel. Expected $Expected within $Tolerance per channel."
+        }
+    }
+}
+
+function Check-Annotations {
+    $background = [Drawing.Color]::FromArgb(25, 76, 112)
+    $red = [Drawing.Color]::FromArgb(255, 48, 56)
+    $yellow = [Drawing.Color]::FromArgb(255, 219, 66)
+    $fixture = [Windows.Forms.Form]::new()
+    try {
+        $fixture.StartPosition = 'Manual'
+        $fixture.FormBorderStyle = 'None'
+        $fixture.ShowInTaskbar = $false
+        $fixture.TopMost = $true
+        $fixture.BackColor = $background
+        $fixture.Bounds = [Drawing.Rectangle]::new(($x - 16), ($y - 16), ($width + 32), ($height + 32))
+        $fixture.Show()
+        [Windows.Forms.Application]::DoEvents()
+
+        # Copy closes the picker. The fixture holds the same desktop pixels across captures.
+        $reference = @{}
+        Check-Copy 'Unmarked reference' { [GlintTest]::Chord(@(0x11, 0x43)) } -Inspect {
+            param($image)
+            Assert-Pixel $image 40 40 $background 'Reference box interior' 2
+            Assert-Pixel $image 155 116 $background 'Reference undone line midpoint' 2
+            $reference.Interior = $image.GetPixel(40, 40)
+            $reference.Undone = $image.GetPixel(155, 116)
+        }
+        Check-Copy 'Ctrl+C after drawing and Ctrl+Z' {
+            [GlintTest]::Chord(@(0x11, 0x43))
+        } -Select {
+            Drag-Selection
+            Click-Toolbar Box
+            Drag-Selection ($x + 22) ($y + 24) ($x + 78) ($y + 66)
+            Click-Toolbar Arrow
+            Drag-Selection ($x + 110) ($y + 35) ($x + 192) ($y + 35)
+            Click-Toolbar Pen
+            Drag-Path @(
+                @(($x + 24), ($y + 98)), @(($x + 46), ($y + 98)),
+                @(($x + 46), ($y + 118)), @(($x + 76), ($y + 118))
+            )
+            Click-Toolbar Line
+            Drag-Selection ($x + 110) ($y + 80) ($x + 195) ($y + 80)
+            Drag-Selection ($x + 110) ($y + 116) ($x + 195) ($y + 116)
+            [GlintTest]::Chord(@(0x11, 0x5A))
+            Start-Sleep -Milliseconds 100
+        } -Inspect {
+            param($image)
+            Assert-Pixel $image 50 24 $red 'Box top outline' 8
+            Assert-Pixel $image 78 46 $red 'Box right outline' 8
+            Assert-Pixel $image 145 35 $red 'Arrow shaft' 8
+            Assert-Pixel $image 35 98 $red 'Pen first segment' 8
+            Assert-Pixel $image 46 108 $red 'Pen second segment' 8
+            Assert-Pixel $image 155 80 $red 'Kept line midpoint' 8
+            Assert-Pixel $image 40 40 $reference.Interior 'Box interior'
+            Assert-Pixel $image 155 116 $reference.Undone 'Undone line midpoint'
+        }
+        Write-Output 'Annotation clipboard pixels: box outline, arrow shaft, pen path, and kept line were red. Box interior and undone line matched the unmarked reference.'
+
+        Check-Save 'Toolbar Save after drawing' { Click-Toolbar Save } -Select {
+            Drag-Selection
+            Click-Toolbar Line
+            Drag-Selection ($x + 110) ($y + 80) ($x + 195) ($y + 80)
+            Click-Toolbar Undo
+            Click-Toolbar Color
+            Drag-Selection ($x + 110) ($y + 116) ($x + 195) ($y + 116)
+        } -Inspect {
+            param($image)
+            Assert-Pixel $image 155 80 $background 'Line removed by toolbar Undo' 2
+            Assert-Pixel $image 155 116 $yellow 'Saved yellow line midpoint' 8
+        }
+        Write-Output 'Annotation PNG pixels: toolbar Undo removed the first line and the saved line was yellow.'
+    } finally {
+        $fixture.Dispose()
+    }
 }
 
 function Check-Close([string]$Label, [scriptblock]$Action) {
@@ -519,14 +617,15 @@ try {
 
     Check-Copy 'Toolbar Copy after clicking toolbar padding' {
         Click-Toolbar -Padding
-        Click-Toolbar 0
+        Click-Toolbar Copy
     }
     $bottom = $display.Bottom - 1
     $top = $bottom - $height
-    Check-Save 'Toolbar Save above selection' { Click-Toolbar 1 -Edge $top -Above } {
+    Check-Save 'Toolbar Save above selection' { Click-Toolbar Save -Edge $top -Above } {
         Drag-Selection $x $top ($x + $width) $bottom
     }
-    Check-Close 'Toolbar Close' { Click-Toolbar 2 }
+    Check-Close 'Toolbar Close' { Click-Toolbar Close }
+    Check-Annotations
 
     Start-Picker
     [GlintTest]::Chord(@(0x1B))

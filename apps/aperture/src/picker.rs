@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, Cx, Drag, El, ImageCache, Key, KeyEvent, OverlayHandle, Phase, Pixels, Tx, el,
-    text,
+    Color, Cursor, Cx, Drag, El, ImageCache, Key, KeyEvent, LineCap, OverlayHandle, Phase, Pixels,
+    Shape, Tx, canvas, el, text,
 };
 
+use crate::annotate::{Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, primitives};
 use crate::io::{capture, save_png};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
 use toolbar::Toolbar;
@@ -40,6 +41,9 @@ enum Session {
     Picking {
         shots: Vec<FrozenShot>,
         selection: Selection,
+        marks: Vec<Mark>,
+        tool: Option<Tool>,
+        swatch: Swatch,
         shortcuts: Vec<rune::ShortcutId>,
     },
 }
@@ -55,9 +59,18 @@ impl FrozenShot {
         pixels.set(shot.size_px.0, shot.size_px.1, rgba);
         Self { shot, pixels }
     }
+
+    fn render_crop(&self, rect: Rect, marks: &[Mark]) -> Option<(u32, u32, Vec<u8>)> {
+        let (w, h, mut rgba) = self
+            .pixels
+            .with_rgba(|_, _, rgba| crop(&self.shot, rgba, rect))?;
+        if !marks.is_empty() {
+            burn(&mut rgba, rect, marks, STROKE_PT * self.shot.scale as f32);
+        }
+        Some((w, h, rgba))
+    }
 }
 
-#[derive(Clone, Copy)]
 enum Selection {
     None,
     Drawing {
@@ -76,26 +89,32 @@ enum Selection {
         start: Point,
         cursor: Point,
     },
+    Marking {
+        display: Display,
+        rect: Rect,
+        draft: Mark,
+    },
 }
 
 impl Selection {
-    fn display(self) -> Option<Display> {
-        match self {
+    fn display(&self) -> Option<Display> {
+        match *self {
             Self::None => None,
             Self::Drawing { display, .. }
             | Self::Selected { display, .. }
-            | Self::Adjusting { display, .. } => Some(display),
+            | Self::Adjusting { display, .. }
+            | Self::Marking { display, .. } => Some(display),
         }
     }
 
-    fn rectangle(self, shot: &Shot) -> Option<Rect> {
+    fn rectangle(&self, shot: &Shot) -> Option<Rect> {
         if self.display() != Some(shot.display) {
             return None;
         }
-        match self {
+        match *self {
             Self::None => None,
             Self::Drawing { anchor, cursor, .. } => Some(Rect::between(anchor, cursor)),
-            Self::Selected { rect, .. } => Some(rect),
+            Self::Selected { rect, .. } | Self::Marking { rect, .. } => Some(rect),
             Self::Adjusting {
                 from,
                 grab,
@@ -168,6 +187,9 @@ impl Desktop {
                 .map(|(shot, rgba)| FrozenShot::new(shot, rgba))
                 .collect(),
             selection: Selection::None,
+            marks: Vec::new(),
+            tool: None,
+            swatch: Swatch::default(),
             shortcuts,
         };
         for surface in &self.surfaces {
@@ -228,11 +250,46 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
             rgba,
         )],
         shortcuts: Vec::new(),
+        marks: Vec::new(),
+        tool: None,
+        swatch: Swatch::default(),
         selection: rect.map_or(Selection::None, |rect| Selection::Selected {
             display: picker.display,
             rect,
         }),
     };
+}
+
+pub fn sample_annotated(picker: &mut Picker) {
+    use crate::annotate::Stroke;
+
+    sample(picker, Some(Rect::between((128, 107), (476, 296))));
+    if let Session::Picking { marks, tool, .. } = &mut picker.desktop.borrow_mut().session {
+        *tool = Some(Tool::Pen);
+        marks.extend(
+            [
+                Stroke::Box((162, 135), (257, 210)),
+                Stroke::Arrow((291, 186), (415, 137)),
+                Stroke::Line((302, 213), (427, 245)),
+                Stroke::Pen(vec![
+                    (175, 257),
+                    (188, 246),
+                    (199, 242),
+                    (210, 245),
+                    (224, 259),
+                    (235, 263),
+                    (246, 258),
+                    (260, 244),
+                    (270, 241),
+                    (281, 247),
+                ]),
+            ]
+            .map(|shape| Mark {
+                shape,
+                color: Swatch::Red,
+            }),
+        );
+    }
 }
 
 pub fn idle_view(_: &State, _: &mut Cx<State>) -> El {
@@ -242,7 +299,12 @@ pub fn idle_view(_: &State, _: &mut Cx<State>) -> El {
 pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
     let desktop = picker.desktop.borrow();
     let Session::Picking {
-        shots, selection, ..
+        shots,
+        selection,
+        marks,
+        tool,
+        swatch,
+        ..
     } = &desktop.session
     else {
         return el();
@@ -268,7 +330,12 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         .on_drag(drag);
     match selection.rectangle(&frame.shot) {
         Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => {
-            reveal(root, &frame.shot, rect, *selection)
+            let draft = match selection {
+                Selection::Marking { draft, .. } => Some(draft),
+                _ => None,
+            };
+            let shape = mark_shape(&frame.shot, rect, marks.iter().chain(draft));
+            reveal(root, &frame.shot, rect, selection, shape, *tool, *swatch)
         }
         _ => root.child(
             el().key("shade")
@@ -284,13 +351,64 @@ fn shade() -> Color {
     Color::BLACK.alpha(0.52)
 }
 
-fn reveal(mut root: El, shot: &Shot, rect: Rect, selection: Selection) -> El {
+fn mark_shape<'a>(shot: &Shot, rect: Rect, marks: impl Iterator<Item = &'a Mark>) -> Shape {
+    let logical = |[x, y]: [f32; 2]| {
+        [
+            ((f64::from(x) - f64::from(rect.min.0)) / shot.scale) as f32,
+            ((f64::from(y) - f64::from(rect.min.1)) / shot.scale) as f32,
+        ]
+    };
+    let mut shape = Shape::new();
+    for mark in marks {
+        let color = swatch_color(mark.color);
+        for item in primitives(mark, STROKE_PT * shot.scale as f32) {
+            shape = match item {
+                Primitive::Polyline {
+                    points,
+                    closed,
+                    cap,
+                } => shape.stroke_with(
+                    points.into_iter().map(logical).collect::<Vec<_>>(),
+                    closed,
+                    STROKE_PT,
+                    match cap {
+                        Cap::Round => LineCap::Round,
+                        Cap::Butt => LineCap::Butt,
+                    },
+                    color,
+                ),
+                Primitive::Polygon(points) => shape.fill(points.map(logical), color),
+            };
+        }
+    }
+    shape
+}
+
+fn swatch_color(swatch: Swatch) -> Color {
+    let [r, g, b] = swatch
+        .rgb()
+        .map(|channel| rune::color::srgb_decode(f32::from(channel) / 255.0));
+    Color { r, g, b, a: 1.0 }
+}
+
+fn reveal(
+    mut root: El,
+    shot: &Shot,
+    rect: Rect,
+    selection: &Selection,
+    shape: Shape,
+    tool: Option<Tool>,
+    swatch: Swatch,
+) -> El {
     let logical = |px: u32| (f64::from(px) / shot.scale) as f32;
     let (x1, y1) = (logical(rect.min.0), logical(rect.min.1));
     let (x2, y2) = (logical(rect.max.0), logical(rect.max.1));
     let (sw, sh) = (logical(shot.size_px.0), logical(shot.size_px.1));
-    let toolbar = matches!(selection, Selection::Selected { .. })
-        .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh)));
+    let toolbar = matches!(
+        selection,
+        Selection::Selected { .. } | Selection::Marking { .. }
+    )
+    .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh)));
     for (key, x, y, w, h) in [
         ("top", 0.0, 0.0, sw, y1),
         ("bottom", 0.0, y2, sw, sh - y2),
@@ -298,6 +416,15 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect, selection: Selection) -> El {
         ("right", x2, y1, sw - x2, y2 - y1),
     ] {
         root = root.child(el().key(key).absolute(x, y).size(w, h).fill(shade()));
+    }
+    if !shape.is_empty() {
+        root = root.child(
+            canvas(shape)
+                .key("marks")
+                .absolute(x1, y1)
+                .size(x2 - x1, y2 - y1)
+                .clip_rounded(0.0),
+        );
     }
     let stroke = logical(1);
     let (w, h) = rect.size();
@@ -332,10 +459,23 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect, selection: Selection) -> El {
                         .color(Color::WHITE),
                 ),
         );
-    if matches!(selection, Selection::Drawing { .. }) {
-        return root;
+    if tool.is_none() && !matches!(selection, Selection::Drawing { .. }) {
+        root = handles(root, shot, rect, [x1, y1, x2, y2], (sw, sh));
     }
+    if let Some(toolbar) = toolbar {
+        root = root.child(toolbar.view(tool, swatch));
+    }
+    root
+}
 
+fn handles(
+    mut root: El,
+    shot: &Shot,
+    rect: Rect,
+    [x1, y1, x2, y2]: [f32; 4],
+    (sw, sh): (f32, f32),
+) -> El {
+    let stroke = (1.0 / shot.scale) as f32;
     let handle_x = [x1, (x1 + x2) / 2.0, x2];
     let handle_y = [y1, (y1 + y2) / 2.0, y2];
     let handle = 6.0_f32.min(sw).min(sh);
@@ -372,9 +512,6 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect, selection: Selection) -> El {
             }
         }
     }
-    if let Some(toolbar) = toolbar {
-        root = root.child(toolbar.view());
-    }
     root
 }
 
@@ -382,7 +519,12 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     let display = picker.display;
     let mut desktop = picker.desktop.borrow_mut();
     let Session::Picking {
-        shots, selection, ..
+        shots,
+        selection,
+        marks,
+        tool,
+        swatch,
+        ..
     } = &mut desktop.session
     else {
         return;
@@ -392,18 +534,69 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     };
     let [x, y] = drag.window_point();
     let cursor = frame.shot.to_pixels((x, y));
+    if let Some(tool) = *tool {
+        match (drag.phase, &mut *selection) {
+            (
+                Phase::Down,
+                Selection::Selected {
+                    display: owner,
+                    rect,
+                },
+            ) if *owner == display => {
+                *selection = Selection::Marking {
+                    display,
+                    rect: *rect,
+                    draft: Mark::start(tool, *swatch, cursor),
+                };
+            }
+            (
+                Phase::Move,
+                Selection::Marking {
+                    display: owner,
+                    draft,
+                    ..
+                },
+            ) if *owner == display => {
+                draft.extend(cursor);
+            }
+            (
+                Phase::Up,
+                Selection::Marking {
+                    display: owner,
+                    rect,
+                    ..
+                },
+            ) if *owner == display => {
+                let selected = Selection::Selected {
+                    display,
+                    rect: *rect,
+                };
+                if let Selection::Marking { mut draft, .. } = std::mem::replace(selection, selected)
+                    && !drag.cancelled()
+                {
+                    draft.extend(cursor);
+                    if draft.is_visible() {
+                        marks.push(draft);
+                    }
+                }
+            }
+            _ => return,
+        }
+        tx.instant();
+        return;
+    }
     let previous_display = selection.display();
-    *selection = match (drag.phase, *selection) {
+    *selection = match (drag.phase, &*selection) {
         (Phase::Down, current) => {
             let grab = match current {
                 Selection::Selected {
                     display: owner,
                     rect,
-                } if owner == display => {
+                } if *owner == display => {
                     rect.grab_at(cursor, hit_slop(&frame.shot))
                         .map(|grab| Selection::Adjusting {
                             display,
-                            from: rect,
+                            from: *rect,
                             grab,
                             start: cursor,
                             cursor,
@@ -424,9 +617,9 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
                 anchor,
                 ..
             },
-        ) if owner == display => Selection::Drawing {
+        ) if *owner == display => Selection::Drawing {
             display,
-            anchor,
+            anchor: *anchor,
             cursor,
         },
         (
@@ -436,8 +629,8 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
                 anchor,
                 ..
             },
-        ) if owner == display => {
-            let rect = Rect::between(anchor, cursor);
+        ) if *owner == display => {
+            let rect = Rect::between(*anchor, cursor);
             if drag.cancelled() || rect.size().0 == 0 || rect.size().1 == 0 {
                 Selection::None
             } else {
@@ -453,23 +646,23 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
                 start,
                 cursor: last,
             },
-        ) if owner == display => {
-            let next = from.try_adjusted(grab, offset(start, cursor), frame.shot.size_px);
+        ) if *owner == display => {
+            let next = from.try_adjusted(*grab, offset(*start, cursor), frame.shot.size_px);
             if drag.phase == Phase::Up {
                 let rect = if drag.cancelled() {
-                    from
+                    *from
                 } else {
                     next.unwrap_or_else(|| {
-                        from.adjusted(grab, offset(start, last), frame.shot.size_px)
+                        from.adjusted(*grab, offset(*start, *last), frame.shot.size_px)
                     })
                 };
                 Selection::Selected { display, rect }
             } else if next.is_some() {
                 Selection::Adjusting {
                     display,
-                    from,
-                    grab,
-                    start,
+                    from: *from,
+                    grab: *grab,
+                    start: *start,
                     cursor,
                 }
             } else {
@@ -478,6 +671,9 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
         }
         _ => return,
     };
+    if selection.display() != previous_display {
+        marks.clear();
+    }
     tx.instant();
     if let Some(other) = desktop
         .surfaces
@@ -493,6 +689,9 @@ enum Command {
     Cancel,
     Copy,
     Save,
+    Tool(Tool),
+    CycleColor,
+    Undo,
     Nudge(Grab, (i32, i32)),
 }
 
@@ -526,6 +725,7 @@ impl Desktop {
             ("enter", Command::Copy),
             ("ctrl+c", Command::Copy),
             ("ctrl+s", Command::Save),
+            ("ctrl+z", Command::Undo),
         ]
         .into_iter()
         .chain(ARROWS.into_iter().flat_map(|(_, plain, shifted, delta)| {
@@ -556,6 +756,9 @@ impl Desktop {
         let Session::Picking {
             shots,
             selection: Selection::Selected { display, rect },
+            marks,
+            tool,
+            swatch,
             ..
         } = &mut self.session
         else {
@@ -564,23 +767,37 @@ impl Desktop {
         let Some(frame) = shots.iter().find(|frame| frame.shot.display == *display) else {
             return;
         };
-        if let Command::Nudge(grab, delta) = command {
-            *rect = rect.adjusted(grab, delta, frame.shot.size_px);
-            if let Some(surface) = self
-                .surfaces
-                .iter()
-                .find(|surface| surface.display == *display)
-            {
-                surface.overlay.update(|_, tx| tx.instant());
+        match command {
+            Command::Tool(chosen) => *tool = (*tool != Some(chosen)).then_some(chosen),
+            Command::CycleColor => *swatch = swatch.next(),
+            Command::Undo => {
+                marks.pop();
             }
-            return;
+            Command::Nudge(grab, delta) => {
+                if tool.is_some() {
+                    return;
+                }
+                *rect = rect.adjusted(grab, delta, frame.shot.size_px);
+            }
+            Command::Copy | Command::Save => {
+                let Some((w, h, rgba)) = frame.render_crop(*rect, marks) else {
+                    return;
+                };
+                self.export(command, (w, h), rgba, tx);
+                return;
+            }
+            Command::Cancel => unreachable!(),
         }
-        let Some((w, h, rgba)) = frame
-            .pixels
-            .with_rgba(|_, _, rgba| crop(&frame.shot, rgba, *rect))
-        else {
-            return;
-        };
+        if let Some(surface) = self
+            .surfaces
+            .iter()
+            .find(|surface| surface.display == *display)
+        {
+            surface.overlay.update(|_, tx| tx.instant());
+        }
+    }
+
+    fn export(&mut self, command: Command, (w, h): Point, rgba: Vec<u8>, tx: &mut Tx) {
         if matches!(command, Command::Save) {
             self.end();
             std::thread::spawn(move || match save_png((w, h), &rgba) {
@@ -614,6 +831,7 @@ pub fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
         }
         Key::Command('c') if !event.mods.shift && !event.mods.alt => Command::Copy,
         Key::Command('s') if !event.mods.shift && !event.mods.alt => Command::Save,
+        Key::Command('z') if !event.mods.shift && !event.mods.alt => Command::Undo,
         _ if !(event.mods.cmd || event.mods.ctrl || event.mods.alt) => {
             let Some((_, _, _, delta)) = ARROWS.into_iter().find(|(key, ..)| *key == event.key)
             else {
@@ -632,5 +850,48 @@ impl Picker {
         if let Some(app) = &self.desktop.borrow().app {
             app.update(move |state, tx| state.borrow_mut().command(command, tx));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn undo_restores_only_the_last_mark_from_the_same_frozen_frame() {
+        let mut picker = Picker::default();
+        sample_annotated(&mut picker);
+        let mut desktop = picker.desktop.borrow_mut();
+        let render = |desktop: &Desktop, with_marks| {
+            let Session::Picking {
+                shots,
+                selection,
+                marks,
+                ..
+            } = &desktop.session
+            else {
+                panic!("expected a frozen frame");
+            };
+            let frame = &shots[0];
+            let rect = selection.rectangle(&frame.shot).unwrap();
+            let (w, _, rgba) = frame
+                .render_crop(rect, if with_marks { marks } else { &[] })
+                .unwrap();
+            [(162, 150), (307, 180), (318, 217), (175, 257)].map(|(x, y)| {
+                let offset = ((y - rect.min.1) * w + x - rect.min.0) as usize * 4;
+                let pixel: [u8; 4] = rgba[offset..offset + 4].try_into().unwrap();
+                pixel
+            })
+        };
+        let unmarked = render(&desktop, false);
+        let original = render(&desktop, true);
+        for (background, marked) in unmarked.into_iter().zip(original) {
+            assert_ne!(background, marked);
+        }
+
+        desktop.command(Command::Undo, &mut Tx::default());
+        assert_eq!(
+            render(&desktop, true),
+            [original[0], original[1], original[2], unmarked[3]]
+        );
     }
 }

@@ -7,7 +7,8 @@ Glint is a screenshot tool for Windows, written in Rust on the [Rune](https://gi
 1. Run `glint.exe`. A Glint icon appears in the tray.
 2. Click the tray icon, choose **Capture** from its right-click menu, or press `Print Screen` to freeze the screens. If another app owns `Print Screen`, Glint tries `Ctrl+Shift+S`. Hover over the tray icon to see the active hotkey.
 3. Drag a rectangle. The label above the rectangle shows its size in physical pixels.
-4. Choose an action from the toolbar beside the selection:
+4. To annotate the screenshot, choose **Pen**, **Line**, **Arrow**, or **Box** in the toolbar, then drag to draw. Click the color swatch to cycle through red, yellow, green, blue, and white. Click **Undo** or press `Ctrl+Z` to remove the last mark. Click the active tool again to return to moving and resizing the selection.
+5. Choose an action from the toolbar beside the selection. Copied and saved screenshots include the marks inside the selection.
 	- Click **Copy** or press `Enter` or `Ctrl+C` to copy the region to the clipboard.
 	- Click **Save** or press `Ctrl+S` to save the region as a PNG file in `%USERPROFILE%\Pictures\glint`.
 	- Click **Close** or press `Escape` to close the picker without copying.
@@ -46,4 +47,4 @@ cargo build --release --features tooling
 target/release/glint.exe --scene selected --snap target/selected.png
 ```
 
-The scenes are `picking`, `selected`, and `selected-bottom`. The `selected-bottom` scene shows the toolbar above the selection.
+The scenes are `picking`, `selected`, `selected-bottom`, and `annotated`. The `selected-bottom` scene shows the toolbar above the selection. The `annotated` scene shows all four marks with Pen active.

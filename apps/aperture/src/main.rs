@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod annotate;
 mod autostart;
 mod io;
 mod picker;
@@ -126,6 +127,7 @@ fn main() {
             let spec = AppSpec {
                 scenes: &[
                     ("picking", |s| picker::sample(s, None)),
+                    ("annotated", picker::sample_annotated),
                     ("selected", |s| {
                         picker::sample(s, Some(shot::Rect::between((128, 107), (476, 296))))
                     }),
