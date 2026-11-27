@@ -1,6 +1,6 @@
 # <img src="assets/brand/aperture-logo.png" width="280" alt="Aperture">
 
-Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Aperture can copy it, save it, or record it as a GIF.
+Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Aperture can copy it, save it, or record it as a GIF or MP4.
 
 Aperture follows display changes automatically.
 
@@ -12,25 +12,29 @@ To remove Aperture, uninstall it from **Settings > Apps**.
 
 ## Use it
 
-1. Run `aperture.exe`. An Aperture icon appears in the tray.
-2. Click the tray icon, choose **Capture** from its right-click menu, or press `Print Screen` or `Ctrl+Shift+S` to freeze the screens. Hover over the tray icon to see the active hotkeys.
-3. Drag a rectangle. The label above the rectangle shows its size in physical pixels.
-4. To annotate the screenshot, choose **Pen**, **Line**, **Arrow**, or **Box** in the toolbar, then drag to draw. Click the color swatch to cycle through red, yellow, green, blue, and white. Click **Undo** or press `Ctrl+Z` to remove the last mark. Click the active tool again to return to moving and resizing the selection.
-5. Choose an action from the toolbar beside the selection. Copied and saved screenshots include the marks inside the selection.
-	- Click **Copy** or press `Enter` or `Ctrl+C` to copy the region to the clipboard. The **Copied** notice stays beside the selection for about a second and a half.
-	- Click **Save** or press `Ctrl+S` to save the region as a PNG. The **Saved** notice appears when the file is ready and stays for three seconds. Click it to select the PNG in Explorer.
-	- Click **Record** or press `R` to unfreeze the screens and start recording the region. The GIF skips any marks you drew.
-	- Click **Close** or press `Escape` to close the picker without copying.
+Press `Print Screen` or `Ctrl+Shift+S`, or click the tray icon. Drag a region and press `Enter` to copy it. Pick **GIF** or **Video** before pressing `Enter` to record instead.
 
-While you record, keep using your apps as usual. The pill beside the region shows the elapsed time and file size. Click **Stop**, press either capture hotkey, or click the tray icon to finish. Aperture also stops at the time limit you set in **Settings**. Click **Discard** to delete the recording.
+| Keys | Action |
+| --- | --- |
+| `S`, `G`, `V` | Switch to Screenshot, GIF, or Video |
+| `Tab`, `Shift+Tab` | Cycle modes forward or backward |
+| `Enter` | Copy the screenshot or start recording in the selected format |
+| `Ctrl+C`, `Ctrl+S` | Copy the screenshot or save it as a PNG |
+| `P`, `L`, `A`, `B` | Select Pen, Line, Arrow, or Box. Press again to move or resize. |
+| `1` to `5` | Pick red, yellow, green, blue, or white |
+| `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo or redo an annotation |
+| Arrow keys, `Shift` + arrow keys | Move or resize the selection by one pixel |
+| `Esc` | Drop the active tool or close the picker |
 
-Aperture saves the GIF in the screenshots folder and copies it to your clipboard as a file. Paste it into Explorer or a chat app that accepts files. Click the **Copied** pill to select the GIF in Explorer.
+Drag to draw with the active tool. Click the color swatch to cycle colors. Copied and saved screenshots include your marks.
 
-Aperture saves PNGs and GIFs in the `Aperture` subfolder of your Windows Pictures folder, wherever Windows stores it. File names use local time, such as `Aperture 2026-11-27 at 14.03.22.png`. If a name is taken, Aperture adds ` (2)`, ` (3)`, and so on.
+Click **Stop**, press either capture hotkey, or click the tray icon to finish recording. Aperture also stops at the time limit in **Settings**. Click **Discard** to delete the recording.
+
+Aperture saves PNGs, GIFs, and MP4s in the `Aperture` subfolder of your Windows Pictures folder. It copies completed recordings to the clipboard as files. Click the **Saved** or recording **Copied** notice to select the file in Explorer.
 
 If capture, copy, save, or recording fails, Aperture shows a short notice. Press a capture hotkey to dismiss a notice and start another capture. For details, open `%LOCALAPPDATA%\Aperture\aperture.log`. At startup, Aperture moves logs larger than 1 MiB to `aperture.old.log`, replacing the previous backup.
 
-Right-click the tray icon and choose **Open screenshots folder** to find your saved PNGs and GIFs. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
+Right-click the tray icon and choose **Open screenshots folder** to find your saved captures. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
 
 Run `aperture.exe --quit` to close a running Aperture.
 
@@ -38,7 +42,7 @@ Run `aperture.exe --quit` to close a running Aperture.
 
 Right-click the tray icon and choose **Settings**. Aperture holds two hotkeys at once, `Print Screen` and `Ctrl+Shift+S` by default. To change one, click its box and press the new keys. Press `Escape` to cancel, or `Backspace` to remove the hotkey. The button beside each box puts its default back. Aperture saves your hotkeys in `%APPDATA%\Aperture\prefs.json`.
 
-A hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or a function key. Aperture refuses `Ctrl+C`, `Ctrl+S`, and `Ctrl+Z` because it uses them while you select a region.
+A hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or a function key. Aperture reserves the picker shortcuts listed above.
 
 If another app owns a hotkey, Aperture can't use it, and **Settings** shows why under that hotkey's box. To let Aperture use `Print Screen`, turn off **Use the Print screen key to open screen capture** in Windows **Settings > Accessibility > Keyboard**, then click **Use Print Screen** in Aperture's **Settings**.
 
@@ -83,7 +87,7 @@ The installer is `dist/aperture-<version>-setup.exe`.
 
 ## Check it on the desktop
 
-`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It checks the **Saved** and **Copied** notices through Windows UI Automation, the PNG name and folder, and the timestamped log file. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and leaves no part file after **Discard** or after **Quit** during a recording. The script changes a hotkey and the GIF time limit through **Settings** and checks both in a temporary preferences folder. It prints the hotkey latency and the private working set of the process.
+`scripts/verify-windows.ps1` drives the release binary with real keyboard and mouse input. It checks screenshot pixels, annotation shortcuts, recording files, UI Automation, settings, and display changes. It prints hotkey latency and the private working set. Put `ffprobe` on PATH for the H.264 check.
 
 ```powershell
 powershell.exe -STA -File scripts/verify-windows.ps1

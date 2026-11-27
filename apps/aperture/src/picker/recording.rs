@@ -56,11 +56,10 @@ impl Desktop {
         }
     }
 
-    pub(super) fn start_recording(&mut self, region: Region, rect: Rect) {
+    pub(super) fn start_recording(&mut self, region: Region, rect: Rect, format: Format) {
         if !self.release_picker() {
             return;
         }
-        let format = Format::Gif;
         let options = Options::load(&Prefs::open(PREFS), format);
         match Recorder::start(region.display, rect, format, options) {
             Ok(recorder) => {
@@ -82,7 +81,11 @@ impl Desktop {
         let notice = match recorder.stop() {
             Ok(clip) => {
                 tx.copy_rich(ClipboardContent::default().with_files([clip.path.clone()]));
-                crate::log::log!("Aperture recorded {}", clip.path.display());
+                let format = match clip.format {
+                    Format::Gif => "GIF",
+                    Format::Mp4 => "MP4",
+                };
+                crate::log::log!("Aperture recorded {format} at {}", clip.path.display());
                 Notice::Recorded { clip }
             }
             Err(error) => {

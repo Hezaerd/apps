@@ -4,7 +4,7 @@ use crate::shot::{Point, Rect};
 
 pub const STROKE_PT: f32 = 3.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Pen,
     Line,
@@ -12,7 +12,7 @@ pub enum Tool {
     Box,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Swatch {
     #[default]
     Red,

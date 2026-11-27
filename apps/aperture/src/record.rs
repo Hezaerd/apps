@@ -355,10 +355,6 @@ fn changed_bounds(size: Point, previous: &[u8], rgba: &[u8]) -> Option<Rect> {
 pub struct Clip {
     pub path: PathBuf,
     pub bytes: u64,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Consumed by the video picker follow-up")
-    )]
     pub format: Format,
 }
 
@@ -638,7 +634,9 @@ impl Write for CountedFile {
 struct Mp4Stream {
     encoder: VideoEncoder,
     path: PathBuf,
-    last_frame: Option<(Duration, Vec<u8>)>,
+    fps: u32,
+    next_frame: u64,
+    last_frame: Option<Vec<u8>>,
     next_size_update: Duration,
 }
 
@@ -664,27 +662,35 @@ impl Mp4Stream {
         Ok(Self {
             encoder,
             path,
+            fps,
+            next_frame: 0,
             last_frame: None,
             next_size_update: Duration::ZERO,
         })
     }
 
     fn push(&mut self, at: Duration, bgra: Vec<u8>, bytes: &AtomicU64) -> io::Result<()> {
-        let at = self
-            .last_frame
-            .as_ref()
-            .map_or(at, |(last, _)| at.max(*last + Duration::from_nanos(100)));
-        Self::send(&mut self.encoder, at, &bgra)?;
-        self.last_frame = Some((at, bgra));
-        self.update_bytes(at, bytes)
+        if self.last_frame.is_none() {
+            self.last_frame = Some(bgra);
+            return self.repeat(at.max(Duration::from_nanos(1)), bytes);
+        }
+        self.repeat(at, bytes)?;
+        self.last_frame = Some(bgra);
+        Ok(())
     }
 
     fn repeat(&mut self, at: Duration, bytes: &AtomicU64) -> io::Result<()> {
-        if let Some((last, bgra)) = &mut self.last_frame
-            && at > *last
-        {
-            Self::send(&mut self.encoder, at, bgra)?;
-            *last = at;
+        let Some(bgra) = &self.last_frame else {
+            return Ok(());
+        };
+        loop {
+            let sample =
+                Duration::from_nanos(self.next_frame * 1_000_000_000 / u64::from(self.fps));
+            if sample >= at {
+                break;
+            }
+            Self::send(&mut self.encoder, sample, bgra)?;
+            self.next_frame += 1;
         }
         self.update_bytes(at, bytes)
     }
@@ -704,12 +710,13 @@ impl Mp4Stream {
     }
 
     fn finish(mut self, at: Duration, bytes: &AtomicU64) -> io::Result<()> {
-        let (last_at, last_frame) = self.last_frame.take().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::UnexpectedEof, "no video frames captured")
-        })?;
-        if at > last_at {
-            Self::send(&mut self.encoder, at, &last_frame)?;
+        if self.last_frame.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "no video frames captured",
+            ));
         }
+        self.repeat(at, bytes)?;
         self.encoder.finish().map_err(io::Error::other)?;
         bytes.store(fs::metadata(&self.path)?.len(), Relaxed);
         Ok(())
@@ -836,6 +843,43 @@ fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "uses the Windows video encoder and ffprobe"]
+    fn sparse_mp4_samples_keep_the_recorded_duration() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("sparse.mp4");
+        let rect = EvenRect::round_down(Rect::between((0, 0), (216, 138)))?;
+        let bytes = AtomicU64::new(0);
+        let mut stream = Mp4Stream::new(rect, 30, File::create(&path)?)?;
+        stream.push(Duration::ZERO, vec![0; 216 * 138 * 4], &bytes)?;
+        for tick in 1..8 {
+            stream.repeat(Duration::from_millis(tick * 250), &bytes)?;
+        }
+        stream.finish(Duration::from_secs(2), &bytes)?;
+        let probe = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=duration",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&path)
+            .output()?;
+        assert!(
+            probe.status.success(),
+            "{}",
+            String::from_utf8_lossy(&probe.stderr)
+        );
+        let duration: f64 = std::str::from_utf8(&probe.stdout)?.trim().parse()?;
+        println!("Sparse 2 s MP4 sample probe: {duration:.3} s decoded");
+        assert!((1.95..=2.05).contains(&duration), "{duration} s");
+        Ok(())
+    }
 
     #[test]
     fn options_load_independent_format_settings_and_the_legacy_cursor() {

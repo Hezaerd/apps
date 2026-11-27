@@ -244,13 +244,8 @@ fn recording_settings(settings: &Settings, k: &Kit) -> El {
         .width(Some(CHOICES_WIDTH))
         .on_pick(move |s: &mut Settings, i, _| s.save(|prefs| prefs.set(fps.key, &fps.values[i])))
         .build(k);
-        let limit_control = SegmentedControl::new(
-            &limit
-                .values
-                .iter()
-                .copied()
-                .map(limit_label)
-                .collect::<Vec<_>>(),
+        let mut limit_control = SegmentedControl::new(
+            &vec![""; limit.values.len()],
             limit
                 .values
                 .iter()
@@ -260,11 +255,30 @@ fn recording_settings(settings: &Settings, k: &Kit) -> El {
         .width(Some(CHOICES_WIDTH))
         .on_pick(move |s: &mut Settings, i, _| {
             s.save(|prefs| prefs.set(limit.key, &limit.values[i]))
-        })
-        .build(k);
+        });
+        for (i, &seconds) in limit.values.iter().enumerate() {
+            let label = limit_label(seconds);
+            let ink = if seconds == options.limit.as_secs() {
+                k.c.text_base
+            } else {
+                k.c.text_muted
+            };
+            limit_control = limit_control
+                .help(i, format!("{limit_label_text} {label}"))
+                .trailing(
+                    i,
+                    text(label)
+                        .font(rune::TextStyle {
+                            line_height: 13.0,
+                            ..k.ty.ui
+                        })
+                        .color(ink)
+                        .a11y_hidden(),
+                );
+        }
         section = section
             .child(field(fps_label, fps_control))
-            .child(field(limit_label_text, limit_control));
+            .child(field(limit_label_text, limit_control.build(k)));
     }
     let cursor = Switch::new(Options::cursor(&prefs))
         .label(SHOW_CURSOR)
@@ -462,9 +476,12 @@ mod tests {
             assert!(shows(&rt, text), "Missing or truncated {text}");
         }
         assert_selected(&rt, "GIF frame rate", "15 fps");
-        assert_selected(&rt, "GIF stop after", "1 minute");
+        assert_selected(&rt, "GIF stop after", "GIF stop after 1 minute");
         assert_selected(&rt, "Video frame rate", "30 fps");
-        assert_selected(&rt, "Video stop after", "15 minutes");
+        assert_selected(&rt, "Video stop after", "Video stop after 15 minutes");
+        for label in ["GIF stop after 5 minutes", "Video stop after 5 minutes"] {
+            assert_toggled(&rt, Role::RadioButton, label, Toggled::False);
+        }
         assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::True);
     }
 
@@ -474,9 +491,9 @@ mod tests {
         let mut rt = runtime(&dir);
         for label in [
             "10 fps",
-            "30 seconds",
+            "GIF stop after 30 seconds",
             "60 fps",
-            "60 minutes",
+            "Video stop after 60 minutes",
             "Show the cursor",
         ] {
             click(&mut rt, label);
@@ -489,9 +506,9 @@ mod tests {
         assert_eq!(prefs.get("video_limit_seconds"), Some(3600u64));
         assert_eq!(prefs.get("gif_show_cursor"), Some(false));
         assert_selected(&rt, "GIF frame rate", "10 fps");
-        assert_selected(&rt, "GIF stop after", "30 seconds");
+        assert_selected(&rt, "GIF stop after", "GIF stop after 30 seconds");
         assert_selected(&rt, "Video frame rate", "60 fps");
-        assert_selected(&rt, "Video stop after", "60 minutes");
+        assert_selected(&rt, "Video stop after", "Video stop after 60 minutes");
         assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::False);
     }
 
@@ -508,9 +525,9 @@ mod tests {
 
         let rt = runtime(&dir);
         assert_selected(&rt, "GIF frame rate", "15 fps");
-        assert_selected(&rt, "GIF stop after", "1 minute");
+        assert_selected(&rt, "GIF stop after", "GIF stop after 1 minute");
         assert_selected(&rt, "Video frame rate", "30 fps");
-        assert_selected(&rt, "Video stop after", "15 minutes");
+        assert_selected(&rt, "Video stop after", "Video stop after 15 minutes");
         assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::True);
     }
 }

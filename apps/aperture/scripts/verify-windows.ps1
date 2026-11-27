@@ -474,13 +474,13 @@ function Assert-Hidden {
     Wait-For 'all overlays to hide' { @([ApertureTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
-function Find-Notice([string]$Name) {
+function Find-ApertureElement([string]$Name, [switch]$IncludeOffscreen) {
     $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
     foreach ($window in [ApertureTest]::VisibleWindows($process.Id)) {
         try {
             $element = [Windows.Automation.AutomationElement]::FromHandle($window.Hwnd)
-            $notice = $element.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
-            if ($notice -and !$notice.Current.IsOffscreen) { return $notice }
+            $control = $element.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+            if ($control -and ($IncludeOffscreen -or !$control.Current.IsOffscreen)) { return $control }
         } catch [Windows.Automation.ElementNotAvailableException] {
             continue
         }
@@ -488,8 +488,15 @@ function Find-Notice([string]$Name) {
 }
 
 function Assert-Notice([string]$Label, [string]$NoticeName) {
-    Wait-For "$Label $NoticeName notice in UI Automation" { $null -ne (Find-Notice $NoticeName) }
+    Wait-For "$Label $NoticeName notice in UI Automation" { $null -ne (Find-ApertureElement $NoticeName) }
     Write-Output "$Label notice: $NoticeName was visible in UI Automation"
+}
+
+function Test-ModeSelected([string]$Name) {
+    $segment = Find-ApertureElement $Name
+    if (!$segment) { return $false }
+    $pattern = $segment.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
+    $pattern.Current.IsSelected
 }
 
 function Get-DisplayScale {
@@ -500,7 +507,7 @@ function Get-DisplayScale {
 }
 
 function Click-Toolbar(
-    [ValidateSet('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')]
+    [ValidateSet('GIF', 'Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')]
     [string]$Button,
     [int]$Edge = ($y + $height),
     [switch]$Above,
@@ -510,7 +517,8 @@ function Click-Toolbar(
     $buttonSize = 30
     $barPadding = 4
     $gap = 8
-    $buttons = @('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')
+    $buttons = if ($Button -eq 'Record') { @('Screenshot', 'GIF', 'Video', 'Record', 'Close') }
+               else { @('Screenshot', 'GIF', 'Video', 'Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close') }
     $barWidth = $buttons.Count * $buttonSize + 2 * $barPadding
     $barHeight = $buttonSize + 2 * $barPadding
     $barLeft = [Math]::Max($display.Left, $x + $width - $barWidth * $scale)
@@ -608,6 +616,7 @@ function Check-Annotations {
     $background = [Drawing.Color]::FromArgb(25, 76, 112)
     $red = [Drawing.Color]::FromArgb(255, 48, 56)
     $yellow = [Drawing.Color]::FromArgb(255, 219, 66)
+    $green = [Drawing.Color]::FromArgb(63, 214, 110)
     $fixture = [Windows.Forms.Form]::new()
     try {
         $fixture.StartPosition = 'Manual'
@@ -658,6 +667,32 @@ function Check-Annotations {
             Assert-Pixel $image 155 116 $reference.Undone 'Undone line midpoint'
         }
         Write-Output 'Annotation clipboard pixels: box outline, arrow shaft, pen path, and kept line were red. Box interior and undone line matched the unmarked reference.'
+
+        Check-Copy 'Enter after keyboard annotations' { [ApertureTest]::Chord(@(0x0D)) } -Select {
+            [ApertureTest]::Chord(@(0x42))
+            Start-Sleep -Milliseconds 100
+            Drag-Selection
+            Drag-Selection ($x + 22) ($y + 24) ($x + 78) ($y + 66)
+            [ApertureTest]::Chord(@(0x47))
+            [ApertureTest]::Chord(@(0x33))
+            [ApertureTest]::Chord(@(0x50))
+            Start-Sleep -Milliseconds 100
+            Drag-Path @(
+                @(($x + 24), ($y + 98)), @(($x + 46), ($y + 98)),
+                @(($x + 46), ($y + 118)), @(($x + 76), ($y + 118))
+            )
+            [ApertureTest]::Chord(@(0x11, 0x5A))
+            Start-Sleep -Milliseconds 100
+            [ApertureTest]::Chord(@(0x11, 0x59))
+            Start-Sleep -Milliseconds 100
+        } -Inspect {
+            param($image)
+            Assert-Pixel $image 50 24 $red 'Box drawn with B' 8
+            Assert-Pixel $image 78 46 $red 'Box right outline' 8
+            Assert-Pixel $image 35 98 $green 'Redone green pen first segment' 8
+            Assert-Pixel $image 46 108 $green 'Redone green pen second segment' 8
+        }
+        Write-Output 'Keyboard annotation pixels: B drew a red box before the mode switch. 3 set green, P drew the pen path, and Ctrl+Z then Ctrl+Y restored it.'
 
         Check-Save 'Toolbar Save after drawing' { Click-Toolbar Save } -Select {
             Drag-Selection
@@ -746,8 +781,25 @@ function Check-Recording {
         $top = $display.Top + 2
         $bottom = $display.Bottom - 2
         Drag-Selection $left $top $right $bottom
+        Wait-For 'the checked Screenshot segment' { Test-ModeSelected 'Screenshot' }
+        Click-Element (Find-ApertureElement 'GIF')
+        Wait-For 'clicking GIF to check its segment' { Test-ModeSelected 'GIF' }
+        [ApertureTest]::Chord(@(0x10, 0x09))
+        Wait-For 'Shift+Tab to check the Screenshot segment' { Test-ModeSelected 'Screenshot' }
+        [ApertureTest]::Chord(@(0x09))
+        Wait-For 'Tab to check the GIF segment' { Test-ModeSelected 'GIF' }
+        [ApertureTest]::Chord(@(0x53))
+        Wait-For 'S to check the Screenshot segment' { Test-ModeSelected 'Screenshot' }
         [ApertureTest]::Mouse(($left - 12), $y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
-        [ApertureTest]::Chord(@(0x52))
+        [ApertureTest]::Chord(@(0x47))
+        Wait-For 'the GIF toolbar to replace Copy with Record' {
+            (Test-ModeSelected 'GIF') -and $null -ne (Find-ApertureElement 'Record')
+        }
+        if ((Find-ApertureElement 'Pen' -IncludeOffscreen) -or (Find-ApertureElement 'Save' -IncludeOffscreen)) {
+            throw 'GIF mode exposed Pen or Save in UI Automation.'
+        }
+        Write-Output 'Mode switch: Tab and Shift+Tab changed the checked segment. G selected GIF, with Record and no Pen or Save in UI Automation.'
+        [ApertureTest]::Chord(@(0x0D))
         Wait-For 'the active GIF part file' { @(& $newParts).Count -eq 1 }
         Wait-For 'the foreground to return to the recording fixture' {
             [Windows.Forms.Application]::DoEvents()
@@ -776,6 +828,7 @@ function Check-Recording {
 
         Start-Picker
         Drag-Selection
+        Click-Toolbar GIF
         Click-Toolbar Record
         Wait-For 'the second active GIF part file' { @(& $newParts).Count -eq 1 }
         $pillLeft = [Math]::Max($display.Left, $x + $width - 260 * $scale)
@@ -794,6 +847,50 @@ function Check-Recording {
     } finally {
         $fixture.Dispose()
         & $newGifs | Remove-Item
+    }
+}
+
+function Check-Video {
+    $evenWidth = $width - ($width % 2)
+    $evenHeight = $height - ($height % 2)
+    $existing = @(Get-ChildItem -LiteralPath $screenshots -File -Filter '*.mp4*' | ForEach-Object FullName)
+    $newVideos = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'Aperture *.mp4' | Where-Object FullName -NotIn $existing }
+    $newParts = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'Aperture *.mp4.part' | Where-Object FullName -NotIn $existing }
+    try {
+        Start-Picker
+        [ApertureTest]::Chord(@(0x56))
+        Drag-Selection $x $y ($x + $evenWidth) ($y + $evenHeight)
+        [ApertureTest]::Chord(@(0x0D))
+        Wait-For 'the active MP4 part file' { @(& $newParts).Count -eq 1 }
+        Wait-For 'the video timer to reach 0:02' { $null -ne (Find-ApertureElement '0:02') }
+        $clipboard = [ApertureTest]::GetClipboardSequenceNumber()
+        [ApertureTest]::Chord($hotkey)
+        Wait-For 'the MP4 save and clipboard write' {
+            @(& $newVideos).Count -eq 1 -and [ApertureTest]::GetClipboardSequenceNumber() -ne $clipboard
+        }
+        $video = & $newVideos
+        if ([Windows.Forms.Clipboard]::GetFileDropList() -notcontains $video.FullName) {
+            throw "The clipboard file drop list did not contain $($video.FullName)."
+        }
+        if (@(& $newParts).Count -ne 0) { throw 'An MP4 part file remained after stop.' }
+        $culture = [Globalization.CultureInfo]::InvariantCulture
+        $size = if ($video.Length -ge 1000000) { ($video.Length / 1000000).ToString('0.0', $culture) + ' MB' }
+                elseif ($video.Length -ge 1000) { ($video.Length / 1000).ToString('0.0', $culture) + ' KB' }
+                else { "$($video.Length) B" }
+        Assert-Notice 'MP4' "Copied $size"
+        $info = & ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,duration -of json $video.FullName
+        if ($LASTEXITCODE -ne 0) { throw 'ffprobe could not read the saved MP4.' }
+        $stream = (($info -join [Environment]::NewLine) | ConvertFrom-Json).streams[0]
+        if ($stream.codec_name -ne 'h264' -or $stream.width -ne $evenWidth -or $stream.height -ne $evenHeight) {
+            throw "Expected H.264 at ${evenWidth}x${evenHeight}, got $($stream.codec_name) at $($stream.width)x$($stream.height)."
+        }
+        if ([double]$stream.duration -lt 1.5 -or [double]$stream.duration -gt 3.5) {
+            throw "Expected roughly 2 seconds of video, got $($stream.duration)."
+        }
+        Write-Output "MP4 stop hotkey: H.264 at ${evenWidth}x${evenHeight}, $($stream.duration) s, file on clipboard, no part file remained"
+        Assert-Hidden
+    } finally {
+        & $newVideos | Remove-Item
     }
 }
 
@@ -1061,7 +1158,7 @@ try {
     Open-Settings
     Click-Element (Find-SettingsControl 'Use Ctrl+Shift+S')
     Wait-For 'the Ctrl+Shift+S restore' { (Last-Hotkeys) -eq $hotkeyText }
-    Click-Element (Find-SettingsControl '5 minutes')
+    Click-Element (Find-SettingsControl 'GIF stop after 5 minutes')
     Wait-For 'the 5 minute GIF limit to be saved' {
         $saved = Get-Content -Raw -LiteralPath $prefsFile | ConvertFrom-Json
         $saved.gif_limit_seconds -eq 300
@@ -1101,7 +1198,16 @@ try {
     }
 
     Check-Save 'Ctrl+S' { [ApertureTest]::Chord(@(0x11, 0x53)) } -CheckNotice
-    Check-Close 'Escape' { [ApertureTest]::Chord(@(0x1B)) }
+    Check-Close 'Second Escape after dropping Pen' {
+        [ApertureTest]::Chord(@(0x50))
+        Start-Sleep -Milliseconds 100
+        [ApertureTest]::Chord(@(0x1B))
+        Start-Sleep -Milliseconds 100
+        if (@([ApertureTest]::VisibleWindows($process.Id)).Count -ne $displayCount) {
+            throw 'The first Escape closed the picker with Pen active.'
+        }
+        [ApertureTest]::Chord(@(0x1B))
+    }
 
     Check-Copy 'Toolbar Copy after clicking toolbar padding' {
         Click-Toolbar -Padding
@@ -1115,6 +1221,7 @@ try {
     Check-Close 'Toolbar Close' { Click-Toolbar Close }
     Check-Annotations
     Check-Recording
+    Check-Video
 
     Start-Picker
     [ApertureTest]::Chord(@(0x1B))
@@ -1132,6 +1239,7 @@ try {
     $existing = (& $parts).Count
     Start-Picker
     Drag-Selection
+    Click-Toolbar GIF
     Click-Toolbar Record
     Wait-For 'the GIF part file before Quit' { (& $parts).Count -eq $existing + 1 }
     Select-TrayMenu 5 -AutostartChecked $false

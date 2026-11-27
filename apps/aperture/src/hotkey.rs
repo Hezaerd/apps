@@ -2,6 +2,7 @@ use rune::prefs::Prefs;
 use rune::{Shortcut, ShortcutError, ShortcutId, Tx};
 
 use crate::PREFS;
+use crate::picker::KEYMAP as RESERVED;
 use crate::picker::{Desktop, State};
 
 /// Aperture holds two capture hotkeys at once. Each slot is saved under its own key.
@@ -17,9 +18,6 @@ pub const SLOTS: [Slot; 2] = [
         default: "ctrl+shift+s",
     },
 ];
-/// Chords the picker registers while it is open, so a hotkey can't take them.
-const RESERVED: &[&str] = &["ctrl+c", "ctrl+s", "ctrl+z"];
-
 pub struct Slot {
     pub name: &'static str,
     key: &'static str,
@@ -70,7 +68,7 @@ pub fn label(shortcut: &Shortcut) -> String {
 }
 
 pub fn reserved(shortcut: &Shortcut) -> bool {
-    RESERVED.iter().any(|chord| {
+    RESERVED.iter().any(|(chord, _)| {
         chord
             .parse::<Shortcut>()
             .is_ok_and(|chord| &chord == shortcut)
@@ -158,6 +156,9 @@ impl Desktop {
     }
 
     fn register(&self, shortcut: &Shortcut) -> Result<ShortcutId, ShortcutError> {
+        if reserved(shortcut) {
+            return Err(ShortcutError::Conflict);
+        }
         let app = self.app.as_ref().ok_or(ShortcutError::NotRunning)?;
         app.register_shortcut(shortcut.clone(), capture)
     }
@@ -195,7 +196,14 @@ mod tests {
 
     #[test]
     fn picker_chords_are_reserved() {
-        assert!(reserved(&"ctrl+c".parse().unwrap()));
+        for &(chord, _) in crate::picker::KEYMAP {
+            let shortcut = chord.parse().unwrap();
+            assert!(reserved(&shortcut), "{chord}");
+            assert_eq!(
+                Desktop::default().register(&shortcut),
+                Err(ShortcutError::Conflict)
+            );
+        }
         assert!(!reserved(&"ctrl+shift+c".parse().unwrap()));
     }
 

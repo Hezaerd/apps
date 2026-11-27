@@ -1,3 +1,4 @@
+mod keys;
 mod recording;
 mod toolbar;
 
@@ -9,8 +10,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use rune::{
-    Color, Cursor, Cx, Drag, El, ImageCache, Key, KeyEvent, LineCap, OverlayHandle, Phase, Pixels,
-    Shape, Tx, canvas, el, text,
+    Color, Cursor, Cx, Drag, El, ImageCache, LineCap, OverlayHandle, Phase, Pixels, Shape, Tx,
+    canvas, el, text,
 };
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
@@ -18,11 +19,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use crate::annotate::{Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, primitives};
 use crate::io::{capture, save_png};
-use crate::record::{Clip, Recorder};
+use crate::record::{Clip, Format, Recorder};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
 use recording::Region;
 use toolbar::Toolbar;
 
+use keys::Command;
+pub(crate) use keys::KEYMAP;
+pub use keys::key;
 pub use recording::poll;
 #[cfg(feature = "tooling")]
 pub use recording::{sample_recorded, sample_recording};
@@ -66,9 +70,8 @@ enum Session {
     Picking {
         shots: Vec<FrozenShot>,
         selection: Selection,
-        marks: Vec<Mark>,
-        tool: Option<Tool>,
-        swatch: Swatch,
+        mode: Mode,
+        annotations: Annotations,
         shortcuts: Vec<rune::ShortcutId>,
     },
     Recording {
@@ -80,6 +83,59 @@ enum Session {
         notice: Notice,
         expires: Instant,
     },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Mode {
+    #[default]
+    Screenshot,
+    Gif,
+    Video,
+}
+
+impl Mode {
+    fn cycle(self, backwards: bool) -> Self {
+        match (self, backwards) {
+            (Self::Screenshot, false) | (Self::Video, true) => Self::Gif,
+            (Self::Gif, false) | (Self::Screenshot, true) => Self::Video,
+            (Self::Video, false) | (Self::Gif, true) => Self::Screenshot,
+        }
+    }
+
+    fn primary(self) -> Command {
+        match self {
+            Self::Screenshot => Command::Copy,
+            Self::Gif => Command::Record(Format::Gif),
+            Self::Video => Command::Record(Format::Mp4),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Annotations {
+    marks: Vec<Mark>,
+    redo: Vec<Mark>,
+    tool: Option<Tool>,
+    swatch: Swatch,
+}
+
+impl Annotations {
+    fn add(&mut self, mark: Mark) {
+        self.marks.push(mark);
+        self.redo.clear();
+    }
+
+    fn undo(&mut self) {
+        if let Some(mark) = self.marks.pop() {
+            self.redo.push(mark);
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(mark) = self.redo.pop() {
+            self.marks.push(mark);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -185,6 +241,12 @@ enum Selection {
 }
 
 impl Selection {
+    fn cancel_mark(&mut self) {
+        if let Self::Marking { display, rect, .. } = *self {
+            *self = Self::Selected { display, rect };
+        }
+    }
+
     fn display(&self) -> Option<Display> {
         match *self {
             Self::None => None,
@@ -349,9 +411,8 @@ impl Desktop {
                 .map(|(shot, rgba)| FrozenShot::new(shot, rgba))
                 .collect(),
             selection: Selection::None,
-            marks: Vec::new(),
-            tool: None,
-            swatch: Swatch::default(),
+            mode: Mode::default(),
+            annotations: Annotations::default(),
             shortcuts,
         };
         for surface in &self.surfaces {
@@ -470,9 +531,8 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
             rgba,
         )],
         shortcuts: Vec::new(),
-        marks: Vec::new(),
-        tool: None,
-        swatch: Swatch::default(),
+        mode: Mode::default(),
+        annotations: Annotations::default(),
         selection: rect.map_or(Selection::None, |rect| Selection::Selected {
             display: picker.display,
             rect,
@@ -484,9 +544,9 @@ pub fn sample_annotated(picker: &mut Picker) {
     use crate::annotate::Stroke;
 
     sample(picker, Some(Rect::between((128, 107), (476, 296))));
-    if let Session::Picking { marks, tool, .. } = &mut picker.desktop.borrow_mut().session {
-        *tool = Some(Tool::Pen);
-        marks.extend(
+    if let Session::Picking { annotations, .. } = &mut picker.desktop.borrow_mut().session {
+        annotations.tool = Some(Tool::Pen);
+        annotations.marks.extend(
             [
                 Stroke::Box((162, 135), (257, 210)),
                 Stroke::Arrow((291, 186), (415, 137)),
@@ -525,9 +585,8 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
     let Session::Picking {
         shots,
         selection,
-        marks,
-        tool,
-        swatch,
+        mode,
+        annotations,
         ..
     } = &desktop.session
     else {
@@ -551,15 +610,11 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
             _ => Cursor::Crosshair,
         })
         .pixels(&frame.pixels)
+        .on_key_preview(key)
         .on_drag(drag);
     match selection.rectangle(&frame.shot) {
         Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => {
-            let draft = match selection {
-                Selection::Marking { draft, .. } => Some(draft),
-                _ => None,
-            };
-            let shape = mark_shape(&frame.shot, rect, marks.iter().chain(draft));
-            reveal(root, &frame.shot, rect, selection, shape, *tool, *swatch)
+            reveal(root, &frame.shot, rect, selection, *mode, annotations)
         }
         _ => root.child(
             el().key("shade")
@@ -624,9 +679,8 @@ fn reveal(
     shot: &Shot,
     rect: Rect,
     selection: &Selection,
-    shape: Shape,
-    tool: Option<Tool>,
-    swatch: Swatch,
+    mode: Mode,
+    annotations: &Annotations,
 ) -> El {
     let logical = |px: u32| (f64::from(px) / shot.scale) as f32;
     let (x1, y1) = (logical(rect.min.0), logical(rect.min.1));
@@ -636,7 +690,7 @@ fn reveal(
         selection,
         Selection::Selected { .. } | Selection::Marking { .. }
     )
-    .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh)));
+    .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh), mode));
     for (key, x, y, w, h) in [
         ("top", 0.0, 0.0, sw, y1),
         ("bottom", 0.0, y2, sw, sh - y2),
@@ -645,14 +699,21 @@ fn reveal(
     ] {
         root = root.child(el().key(key).absolute(x, y).size(w, h).fill(shade()));
     }
-    if !shape.is_empty() {
-        root = root.child(
-            canvas(shape)
-                .key("marks")
-                .absolute(x1, y1)
-                .size(x2 - x1, y2 - y1)
-                .clip_rounded(0.0),
-        );
+    if mode == Mode::Screenshot {
+        let draft = match selection {
+            Selection::Marking { draft, .. } => Some(draft),
+            _ => None,
+        };
+        let shape = mark_shape(shot, rect, annotations.marks.iter().chain(draft));
+        if !shape.is_empty() {
+            root = root.child(
+                canvas(shape)
+                    .key("marks")
+                    .absolute(x1, y1)
+                    .size(x2 - x1, y2 - y1)
+                    .clip_rounded(0.0),
+            );
+        }
     }
     let stroke = logical(1);
     let (w, h) = rect.size();
@@ -687,11 +748,11 @@ fn reveal(
                         .color(Color::WHITE),
                 ),
         );
-    if tool.is_none() && !matches!(selection, Selection::Drawing { .. }) {
+    if annotations.tool.is_none() && !matches!(selection, Selection::Drawing { .. }) {
         root = handles(root, shot, rect, [x1, y1, x2, y2], (sw, sh));
     }
     if let Some(toolbar) = toolbar {
-        root = root.child(toolbar.view(tool, swatch));
+        root = root.child(toolbar.view(annotations.tool, annotations.swatch));
     }
     root
 }
@@ -749,9 +810,7 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     let Session::Picking {
         shots,
         selection,
-        marks,
-        tool,
-        swatch,
+        annotations,
         ..
     } = &mut desktop.session
     else {
@@ -762,7 +821,9 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     };
     let [x, y] = drag.window_point();
     let cursor = frame.shot.to_pixels((x, y));
-    if let Some(tool) = *tool {
+    if let Some(tool) = annotations.tool
+        && matches!(selection, Selection::Selected { display: owner, .. } | Selection::Marking { display: owner, .. } if *owner == display)
+    {
         match (drag.phase, &mut *selection) {
             (
                 Phase::Down,
@@ -774,7 +835,7 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
                 *selection = Selection::Marking {
                     display,
                     rect: *rect,
-                    draft: Mark::start(tool, *swatch, cursor),
+                    draft: Mark::start(tool, annotations.swatch, cursor),
                 };
             }
             (
@@ -804,7 +865,7 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
                 {
                     draft.extend(cursor);
                     if draft.is_visible() {
-                        marks.push(draft);
+                        annotations.add(draft);
                     }
                 }
             }
@@ -900,7 +961,8 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
         _ => return,
     };
     if selection.display() != previous_display {
-        marks.clear();
+        annotations.marks.clear();
+        annotations.redo.clear();
     }
     tx.instant();
     if let Some(other) = desktop
@@ -912,135 +974,106 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Command {
-    Cancel,
-    Copy,
-    Save,
-    Record,
-    Tool(Tool),
-    CycleColor,
-    Undo,
-    Nudge(Grab, (i32, i32)),
-}
-
-const ARROWS: [(Key, &str, &str, (i32, i32)); 4] = [
-    (Key::Left, "left", "shift+left", (-1, 0)),
-    (Key::Right, "right", "shift+right", (1, 0)),
-    (Key::Up, "up", "shift+up", (0, -1)),
-    (Key::Down, "down", "shift+down", (0, 1)),
-];
-
-impl Command {
-    fn arrow(delta: (i32, i32), shift: bool) -> Self {
-        let grab = if !shift {
-            Grab::Move
-        } else if delta.0 != 0 {
-            Grab::Resize(Edges::Right)
-        } else {
-            Grab::Resize(Edges::Bottom)
-        };
-        Self::Nudge(grab, delta)
-    }
-}
-
 impl Desktop {
-    fn register_commands(&self) -> Vec<rune::ShortcutId> {
-        let Some(app) = &self.app else {
-            return Vec::new();
-        };
-        [
-            ("escape", Command::Cancel),
-            ("enter", Command::Copy),
-            ("ctrl+c", Command::Copy),
-            ("ctrl+s", Command::Save),
-            ("r", Command::Record),
-            ("ctrl+z", Command::Undo),
-        ]
-        .into_iter()
-        .chain(ARROWS.into_iter().flat_map(|(_, plain, shifted, delta)| {
-            [
-                (plain, Command::arrow(delta, false)),
-                (shifted, Command::arrow(delta, true)),
-            ]
-        }))
-        .filter_map(|(chord, command)| {
-            match app.register_shortcut(chord.parse().expect("valid shortcut"), move |state, tx| {
-                state.borrow_mut().command(command, tx);
-            }) {
-                Ok(id) => Some(id),
-                Err(error) => {
-                    crate::log::log!("Aperture {chord} registration failed: {error}");
-                    None
-                }
-            }
-        })
-        .collect()
+    fn command(&mut self, command: Command, tx: &mut Tx) {
+        self.command_with(command, tx, Self::start_recording);
     }
 
-    fn command(&mut self, command: Command, tx: &mut Tx) {
-        if matches!(command, Command::Cancel) {
-            self.release_picker();
-            self.show_next_notice();
-            return;
-        }
+    fn command_with(
+        &mut self,
+        command: Command,
+        tx: &mut Tx,
+        record: impl FnOnce(&mut Self, Region, Rect, Format),
+    ) {
         let Session::Picking {
             shots,
-            selection: Selection::Selected { display, rect },
-            marks,
-            tool,
-            swatch,
+            selection,
+            mode,
+            annotations,
             ..
         } = &mut self.session
         else {
             return;
         };
-        let Some(frame) = shots.iter().find(|frame| frame.shot.display == *display) else {
-            return;
+        let command = match command {
+            Command::Primary => mode.primary(),
+            Command::CycleMode { backwards } => Command::SetMode(mode.cycle(backwards)),
+            Command::Copy | Command::Save if *mode != Mode::Screenshot => return,
+            command => command,
         };
         match command {
-            Command::Tool(chosen) => *tool = (*tool != Some(chosen)).then_some(chosen),
-            Command::CycleColor => *swatch = swatch.next(),
-            Command::Undo => {
-                marks.pop();
-            }
-            Command::Nudge(grab, delta) => {
-                if tool.is_some() {
-                    return;
+            Command::SetMode(chosen) => {
+                *mode = chosen;
+                if chosen != Mode::Screenshot {
+                    annotations.tool = None;
+                    selection.cancel_mark();
                 }
-                *rect = rect.adjusted(grab, delta, frame.shot.size_px);
             }
-            Command::Copy | Command::Save => {
-                let region = Region::new(&frame.shot, *rect);
-                let Some((w, h, rgba)) = frame.render_crop(*rect, marks) else {
-                    let action = if matches!(command, Command::Save) {
-                        "Save"
-                    } else {
-                        "Copy"
-                    };
-                    crate::log::log!(
-                        "Aperture {} failed: could not crop the selection",
-                        action.to_lowercase()
-                    );
-                    self.release_picker();
-                    self.show_notice(region, Notice::Failed(format!("{action} failed").into()));
+            Command::Tool(chosen) => {
+                *mode = Mode::Screenshot;
+                annotations.tool = (annotations.tool != Some(chosen)).then_some(chosen);
+                selection.cancel_mark();
+            }
+            Command::SetColor(color) => annotations.swatch = color,
+            Command::CycleColor => annotations.swatch = annotations.swatch.next(),
+            Command::Undo => annotations.undo(),
+            Command::Redo => annotations.redo(),
+            Command::Escape if annotations.tool.take().is_some() => selection.cancel_mark(),
+            Command::Close | Command::Escape => {
+                self.release_picker();
+                self.show_next_notice();
+                return;
+            }
+            Command::Nudge(..) | Command::Copy | Command::Save | Command::Record(_) => {
+                let Selection::Selected { display, rect } = selection else {
                     return;
                 };
-                self.export(command, region, (w, h), rgba, tx);
-                return;
+                let Some(frame) = shots.iter().find(|frame| frame.shot.display == *display) else {
+                    return;
+                };
+                match command {
+                    Command::Nudge(grab, delta) if annotations.tool.is_none() => {
+                        *rect = rect.adjusted(grab, delta, frame.shot.size_px);
+                    }
+                    Command::Nudge(..) => return,
+                    Command::Copy | Command::Save => {
+                        let region = Region::new(&frame.shot, *rect);
+                        let Some((w, h, rgba)) = frame.render_crop(*rect, &annotations.marks)
+                        else {
+                            let action = if command == Command::Save {
+                                "Save"
+                            } else {
+                                "Copy"
+                            };
+                            crate::log::log!(
+                                "Aperture {} failed: could not crop the selection",
+                                action.to_lowercase()
+                            );
+                            self.release_picker();
+                            self.show_notice(
+                                region,
+                                Notice::Failed(format!("{action} failed").into()),
+                            );
+                            return;
+                        };
+                        self.export(command, region, (w, h), rgba, tx);
+                        return;
+                    }
+                    Command::Record(format) => {
+                        let rect = *rect;
+                        let region = Region::new(&frame.shot, rect);
+                        record(self, region, rect, format);
+                        return;
+                    }
+                    _ => unreachable!(),
+                }
             }
-            Command::Record => {
-                let rect = *rect;
-                let region = Region::new(&frame.shot, rect);
-                self.start_recording(region, rect);
-                return;
-            }
-            Command::Cancel => unreachable!(),
+            Command::Primary | Command::CycleMode { .. } => unreachable!(),
         }
         if let Some(surface) = self
             .surfaces
             .iter()
-            .find(|surface| surface.display == *display)
+            .find(|surface| Some(surface.display) == selection.display())
         {
             surface.overlay.update(|_, tx| tx.instant());
         }
@@ -1104,60 +1137,42 @@ impl Desktop {
     }
 }
 
-pub fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
-    if !matches!(picker.desktop.borrow().session, Session::Picking { .. }) {
-        return false;
-    }
-    let command = match &event.key {
-        Key::Escape => Command::Cancel,
-        Key::Enter
-            if !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift) =>
-        {
-            Command::Copy
-        }
-        Key::Command('c') if !event.mods.shift && !event.mods.alt => Command::Copy,
-        Key::Command('s') if !event.mods.shift && !event.mods.alt => Command::Save,
-        Key::Command('z') if !event.mods.shift && !event.mods.alt => Command::Undo,
-        Key::Text(key)
-            if key.eq_ignore_ascii_case("r")
-                && !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift) =>
-        {
-            Command::Record
-        }
-        _ if !(event.mods.cmd || event.mods.ctrl || event.mods.alt) => {
-            let Some((_, _, _, delta)) = ARROWS.into_iter().find(|(key, ..)| *key == event.key)
-            else {
-                return false;
-            };
-            Command::arrow(delta, event.mods.shift)
-        }
-        _ => return false,
-    };
-    picker.command(command);
-    true
-}
-
-impl Picker {
-    fn command(&self, command: Command) {
-        if let Some(app) = &self.desktop.borrow().app {
-            app.update(move |state, tx| state.borrow_mut().command(command, tx));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use rune::accesskit::{Role, Toggled};
+    use rune::{Env, Key, KeyEvent, Runtime};
+
     use super::*;
+
+    fn runtime(mut picker: Picker, init: impl FnOnce(&mut Picker)) -> Runtime<Picker> {
+        init(&mut picker);
+        let mut rt = Runtime::new(
+            picker,
+            view,
+            (SCENE_SIZE.0 as f32, SCENE_SIZE.1 as f32),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        rt
+    }
+
+    fn run(rt: &mut Runtime<Picker>, command: Command) {
+        rt.update(|picker, tx| picker.desktop.borrow_mut().command(command, tx));
+        rt.frame(1.0);
+    }
+
     #[test]
-    fn undo_restores_only_the_last_mark_from_the_same_frozen_frame() {
-        let mut picker = Picker::default();
-        sample_annotated(&mut picker);
-        let mut desktop = picker.desktop.borrow_mut();
-        let render = |desktop: &Desktop, with_marks| {
+    fn undo_redo_and_new_marks_change_the_exported_pixels() {
+        let mut rt = runtime(Picker::default(), sample_annotated);
+        let render = |rt: &Runtime<Picker>, with_marks| {
+            let desktop = rt.state.desktop.borrow();
             let Session::Picking {
                 shots,
                 selection,
-                marks,
+                annotations,
                 ..
             } = &desktop.session
             else {
@@ -1166,24 +1181,121 @@ mod tests {
             let frame = &shots[0];
             let rect = selection.rectangle(&frame.shot).unwrap();
             let (w, _, rgba) = frame
-                .render_crop(rect, if with_marks { marks } else { &[] })
+                .render_crop(rect, if with_marks { &annotations.marks } else { &[] })
                 .unwrap();
-            [(162, 150), (307, 180), (318, 217), (175, 257)].map(|(x, y)| {
+            [(162, 150), (307, 180), (318, 217), (175, 257), (350, 270)].map(|(x, y)| {
                 let offset = ((y - rect.min.1) * w + x - rect.min.0) as usize * 4;
                 let pixel: [u8; 4] = rgba[offset..offset + 4].try_into().unwrap();
                 pixel
             })
         };
-        let unmarked = render(&desktop, false);
-        let original = render(&desktop, true);
-        for (background, marked) in unmarked.into_iter().zip(original) {
+        let unmarked = render(&rt, false);
+        let original = render(&rt, true);
+        for (background, marked) in unmarked.into_iter().zip(original).take(4) {
             assert_ne!(background, marked);
         }
 
-        desktop.command(Command::Undo, &mut Tx::default());
-        assert_eq!(
-            render(&desktop, true),
-            [original[0], original[1], original[2], unmarked[3]]
-        );
+        run(&mut rt, Command::Undo);
+        let undone = [
+            original[0],
+            original[1],
+            original[2],
+            unmarked[3],
+            unmarked[4],
+        ];
+        assert_eq!(render(&rt, true), undone);
+        run(&mut rt, Command::Redo);
+        assert_eq!(render(&rt, true), original);
+
+        run(&mut rt, Command::Undo);
+        run(&mut rt, Command::SetColor(Swatch::Green));
+        rt.pointer_down(340.0, 270.0);
+        rt.pointer_move(350.0, 270.0);
+        rt.pointer_up(360.0, 270.0);
+        rt.frame(1.0);
+        run(&mut rt, Command::Redo);
+        let with_new_mark = render(&rt, true);
+        assert_eq!(&with_new_mark[..4], &undone[..4]);
+        assert_eq!(with_new_mark[4], [63, 214, 110, 255]);
+    }
+
+    #[test]
+    fn escape_drops_the_tool_before_closing_the_picker() {
+        let mut rt = runtime(Picker::default(), |picker| sample(picker, None));
+        run(&mut rt, Command::Tool(Tool::Pen));
+        run(&mut rt, Command::Escape);
+        assert!(rt.find("picker").is_some());
+        run(&mut rt, Command::Escape);
+        assert!(rt.find("picker").is_none());
+    }
+
+    #[test]
+    fn switching_modes_updates_the_toolbar_and_preserves_marks() {
+        let mut rt = runtime(Picker::default(), sample_annotated);
+        for (cmd, label, screenshot) in [
+            (Command::SetMode(Mode::Screenshot), "Screenshot", true),
+            (Command::CycleMode { backwards: false }, "GIF", false),
+            (Command::CycleMode { backwards: false }, "Video", false),
+            (Command::CycleMode { backwards: true }, "GIF", false),
+            (Command::Tool(Tool::Pen), "Screenshot", true),
+        ] {
+            run(&mut rt, cmd);
+            let tree = rt.accessibility_tree();
+            let checked: Vec<_> = tree
+                .nodes
+                .iter()
+                .filter(|(_, node)| {
+                    node.role() == Role::RadioButton && node.toggled() == Some(Toggled::True)
+                })
+                .filter_map(|(_, node)| node.label())
+                .collect();
+            assert_eq!(checked, [label]);
+            for control in [
+                "Pen", "Line", "Arrow", "Box", "Color", "Undo", "Copy", "Save",
+            ] {
+                assert_eq!(rt.find(control).is_some(), screenshot, "{label}: {control}");
+            }
+            assert_eq!(rt.find("marks").is_some(), screenshot, "{label}");
+            assert_eq!(rt.find("Record").is_some(), !screenshot, "{label}");
+            assert!(rt.find("Close").is_some());
+        }
+    }
+
+    #[test]
+    fn enter_copies_or_dispatches_the_selected_region_to_the_right_recorder() {
+        let rect = Rect::between((80, 84), (300, 244));
+        for (mode, expected) in [
+            (Mode::Screenshot, None),
+            (Mode::Gif, Some(Format::Gif)),
+            (Mode::Video, Some(Format::Mp4)),
+        ] {
+            let mut picker = Picker::default();
+            sample(&mut picker, Some(rect));
+            let mut desktop = picker.desktop.borrow_mut();
+            let tx = &mut Tx::default();
+            desktop.command(Command::SetMode(mode), tx);
+            assert!(matches!(desktop.session, Session::Picking { .. }));
+            if expected.is_some() {
+                desktop.command(Command::Copy, tx);
+                desktop.command(Command::Save, tx);
+                assert!(matches!(desktop.session, Session::Picking { .. }));
+            }
+            let enter = keys::resolve(
+                &KeyEvent {
+                    key: Key::Enter,
+                    mods: Default::default(),
+                },
+                tx,
+            )
+            .unwrap();
+            let mut started = None;
+            desktop.command_with(enter, tx, |_, _, picked, format| {
+                started = Some((picked, format))
+            });
+            assert_eq!(started, expected.map(|format| (rect, format)));
+            if expected.is_none() {
+                assert!(matches!(desktop.session, Session::Idle));
+            }
+        }
     }
 }
