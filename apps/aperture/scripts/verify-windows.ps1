@@ -9,6 +9,7 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
 }
 
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -TypeDefinition @"
@@ -67,6 +68,7 @@ public static class ApertureTest {
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint size, Input[] input, int stride);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("psapi.dll", SetLastError = true)] static extern bool GetProcessMemoryInfo(IntPtr process, ref Memory memory, uint size);
 
     public static void UsePhysicalCoordinates() {
@@ -139,6 +141,16 @@ public static class ApertureTest {
         if (!GetProcessMemoryInfo(process, ref memory, memory.Size))
             throw new Win32Exception();
         return memory.PrivateWorkingSet.ToUInt64();
+    }
+
+    public static void CheckFrame(byte[] pixels, int[] colors, HashSet<int> seen) {
+        for (int offset = 0; offset < pixels.Length; offset += 4) {
+            if (pixels[offset + 3] == 0) continue;
+            int color = BitConverter.ToInt32(pixels, offset);
+            if (Array.IndexOf(colors, color) < 0)
+                throw new InvalidOperationException("Unexpected GIF pixel #" + color.ToString("X8") + " at pixel " + offset / 4 + ".");
+            seen.Add(color);
+        }
     }
 
     public static void Chord(params ushort[] keys) {
@@ -345,21 +357,25 @@ function Assert-Hidden {
     Wait-For 'all overlays to hide' { @([ApertureTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
+function Get-DisplayScale {
+    $pattern = "Aperture froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
+    $frozen = [regex]::Match((Read-AppLog), $pattern)
+    if (!$frozen.Success) { throw 'The selected display scale was missing from the Aperture log.' }
+    [double]::Parse($frozen.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+}
+
 function Click-Toolbar(
-    [ValidateSet('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close')]
+    [ValidateSet('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')]
     [string]$Button,
     [int]$Edge = ($y + $height),
     [switch]$Above,
     [switch]$Padding
 ) {
-    $pattern = "Aperture froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
-    $frozen = [regex]::Match((Read-AppLog), $pattern)
-    if (!$frozen.Success) { throw 'The selected display scale was missing from the Aperture log.' }
-    $scale = [double]::Parse($frozen.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+    $scale = Get-DisplayScale
     $buttonSize = 30
     $barPadding = 4
     $gap = 8
-    $buttons = @('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close')
+    $buttons = @('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')
     $barWidth = $buttons.Count * $buttonSize + 2 * $barPadding
     $barHeight = $buttonSize + 2 * $barPadding
     $barLeft = [Math]::Max($display.Left, $x + $width - $barWidth * $scale)
@@ -520,6 +536,109 @@ function Check-Close([string]$Label, [scriptblock]$Action) {
         throw "$Label changed the clipboard."
     }
     Write-Output "${Label}: all overlays hidden, clipboard unchanged"
+}
+
+function Assert-RecordingFrames([string]$Path, [int]$Width, [int]$Height, [array]$Colors) {
+    $data = [IO.File]::ReadAllBytes($Path)
+    $gifWidth = [BitConverter]::ToUInt16($data, 6)
+    $gifHeight = [BitConverter]::ToUInt16($data, 8)
+    if ($gifWidth -ne $Width -or $gifHeight -ne $Height) {
+        throw "GIF dimensions were ${gifWidth}x${gifHeight}. Expected ${Width}x${Height} physical pixels."
+    }
+    $stream = [IO.MemoryStream]::new($data)
+    try {
+        $gif = [Windows.Media.Imaging.GifBitmapDecoder]::new($stream, 'PreservePixelFormat', 'OnLoad')
+        if ($gif.Frames.Count -lt 2) { throw 'Expected more than one GIF frame.' }
+        $seen = [Collections.Generic.HashSet[int]]::new()
+        [int[]]$palette = @($Colors | ForEach-Object { $_.ToArgb() })
+        foreach ($frame in $gif.Frames) {
+            $image = [Windows.Media.Imaging.FormatConvertedBitmap]::new($frame, [Windows.Media.PixelFormats]::Bgra32, $null, 0)
+            $stride = $image.PixelWidth * 4
+            $pixels = [byte[]]::new($stride * $image.PixelHeight)
+            $image.CopyPixels($pixels, $stride, 0)
+            [ApertureTest]::CheckFrame($pixels, $palette, $seen)
+        }
+        if ($seen.Count -ne $Colors.Count) { throw 'The GIF did not show both fixture colors.' }
+        Write-Output "GIF: ${gifWidth}x${gifHeight} physical pixels, $($gif.Frames.Count) frames, only fixture colors in every frame"
+    } finally {
+        $stream.Dispose()
+    }
+}
+
+function Check-Recording {
+    $display = $primary
+    $x = $display.Left + 120
+    $y = $display.Top + 100
+    $existing = @(Get-ChildItem -LiteralPath $screenshots -File -Filter '*.gif*' | ForEach-Object FullName)
+    $newGifs = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif' | Where-Object FullName -NotIn $existing }
+    $newParts = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif.part' | Where-Object FullName -NotIn $existing }
+    $colors = @([Drawing.Color]::FromArgb(25, 76, 112), [Drawing.Color]::FromArgb(39, 124, 87))
+    $fixture = [Windows.Forms.Form]::new()
+    try {
+        $fixture.StartPosition = 'Manual'
+        $fixture.FormBorderStyle = 'None'
+        $fixture.ShowInTaskbar = $false
+        $fixture.TopMost = $true
+        $fixture.Bounds = $display
+        $fixture.BackColor = $colors[0]
+        $fixture.Show()
+        Click-At $x $y
+        [Windows.Forms.Application]::DoEvents()
+        $foreground = [ApertureTest]::GetForegroundWindow()
+        if ($foreground -ne $fixture.Handle) { throw 'The recording fixture did not take the foreground.' }
+
+        Start-Picker
+        $scale = Get-DisplayScale
+        # Leave too little space above and below the drag for the recording pill.
+        $left = $display.Left + 32
+        $right = [Math]::Min($display.Right - 32, $left + [int][Math]::Ceiling(330 * $scale))
+        $top = $display.Top + 2
+        $bottom = $display.Bottom - 2
+        Drag-Selection $left $top $right $bottom
+        [ApertureTest]::Mouse(($left - 12), $y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+        [ApertureTest]::Chord(@(0x52))
+        Wait-For 'the active GIF part file' { @(& $newParts).Count -eq 1 }
+        Wait-For 'the foreground to return to the recording fixture' {
+            [Windows.Forms.Application]::DoEvents()
+            [ApertureTest]::GetForegroundWindow() -eq $foreground
+        }
+        Write-Output 'GIF recording: the pre-picker window regained the foreground'
+
+        for ($i = 0; $i -lt 8; $i++) {
+            $fixture.BackColor = $colors[$i % $colors.Count]
+            $fixture.Update()
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 250
+        }
+        $clipboard = [ApertureTest]::GetClipboardSequenceNumber()
+        [ApertureTest]::Chord($hotkey)
+        Wait-For 'the GIF save and clipboard write' {
+            @(& $newGifs).Count -eq 1 -and [ApertureTest]::GetClipboardSequenceNumber() -ne $clipboard
+        }
+        $gif = & $newGifs
+        $files = [Windows.Forms.Clipboard]::GetFileDropList()
+        if (!$files.Contains($gif.FullName)) { throw "The clipboard file drop list did not contain $($gif.FullName)." }
+        if (@(& $newParts).Count -ne 0) { throw 'A GIF part file remained after stop.' }
+        Assert-RecordingFrames $gif.FullName ($right - $left) ($bottom - $top) $colors
+        Write-Output 'GIF stop hotkey: the saved GIF was on the clipboard as a file and no part file remained'
+        Assert-Hidden
+
+        Start-Picker
+        Drag-Selection
+        Click-Toolbar Record
+        Wait-For 'the second active GIF part file' { @(& $newParts).Count -eq 1 }
+        $pillLeft = [Math]::Max($display.Left, $x + $width - 260 * $scale)
+        Click-At ([int][Math]::Round($pillLeft + 222 * $scale)) ([int][Math]::Round($y + $height + 27 * $scale))
+        Assert-Hidden
+        $remaining = @(& $newGifs)
+        if ($remaining.Count -ne 1 -or $remaining[0].FullName -ne $gif.FullName -or @(& $newParts).Count -ne 0) {
+            throw 'Discard left a new GIF or part file.'
+        }
+        Write-Output 'GIF Discard: no new GIF or part file remained'
+    } finally {
+        $fixture.Dispose()
+        & $newGifs | Remove-Item
+    }
 }
 
 [ApertureTest]::UsePhysicalCoordinates()
@@ -685,6 +804,7 @@ try {
     }
     Check-Close 'Toolbar Close' { Click-Toolbar Close }
     Check-Annotations
+    Check-Recording
 
     Start-Picker
     [ApertureTest]::Chord(@(0x1B))

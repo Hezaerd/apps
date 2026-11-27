@@ -1,6 +1,6 @@
 # <img src="assets/brand/aperture-logo.png" width="280" alt="Aperture">
 
-Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Aperture copies or saves that region.
+Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Aperture can copy it, save it, or record it as a GIF.
 
 ## Install it
 
@@ -17,9 +17,14 @@ To remove Aperture, uninstall it from **Settings > Apps**.
 5. Choose an action from the toolbar beside the selection. Copied and saved screenshots include the marks inside the selection.
 	- Click **Copy** or press `Enter` or `Ctrl+C` to copy the region to the clipboard.
 	- Click **Save** or press `Ctrl+S` to save the region as a PNG file in `%USERPROFILE%\Pictures\aperture`.
+	- Click **Record** or press `R` to unfreeze the screens and start recording the region. The GIF skips any marks you drew.
 	- Click **Close** or press `Escape` to close the picker without copying.
 
-Right-click the tray icon and choose **Open screenshots folder** to find your saved PNGs. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
+While you record, keep using your apps as usual. The pill beside the region shows the elapsed time and file size. Click **Stop**, press either capture hotkey, or click the tray icon to finish. Aperture also stops at 60 seconds. Click **Discard** to delete the recording.
+
+Aperture saves the GIF in the screenshots folder and copies it to your clipboard as a file. Paste it into Explorer or a chat app that accepts files. Click the **Copied** pill to select the GIF in Explorer.
+
+Right-click the tray icon and choose **Open screenshots folder** to find your saved PNGs and GIFs. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
 
 Run `aperture.exe --quit` to close a running Aperture.
 
@@ -63,7 +68,7 @@ The installer is `dist/aperture-<version>-setup.exe`.
 
 ## Check it on the desktop
 
-`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. Then it checks that the clipboard image and the saved PNG match the dragged rectangle. It also rebinds a hotkey through **Settings**, with its preferences in a temporary folder, and prints the hotkey latency and the private working set of the process.
+`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and cleans up after **Discard**. The script rebinds a hotkey through **Settings**, with its preferences in a temporary folder, and prints the hotkey latency and the private working set of the process.
 
 ```powershell
 powershell.exe -STA -File scripts/verify-windows.ps1
@@ -80,4 +85,4 @@ cargo build --release --features tooling
 target/release/aperture.exe --scene selected --snap target/selected.png
 ```
 
-The scenes are `picking`, `selected`, `selected-bottom`, and `annotated`. The `selected-bottom` scene shows the toolbar above the selection. The `annotated` scene shows all four marks with Pen active.
+The scenes are `picking`, `selected`, `selected-bottom`, `annotated`, `recording`, and `recorded`. The `selected-bottom` scene shows the toolbar above the selection. The `annotated` scene shows all four marks with Pen active. The `recording` scene shows the border and controls, and `recorded` shows the **Copied** pill.
