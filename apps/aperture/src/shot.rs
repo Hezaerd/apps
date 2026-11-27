@@ -27,6 +27,44 @@ pub struct Rect {
     pub max: Point,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Edges {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Grab {
+    Move,
+    Resize(Edges),
+}
+
+impl Grab {
+    pub const GRID: [[Self; 3]; 3] = [
+        [
+            Self::Resize(Edges::TopLeft),
+            Self::Resize(Edges::Top),
+            Self::Resize(Edges::TopRight),
+        ],
+        [
+            Self::Resize(Edges::Left),
+            Self::Move,
+            Self::Resize(Edges::Right),
+        ],
+        [
+            Self::Resize(Edges::BottomLeft),
+            Self::Resize(Edges::Bottom),
+            Self::Resize(Edges::BottomRight),
+        ],
+    ];
+}
+
 impl Rect {
     pub fn between(a: Point, b: Point) -> Self {
         Self {
@@ -37,6 +75,66 @@ impl Rect {
 
     pub fn size(self) -> Point {
         (self.max.0 - self.min.0, self.max.1 - self.min.1)
+    }
+
+    pub fn grab_at(self, (x, y): Point, slop: u32) -> Option<Grab> {
+        let band = |cuts: [i64; 4], point: u32| {
+            let point = i64::from(point);
+            cuts.windows(2)
+                .position(|bounds| (bounds[0]..bounds[1]).contains(&point))
+        };
+        let (columns, rows) = self.grab_bands(slop);
+        Some(Grab::GRID[band(rows, y)?][band(columns, x)?])
+    }
+
+    pub fn grab_bands(self, slop: u32) -> ([i64; 4], [i64; 4]) {
+        let cuts = |min: u32, max: u32| {
+            let (min, max, slop) = (i64::from(min), i64::from(max), i64::from(slop));
+            let split = (min + max) / 2 + 1;
+            [
+                min - slop,
+                (min + slop + 1).min(split),
+                (max - slop).max(split),
+                max + slop + 1,
+            ]
+        };
+        (cuts(self.min.0, self.max.0), cuts(self.min.1, self.max.1))
+    }
+
+    pub fn adjusted(self, grab: Grab, delta: (i32, i32), frame: Point) -> Self {
+        self.try_adjusted(grab, delta, frame).unwrap_or(self)
+    }
+
+    pub fn try_adjusted(self, grab: Grab, (dx, dy): (i32, i32), (w, h): Point) -> Option<Self> {
+        let shift = |value: u32, delta: i32, limit: u32| {
+            (i64::from(value) + i64::from(delta)).clamp(0, i64::from(limit)) as u32
+        };
+        let rect = match grab {
+            Grab::Move => {
+                let (width, height) = self.size();
+                let x = shift(self.min.0, dx, w.checked_sub(width)?);
+                let y = shift(self.min.1, dy, h.checked_sub(height)?);
+                Self::between((x, y), (x + width, y + height))
+            }
+            Grab::Resize(edges) => {
+                use Edges::*;
+                let (mut left, mut top) = self.min;
+                let (mut right, mut bottom) = self.max;
+                match edges {
+                    TopLeft | Left | BottomLeft => left = shift(left, dx, w),
+                    TopRight | Right | BottomRight => right = shift(right, dx, w),
+                    _ => {}
+                }
+                match edges {
+                    TopLeft | Top | TopRight => top = shift(top, dy, h),
+                    BottomLeft | Bottom | BottomRight => bottom = shift(bottom, dy, h),
+                    _ => {}
+                }
+                Self::between((left, top), (right, bottom))
+            }
+        };
+        let (width, height) = rect.size();
+        (width > 0 && height > 0).then_some(rect)
     }
 }
 
@@ -111,5 +209,54 @@ mod tests {
             (3, 2, [&rgba[24..36], &rgba[44..56]].concat())
         );
         assert_eq!(shot.to_pixels((-0.8, 100.0)), (0, 4));
+    }
+
+    #[test]
+    fn grabs_resolve_to_corners_edges_and_interior() {
+        let rect = Rect::between((15, 20), (45, 50));
+        let adjust_at = |point| {
+            rect.grab_at(point, 6)
+                .map(|grab| rect.adjusted(grab, (2, 3), (60, 70)))
+        };
+        assert_eq!(adjust_at((10, 25)), Some(Rect::between((17, 23), (45, 50))));
+        assert_eq!(adjust_at((10, 35)), Some(Rect::between((17, 20), (45, 50))));
+        assert_eq!(adjust_at((30, 35)), Some(Rect::between((17, 23), (47, 53))));
+        assert_eq!(adjust_at((8, 35)), None);
+    }
+
+    #[test]
+    fn move_clamps_at_all_frame_edges() {
+        let rect = Rect::between((10, 15), (30, 35));
+        for (delta, min, max) in [
+            ((-30, 0), (0, 15), (20, 35)),
+            ((30, 0), (30, 15), (50, 35)),
+            ((0, -30), (10, 0), (30, 20)),
+            ((0, 50), (10, 40), (30, 60)),
+        ] {
+            assert_eq!(
+                rect.adjusted(Grab::Move, delta, (50, 60)),
+                Rect::between(min, max)
+            );
+        }
+    }
+
+    #[test]
+    fn resize_flips_clamps_and_keeps_nonempty_rectangles() {
+        let rect = Rect::between((10, 15), (30, 35));
+        let corner = Grab::Resize(Edges::TopLeft);
+        assert_eq!(
+            rect.adjusted(corner, (25, 30), (50, 60)),
+            Rect::between((30, 35), (35, 45))
+        );
+        assert_eq!(
+            rect.adjusted(corner, (-30, -30), (50, 60)),
+            Rect::between((0, 0), (30, 35))
+        );
+        assert_eq!(
+            rect.adjusted(Grab::Resize(Edges::BottomRight), (30, 30), (50, 60)),
+            Rect::between((10, 15), (50, 60))
+        );
+        assert_eq!(rect.adjusted(corner, (20, 30), (50, 60)), rect);
+        assert_eq!(rect.adjusted(corner, (25, 20), (50, 60)), rect);
     }
 }

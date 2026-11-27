@@ -7,7 +7,7 @@ use rune::{
 };
 
 use crate::io::{capture, save_png};
-use crate::shot::{Display, Point, Rect, Shot, crop};
+use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
 
 pub type State = Rc<RefCell<Desktop>>;
 
@@ -57,7 +57,7 @@ impl FrozenShot {
 #[derive(Clone, Copy)]
 enum Selection {
     None,
-    Dragging {
+    Drawing {
         display: Display,
         anchor: Point,
         cursor: Point,
@@ -66,19 +66,60 @@ enum Selection {
         display: Display,
         rect: Rect,
     },
+    Adjusting {
+        display: Display,
+        from: Rect,
+        grab: Grab,
+        start: Point,
+        cursor: Point,
+    },
 }
 
 impl Selection {
-    fn rectangle(self) -> Option<(Display, Rect)> {
+    fn display(self) -> Option<Display> {
         match self {
             Self::None => None,
-            Self::Dragging {
-                display,
-                anchor,
-                cursor,
-            } => Some((display, Rect::between(anchor, cursor))),
-            Self::Selected { display, rect } => Some((display, rect)),
+            Self::Drawing { display, .. }
+            | Self::Selected { display, .. }
+            | Self::Adjusting { display, .. } => Some(display),
         }
+    }
+
+    fn rectangle(self, shot: &Shot) -> Option<Rect> {
+        if self.display() != Some(shot.display) {
+            return None;
+        }
+        match self {
+            Self::None => None,
+            Self::Drawing { anchor, cursor, .. } => Some(Rect::between(anchor, cursor)),
+            Self::Selected { rect, .. } => Some(rect),
+            Self::Adjusting {
+                from,
+                grab,
+                start,
+                cursor,
+                ..
+            } => Some(from.adjusted(grab, offset(start, cursor), shot.size_px)),
+        }
+    }
+}
+
+fn hit_slop(shot: &Shot) -> u32 {
+    (6.0 * shot.scale).round() as u32
+}
+
+fn offset(start: Point, end: Point) -> (i32, i32) {
+    (end.0 as i32 - start.0 as i32, end.1 as i32 - start.1 as i32)
+}
+
+fn grab_cursor(grab: Grab) -> Cursor {
+    use Edges::*;
+    match grab {
+        Grab::Move => Cursor::Move,
+        Grab::Resize(Left | Right) => Cursor::ResizeEw,
+        Grab::Resize(Top | Bottom) => Cursor::ResizeNs,
+        Grab::Resize(TopLeft | BottomRight) => Cursor::ResizeNwse,
+        Grab::Resize(TopRight | BottomLeft) => Cursor::ResizeNesw,
     }
 }
 
@@ -214,15 +255,21 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         .w_full()
         .h_full()
         .hit()
-        .cursor(Cursor::Crosshair)
+        .cursor(match *selection {
+            Selection::Adjusting { display, grab, .. } if display == picker.display => {
+                grab_cursor(grab)
+            }
+            _ => Cursor::Crosshair,
+        })
         .pixels(&frame.pixels)
         .on_drag(drag);
-    match selection.rectangle() {
-        Some((display, rect))
-            if display == picker.display && rect.size().0 > 0 && rect.size().1 > 0 =>
-        {
-            reveal(root, &frame.shot, rect)
-        }
+    match selection.rectangle(&frame.shot) {
+        Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => reveal(
+            root,
+            &frame.shot,
+            rect,
+            !matches!(selection, Selection::Drawing { .. }),
+        ),
         _ => root.child(
             el().key("shade")
                 .w_full()
@@ -237,7 +284,7 @@ fn shade() -> Color {
     Color::BLACK.alpha(0.52)
 }
 
-fn reveal(mut root: El, shot: &Shot, rect: Rect) -> El {
+fn reveal(mut root: El, shot: &Shot, rect: Rect, editable: bool) -> El {
     let logical = |px: u32| (f64::from(px) / shot.scale) as f32;
     let (x1, y1) = (logical(rect.min.0), logical(rect.min.1));
     let (x2, y2) = (logical(rect.max.0), logical(rect.max.1));
@@ -260,25 +307,67 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect) -> El {
     } else {
         (y2 + 6.0).min(sh - label_h)
     };
-    root.child(
-        el().key("selection")
-            .absolute(x1, y1)
-            .size(x2 - x1, y2 - y1)
-            .outline(stroke, 0.0, Color::WHITE),
-    )
-    .child(
-        el().key("dimensions")
-            .absolute(label_x, label_y)
-            .size(label_w, label_h)
-            .center()
-            .radius(5.0)
-            .fill(Color::BLACK.alpha(0.86))
-            .child(
-                text(format!("{w} \u{00d7} {h} px"))
-                    .font(rune::tok::type_::LABEL)
-                    .color(Color::WHITE),
-            ),
-    )
+    root = root
+        .child(
+            el().key("selection")
+                .absolute(x1, y1)
+                .size(x2 - x1, y2 - y1)
+                .outline(stroke, 0.0, Color::WHITE),
+        )
+        .child(
+            el().key("dimensions")
+                .absolute(label_x, label_y)
+                .size(label_w, label_h)
+                .center()
+                .radius(5.0)
+                .fill(Color::BLACK.alpha(0.86))
+                .child(
+                    text(format!("{w} \u{00d7} {h} px"))
+                        .font(rune::tok::type_::LABEL)
+                        .color(Color::WHITE),
+                ),
+        );
+    if !editable {
+        return root;
+    }
+
+    let handle_x = [x1, (x1 + x2) / 2.0, x2];
+    let handle_y = [y1, (y1 + y2) / 2.0, y2];
+    let handle = 6.0_f32.min(sw).min(sh);
+    let (columns, rows) = rect.grab_bands(hit_slop(shot));
+    let logical_cut = |cut: i64, limit: f32| {
+        let rounding_boundary_px = cut as f64 - 0.5;
+        ((rounding_boundary_px / shot.scale) as f32).clamp(0.0, limit)
+    };
+    let columns = columns.map(|cut| logical_cut(cut, sw));
+    let rows = rows.map(|cut| logical_cut(cut, sh));
+    for (row, grabs) in Grab::GRID.into_iter().enumerate() {
+        let height = rows[row + 1] - rows[row];
+        for (col, grab) in grabs.into_iter().enumerate() {
+            if matches!(grab, Grab::Resize(_)) {
+                let x = (handle_x[col] - handle / 2.0).clamp(0.0, sw - handle);
+                let y = (handle_y[row] - handle / 2.0).clamp(0.0, sh - handle);
+                root = root.child(
+                    el().key(format!("handle-{row}-{col}"))
+                        .absolute(x, y)
+                        .size(handle, handle)
+                        .fill(Color::WHITE)
+                        .border(stroke, Color::BLACK),
+                );
+            }
+            let width = columns[col + 1] - columns[col];
+            if width > 0.0 && height > 0.0 {
+                root = root.child(
+                    el().key(format!("grab-{row}-{col}"))
+                        .absolute(columns[col], rows[row])
+                        .size(width, height)
+                        .hit()
+                        .cursor(grab_cursor(grab)),
+                );
+            }
+        }
+    }
+    root
 }
 
 fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
@@ -295,28 +384,46 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     };
     let [x, y] = drag.window_point();
     let cursor = frame.shot.to_pixels((x, y));
-    let previous_display = selection.rectangle().map(|(display, _)| display);
+    let previous_display = selection.display();
     *selection = match (drag.phase, *selection) {
-        (Phase::Down, _) => Selection::Dragging {
-            display,
-            anchor: cursor,
-            cursor,
-        },
+        (Phase::Down, current) => {
+            let grab = match current {
+                Selection::Selected {
+                    display: owner,
+                    rect,
+                } if owner == display => {
+                    rect.grab_at(cursor, hit_slop(&frame.shot))
+                        .map(|grab| Selection::Adjusting {
+                            display,
+                            from: rect,
+                            grab,
+                            start: cursor,
+                            cursor,
+                        })
+                }
+                _ => None,
+            };
+            grab.unwrap_or(Selection::Drawing {
+                display,
+                anchor: cursor,
+                cursor,
+            })
+        }
         (
             Phase::Move,
-            Selection::Dragging {
+            Selection::Drawing {
                 display: owner,
                 anchor,
                 ..
             },
-        ) if owner == display => Selection::Dragging {
+        ) if owner == display => Selection::Drawing {
             display,
             anchor,
             cursor,
         },
         (
             Phase::Up,
-            Selection::Dragging {
+            Selection::Drawing {
                 display: owner,
                 anchor,
                 ..
@@ -327,6 +434,38 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
                 Selection::None
             } else {
                 Selection::Selected { display, rect }
+            }
+        }
+        (
+            Phase::Move | Phase::Up,
+            Selection::Adjusting {
+                display: owner,
+                from,
+                grab,
+                start,
+                cursor: last,
+            },
+        ) if owner == display => {
+            let next = from.try_adjusted(grab, offset(start, cursor), frame.shot.size_px);
+            if drag.phase == Phase::Up {
+                let rect = if drag.cancelled() {
+                    from
+                } else {
+                    next.unwrap_or_else(|| {
+                        from.adjusted(grab, offset(start, last), frame.shot.size_px)
+                    })
+                };
+                Selection::Selected { display, rect }
+            } else if next.is_some() {
+                Selection::Adjusting {
+                    display,
+                    from,
+                    grab,
+                    start,
+                    cursor,
+                }
+            } else {
+                return;
             }
         }
         _ => return,
@@ -346,6 +485,27 @@ enum Command {
     Cancel,
     Copy,
     Save,
+    Nudge(Grab, (i32, i32)),
+}
+
+const ARROWS: [(Key, &str, &str, (i32, i32)); 4] = [
+    (Key::Left, "left", "shift+left", (-1, 0)),
+    (Key::Right, "right", "shift+right", (1, 0)),
+    (Key::Up, "up", "shift+up", (0, -1)),
+    (Key::Down, "down", "shift+down", (0, 1)),
+];
+
+impl Command {
+    fn arrow(delta: (i32, i32), shift: bool) -> Self {
+        let grab = if !shift {
+            Grab::Move
+        } else if delta.0 != 0 {
+            Grab::Resize(Edges::Right)
+        } else {
+            Grab::Resize(Edges::Bottom)
+        };
+        Self::Nudge(grab, delta)
+    }
 }
 
 impl Desktop {
@@ -360,6 +520,12 @@ impl Desktop {
             ("ctrl+s", Command::Save),
         ]
         .into_iter()
+        .chain(ARROWS.into_iter().flat_map(|(_, plain, shifted, delta)| {
+            [
+                (plain, Command::arrow(delta, false)),
+                (shifted, Command::arrow(delta, true)),
+            ]
+        }))
         .filter_map(|(chord, command)| {
             match app.register_shortcut(chord.parse().expect("valid shortcut"), move |state, tx| {
                 state.borrow_mut().command(command, tx);
@@ -383,13 +549,24 @@ impl Desktop {
             shots,
             selection: Selection::Selected { display, rect },
             ..
-        } = &self.session
+        } = &mut self.session
         else {
             return;
         };
         let Some(frame) = shots.iter().find(|frame| frame.shot.display == *display) else {
             return;
         };
+        if let Command::Nudge(grab, delta) = command {
+            *rect = rect.adjusted(grab, delta, frame.shot.size_px);
+            if let Some(surface) = self
+                .surfaces
+                .iter()
+                .find(|surface| surface.display == *display)
+            {
+                surface.overlay.update(|_, tx| tx.instant());
+            }
+            return;
+        }
         let Some((w, h, rgba)) = frame
             .pixels
             .with_rgba(|_, _, rgba| crop(&frame.shot, rgba, *rect))
@@ -429,6 +606,13 @@ pub fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
         }
         Key::Command('c') if !event.mods.shift && !event.mods.alt => Command::Copy,
         Key::Command('s') if !event.mods.shift && !event.mods.alt => Command::Save,
+        _ if !(event.mods.cmd || event.mods.ctrl || event.mods.alt) => {
+            let Some((_, _, _, delta)) = ARROWS.into_iter().find(|(key, ..)| *key == event.key)
+            else {
+                return false;
+            };
+            Command::arrow(delta, event.mods.shift)
+        }
         _ => return false,
     };
     if let Some(app) = &picker.desktop.borrow().app {

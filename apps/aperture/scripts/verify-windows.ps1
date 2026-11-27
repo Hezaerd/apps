@@ -94,7 +94,7 @@ public static class GlintTest {
     public static void Chord(params ushort[] keys) {
         var events = new Input[keys.Length * 2];
         for (int i = 0; i < keys.Length; i++) {
-            uint flags = keys[i] == 0x2C ? 1u : 0u;
+            uint flags = keys[i] == 0x2C || (keys[i] >= 0x25 && keys[i] <= 0x28) ? 1u : 0u;
             events[i] = new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = keys[i], Flags = flags } } };
             events[events.Length - i - 1] = new Input { Type = 1, Data = new InputData { Key = new KeyInput { Key = keys[i], Flags = flags | 2u } } };
         }
@@ -161,14 +161,19 @@ function Start-Picker {
     $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
 }
 
-function Drag-Selection {
-    [GlintTest]::Mouse($x, $y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
+function Drag-Selection(
+    [int]$FromX = $x,
+    [int]$FromY = $y,
+    [int]$ToX = ($x + $width),
+    [int]$ToY = ($y + $height)
+) {
+    [GlintTest]::Mouse($FromX, $FromY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
     try {
         Start-Sleep -Milliseconds 90
-        [GlintTest]::Mouse(($x + $width), ($y + $height), $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+        [GlintTest]::Mouse($ToX, $ToY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
         Start-Sleep -Milliseconds 75
     } finally {
-        [GlintTest]::Mouse(($x + $width), ($y + $height), $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
+        [GlintTest]::Mouse($ToX, $ToY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
     }
     Start-Sleep -Milliseconds 150
     $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
@@ -178,9 +183,15 @@ function Assert-Hidden {
     Wait-For 'all overlays to hide' { @([GlintTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
-function Check-Copy([string]$Label, [uint16[]]$Keys) {
+function Check-Copy(
+    [string]$Label,
+    [uint16[]]$Keys,
+    [int]$ExpectedWidth = $width,
+    [int]$ExpectedHeight = $height,
+    [scriptblock]$Select = { Drag-Selection }
+) {
     Start-Picker
-    Drag-Selection
+    & $Select
     $before = [GlintTest]::GetClipboardSequenceNumber()
     $logStart = (Read-AppLog).Length
     [GlintTest]::Chord($Keys)
@@ -191,8 +202,8 @@ function Check-Copy([string]$Label, [uint16[]]$Keys) {
     $image = [Windows.Forms.Clipboard]::GetImage()
     if (!$image) { throw "$Label did not copy an image." }
     try {
-        if ($image.Width -ne $width -or $image.Height -ne $height) {
-            throw "$Label copied $($image.Width)x$($image.Height). Expected ${width}x${height}."
+        if ($image.Width -ne $ExpectedWidth -or $image.Height -ne $ExpectedHeight) {
+            throw "$Label copied $($image.Width)x$($image.Height). Expected ${ExpectedWidth}x${ExpectedHeight}."
         }
         Write-Output "$Label clipboard image: $($image.Width)x$($image.Height) physical pixels"
     } finally {
@@ -239,6 +250,28 @@ try {
         $y = $secondary.Top + 100
     }
     Check-Copy 'Ctrl+C' @(0x11, 0x43)
+
+    Check-Copy 'Ctrl+C after resize and move' @(0x11, 0x43) ($width + 32) ($height + 21) {
+        Drag-Selection
+        $right = $x + $width
+        $bottom = $y + $height
+        Drag-Selection $right $bottom ($right + 27) ($bottom + 18)
+        Drag-Selection ($x + 60) ($y + 50) ($x + 91) ($y + 73)
+        $movedRight = $right + 27 + 31
+        $movedBottom = $bottom + 18 + 23
+        Drag-Selection $movedRight $movedBottom ($movedRight + 5) ($movedBottom + 3)
+    }
+    Check-Copy 'Ctrl+C after arrow nudge and growth' @(0x11, 0x43) ($width + 2) $height {
+        $right = $primary.Right - 1
+        $top = $primary.Top + 100
+        Drag-Selection ($right - $width) $top $right ($top + $height)
+        [GlintTest]::Chord(@(0x10, 0x27))
+        Start-Sleep -Milliseconds 100
+        [GlintTest]::Chord(@(0x25))
+        Start-Sleep -Milliseconds 100
+        [GlintTest]::Chord(@(0x10, 0x27))
+        Start-Sleep -Milliseconds 100
+    }
 
     Start-Picker
     Drag-Selection
