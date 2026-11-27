@@ -83,7 +83,8 @@ impl Desktop {
         self.show_recorded(region, gif);
     }
 
-    fn discard_recording(&mut self) {
+    /// Drops the recording and its part file. Also runs when Aperture quits.
+    pub(crate) fn discard_recording(&mut self) {
         if !matches!(self.session, Session::Recording { .. }) {
             return;
         }

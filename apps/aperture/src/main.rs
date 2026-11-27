@@ -213,7 +213,8 @@ fn main() {
             picker::idle_view,
         ))
         .windowless()
-        .allow_unmodified_shortcuts();
+        .allow_unmodified_shortcuts()
+        .on_quit(|state, _| state.borrow_mut().discard_recording());
         let (settings_window, _) = app.window(settings::window(state.clone()));
         for monitor in displays {
             let (Some(id), Some(NativeDisplayId::Windows(native))) =

@@ -823,9 +823,16 @@ try {
     $returned = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
+    $parts = { @(Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif.part') }
+    $existing = (& $parts).Count
+    Start-Picker
+    Drag-Selection
+    Click-Toolbar Record
+    Wait-For 'the GIF part file before Quit' { (& $parts).Count -eq $existing + 1 }
     Select-TrayMenu 5 -AutostartChecked $false
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Aperture successfully.' }
-    Write-Output 'Tray Quit: Aperture exited successfully'
+    if ((& $parts).Count -ne $existing) { throw 'Quit during a recording left a GIF part file.' }
+    Write-Output 'Tray Quit during a recording: Aperture exited successfully and no part file remained'
     Write-Output (Read-AppLog).Trim()
     if ($KeepPng) { $pngs | ForEach-Object { Write-Output "Saved PNG kept at $_" } }
 } catch {
