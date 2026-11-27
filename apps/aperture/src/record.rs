@@ -182,14 +182,19 @@ fn delta_frame(size: Point, previous: Option<&[u8]>, rgba: &[u8]) -> Option<Fram
     let mut buffer = vec![TRANSPARENT; width as usize * height as usize];
     let mut palette = vec![0; 3];
     let mut indices = HashMap::new();
+    let mut run = None;
     for (index, rgb) in changed() {
-        if let Some(&color) = indices.get(&rgb) {
+        if let Some((_, color)) = run.filter(|&(last, _)| last == rgb) {
             buffer[index] = color;
+        } else if let Some(&color) = indices.get(&rgb) {
+            buffer[index] = color;
+            run = Some((rgb, color));
         } else if palette.len() < 256 * 3 {
             let color = (palette.len() / 3) as u8;
             palette.extend_from_slice(&rgb);
             indices.insert(rgb, color);
             buffer[index] = color;
+            run = Some((rgb, color));
         } else {
             let pixels: Vec<u8> = changed()
                 .flat_map(|(_, [r, g, b])| [r, g, b, 255])
