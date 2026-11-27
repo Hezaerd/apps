@@ -160,6 +160,7 @@ impl Desktop {
         if remaining.is_zero() {
             self.dismiss_notice();
             self.show_next_notice();
+            self.finish_deferred_relaunch();
             None
         } else {
             Some(remaining)
@@ -316,7 +317,9 @@ impl Pill<'_> {
                         }
                     }))
                     .child(button("Discard", 68.0, |picker, _| {
-                        picker.desktop.borrow_mut().discard_recording();
+                        let mut desktop = picker.desktop.borrow_mut();
+                        desktop.discard_recording();
+                        desktop.finish_deferred_relaunch();
                     }))
             }
             Self::Notice(notice) => {

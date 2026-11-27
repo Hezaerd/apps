@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod annotate;
+mod display;
 mod hotkey;
 mod io;
 mod log;
@@ -10,6 +11,7 @@ mod settings;
 mod shot;
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::process::Command;
 use std::ptr::null;
 
 use picker::{Picker, State, Surface};
@@ -19,12 +21,12 @@ use rune::{
     TraySpec, WindowSpec,
 };
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, WAIT_ABANDONED, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, GetLastError,
+    WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, OpenMutexW,
-    SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, OpenMutexW, OpenProcess,
+    PROCESS_SYNCHRONIZE, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
 use windows_sys::core::{PCWSTR, w};
 use winshell::Autostart;
@@ -33,6 +35,42 @@ const AUTOSTART: Autostart = Autostart::new("Aperture");
 const INSTANCE_MUTEX: PCWSTR = w!("Local\\Hezaerd.Aperture");
 const QUIT_EVENT: PCWSTR = w!("Local\\Hezaerd.Aperture.Quit");
 const PREFS: &str = "Aperture";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Launch {
+    Normal,
+    Quit,
+    Handoff { pid: u32, capture: bool },
+}
+
+impl Launch {
+    fn parse(mut args: impl Iterator<Item = impl AsRef<str>>) -> Result<Self, &'static str> {
+        match args.next().as_ref().map(AsRef::as_ref) {
+            Some("--quit") => {
+                if args.next().is_none() {
+                    Ok(Self::Quit)
+                } else {
+                    Err("usage: aperture.exe --quit")
+                }
+            }
+            Some("--handoff") => {
+                let pid = args
+                    .next()
+                    .and_then(|arg| arg.as_ref().parse::<u32>().ok())
+                    .filter(|&pid| pid != 0)
+                    .ok_or("usage: aperture.exe --handoff <pid> [--capture]")?;
+                let capture = match args.next().as_ref().map(AsRef::as_ref) {
+                    None => false,
+                    Some("--capture") if args.next().is_none() => true,
+                    _ => return Err("usage: aperture.exe --handoff <pid> [--capture]"),
+                };
+                Ok(Self::Handoff { pid, capture })
+            }
+            Some("--capture") => Err("--capture requires --handoff <pid>"),
+            _ => Ok(Self::Normal),
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum TrayAction {
@@ -139,19 +177,65 @@ fn request_quit() -> std::io::Result<()> {
     }
 }
 
+fn wait_for_handoff(pid: u32) -> std::io::Result<()> {
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if process.is_null() {
+        return match unsafe { GetLastError() } {
+            ERROR_INVALID_PARAMETER => Ok(()),
+            status => Err(std::io::Error::from_raw_os_error(status as i32)),
+        };
+    }
+    let process = unsafe { OwnedHandle::from_raw_handle(process) };
+    match unsafe { WaitForSingleObject(process.as_raw_handle(), 10_000) } {
+        WAIT_OBJECT_0 => Ok(()),
+        WAIT_TIMEOUT => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("Aperture process {pid} did not exit within 10 seconds"),
+        )),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+fn spawn_handoff(capture: bool) -> std::io::Result<()> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg("--handoff").arg(std::process::id().to_string());
+    if capture {
+        command.arg("--capture");
+    }
+    command.spawn()?;
+    Ok(())
+}
+
 fn tray_icon() -> TrayIcon {
     let pixels: &[u8; 32 * 32 * 4] = include_bytes!("../assets/brand/aperture-32.rgba");
     TrayIcon::rgba(32, 32, pixels.to_vec())
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--quit") {
-        if let Err(error) = request_quit() {
-            crate::log::log!("Aperture could not quit: {error}");
+    let launch = match Launch::parse(std::env::args().skip(1)) {
+        Ok(launch) => launch,
+        Err(error) => {
+            crate::log::log!("Aperture: {error}");
             std::process::exit(1);
         }
-        return;
-    }
+    };
+    let capture = match launch {
+        Launch::Normal => false,
+        Launch::Quit => {
+            if let Err(error) = request_quit() {
+                crate::log::log!("Aperture could not quit: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        Launch::Handoff { pid, capture } => {
+            if let Err(error) = wait_for_handoff(pid) {
+                crate::log::log!("Aperture could not take over from {pid}: {error}");
+                std::process::exit(1);
+            }
+            capture
+        }
+    };
 
     let instance = if rune::is_headless() {
         None
@@ -170,6 +254,9 @@ fn main() {
     };
 
     let _logger = log::start();
+    if let Launch::Handoff { pid, .. } = launch {
+        crate::log::log!("Aperture took over from {pid}");
+    }
     let quit_event = if instance.is_some() {
         let event = unsafe { CreateEventW(null(), 0, 0, QUIT_EVENT) };
         if event.is_null() {
@@ -276,6 +363,7 @@ fn main() {
             );
             state.borrow_mut().surfaces.push(Surface {
                 display,
+                origin_px: monitor.position,
                 size_px: monitor.size,
                 scale,
                 overlay,
@@ -298,9 +386,16 @@ fn main() {
         }
         state.borrow_mut().app = Some(handle.clone());
         let startup = handle.clone();
+        let positions = state
+            .borrow()
+            .surfaces
+            .iter()
+            .map(|surface| surface.origin_px)
+            .collect();
+        display::watch(handle.clone(), positions);
 
         app = app.init(move || state);
-        handle.update(move |state, _| {
+        handle.update(move |state, tx| {
             let tooltip = {
                 let mut desktop = state.borrow_mut();
                 desktop.bind_saved_hotkeys();
@@ -337,7 +432,60 @@ fn main() {
                 }
                 Err(error) => crate::log::log!("Aperture tray failed: {error}"),
             }
+            if capture {
+                hotkey::capture(state, tx);
+            }
         });
         vec![WindowSpec::from_app("aperture", app).boxed()]
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Launch;
+
+    #[test]
+    fn parses_launch_and_leaves_rune_flags_for_rune() {
+        for (args, expected) in [
+            (&[][..], Launch::Normal),
+            (
+                &["--scene", "picking", "--snap", "shot.png"],
+                Launch::Normal,
+            ),
+            (&["--quit"], Launch::Quit),
+            (
+                &["--handoff", "123"],
+                Launch::Handoff {
+                    pid: 123,
+                    capture: false,
+                },
+            ),
+            (
+                &["--handoff", "123", "--capture"],
+                Launch::Handoff {
+                    pid: 123,
+                    capture: true,
+                },
+            ),
+        ] {
+            assert_eq!(Launch::parse(args.iter()), Ok(expected), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_handoffs_and_quit_arguments() {
+        for args in [
+            &["--handoff"][..],
+            &["--handoff", "0"],
+            &["--handoff", "-1"],
+            &["--handoff", "4294967296"],
+            &["--handoff", "abc"],
+            &["--handoff", "123", "--quit"],
+            &["--handoff", "123", "--capture", "--capture"],
+            &["--capture"],
+            &["--quit", "--capture"],
+        ] {
+            assert!(Launch::parse(args.iter()).is_err(), "{args:?}");
+        }
+    }
 }

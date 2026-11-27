@@ -39,6 +39,7 @@ pub struct Picker {
 
 pub struct Surface {
     pub display: Display,
+    pub origin_px: (i32, i32),
     pub size_px: Point,
     pub scale: f64,
     pub overlay: OverlayHandle<Picker>,
@@ -49,6 +50,8 @@ pub struct Surface {
 #[derive(Default)]
 pub struct Desktop {
     session: Session,
+    relaunch_after_recording: Option<DisplayChange>,
+    relaunching: bool,
     pending_notices: VecDeque<(Region, Notice)>,
     pub surfaces: Vec<Surface>,
     pub tray: Option<rune::Tray>,
@@ -77,6 +80,53 @@ enum Session {
         notice: Notice,
         expires: Instant,
     },
+}
+
+#[derive(Clone, Copy, Debug)]
+enum SessionKind {
+    Idle,
+    Picking,
+    Recording,
+    Notice,
+}
+
+impl Session {
+    fn kind(&self) -> SessionKind {
+        match self {
+            Self::Idle => SessionKind::Idle,
+            Self::Picking { .. } => SessionKind::Picking,
+            Self::Recording { .. } => SessionKind::Recording,
+            Self::Notice { .. } => SessionKind::Notice,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum DisplayChange {
+    Notification,
+    CaptureRequested,
+}
+
+impl DisplayChange {
+    fn capture(self) -> bool {
+        matches!(self, Self::CaptureRequested)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Relaunch {
+    Now { capture: bool, cancel_picker: bool },
+    AfterRecording,
+}
+
+fn relaunch_for(session: SessionKind, change: DisplayChange) -> Relaunch {
+    match session {
+        SessionKind::Recording => Relaunch::AfterRecording,
+        SessionKind::Idle | SessionKind::Picking | SessionKind::Notice => Relaunch::Now {
+            capture: change.capture(),
+            cancel_picker: matches!(session, SessionKind::Picking),
+        },
+    }
 }
 
 enum Notice {
@@ -185,15 +235,73 @@ fn grab_cursor(grab: Grab) -> Cursor {
 
 impl Desktop {
     pub fn capture_action(&mut self, tx: &mut Tx) {
+        if self.relaunching {
+            return;
+        }
         match self.session {
             Session::Idle => self.begin(),
             Session::Picking { .. } => {}
             Session::Recording { .. } => self.stop_recording(tx),
             Session::Notice { .. } => {
+                if self.relaunch_after_recording.is_some() {
+                    self.relaunch_after_recording = Some(DisplayChange::CaptureRequested);
+                    return;
+                }
                 self.dismiss_notice();
                 self.begin();
             }
         }
+    }
+
+    pub fn displays_changed(&mut self) {
+        if self.relaunch_after_recording.is_none() {
+            self.handle_display_change(DisplayChange::Notification);
+        }
+    }
+
+    fn handle_display_change(&mut self, change: DisplayChange) -> bool {
+        match relaunch_for(self.session.kind(), change) {
+            Relaunch::Now {
+                capture,
+                cancel_picker,
+            } => {
+                if cancel_picker {
+                    self.release_picker();
+                }
+                self.relaunch(capture)
+            }
+            Relaunch::AfterRecording => {
+                self.relaunch_after_recording = Some(change);
+                true
+            }
+        }
+    }
+
+    fn finish_deferred_relaunch(&mut self) {
+        if matches!(self.session, Session::Idle)
+            && let Some(change) = self.relaunch_after_recording.take()
+            && !self.handle_display_change(change)
+            && change.capture()
+        {
+            self.capture_failed();
+        }
+    }
+
+    fn relaunch(&mut self, capture: bool) -> bool {
+        if self.relaunching {
+            return true;
+        }
+        let Some(app) = &self.app else {
+            return false;
+        };
+        if let Err(error) = crate::spawn_handoff(capture) {
+            crate::log::log!("Aperture could not relaunch after a display change: {error}");
+            return false;
+        }
+        self.relaunching = true;
+        crate::log::log!("Aperture displays changed; relaunching");
+        app.quit();
+        true
     }
 
     fn begin(&mut self) {
@@ -210,16 +318,18 @@ impl Desktop {
         if shots.is_empty()
             || shots.len() != self.surfaces.len()
             || shots.iter().any(|(shot, _)| {
-                !self
-                    .surfaces
-                    .iter()
-                    .any(|surface| surface.display == shot.display)
+                !self.surfaces.iter().any(|surface| {
+                    surface.display == shot.display
+                        && surface.origin_px == shot.origin_px
+                        && surface.size_px == shot.size_px
+                        && surface.scale as f32 == shot.scale as f32
+                })
             })
         {
-            crate::log::log!(
-                "Aperture display topology changed. Restart Aperture to pick on the new displays."
-            );
-            self.capture_failed();
+            crate::log::log!("Aperture frozen displays no longer match the picker");
+            if !self.handle_display_change(DisplayChange::CaptureRequested) {
+                self.capture_failed();
+            }
             return;
         }
         for (shot, _) in &shots {
@@ -296,6 +406,40 @@ impl Desktop {
             surface.overlay.hide();
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod relaunch_tests {
+    use super::{DisplayChange, Relaunch, SessionKind, relaunch_for};
+
+    #[test]
+    fn decides_when_to_relaunch_for_every_session_and_change() {
+        for (session, cancel_picker) in [
+            (SessionKind::Idle, false),
+            (SessionKind::Picking, true),
+            (SessionKind::Notice, false),
+        ] {
+            for (change, capture) in [
+                (DisplayChange::Notification, false),
+                (DisplayChange::CaptureRequested, true),
+            ] {
+                assert_eq!(
+                    relaunch_for(session, change),
+                    Relaunch::Now {
+                        capture,
+                        cancel_picker
+                    },
+                    "{session:?} on {change:?}"
+                );
+            }
+        }
+        for change in [DisplayChange::Notification, DisplayChange::CaptureRequested] {
+            assert_eq!(
+                relaunch_for(SessionKind::Recording, change),
+                Relaunch::AfterRecording
+            );
+        }
     }
 }
 

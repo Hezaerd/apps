@@ -2,6 +2,8 @@
 
 Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Aperture can copy it, save it, or record it as a GIF.
 
+Aperture follows display changes automatically.
+
 ## Install it
 
 Download and run `aperture-<version>-setup.exe` from the [Releases page](https://github.com/Hezaerd/aperture/releases). Setup installs Aperture for your Windows account without an administrator prompt.

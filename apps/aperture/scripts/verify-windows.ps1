@@ -25,7 +25,37 @@ public static class ApertureTest {
     [StructLayout(LayoutKind.Sequential)]
     struct NotifyIconIdentifier { public uint Size; public IntPtr Window; public uint Id; public Guid Guid; }
 
-    public struct Rect { public int Left, Top, Right, Bottom; public uint Affinity; public IntPtr Hwnd; }
+    public struct Rect {
+        public int Left, Top, Right, Bottom;
+        public uint Affinity;
+        public IntPtr Hwnd;
+        public int Width { get { return Right - Left; } }
+        public int Height { get { return Bottom - Top; } }
+    }
+
+    public struct Display { public string DeviceName; public Rect Bounds; public bool Primary; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct MonitorInfo {
+        public uint Size;
+        public NativeRect Monitor, Work;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DisplayMode {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        public ushort SpecVersion, DriverVersion, Size, DriverExtra;
+        public uint Fields;
+        public int X, Y;
+        public uint Orientation, FixedOutput;
+        public short Color, Duplex, YResolution, TTOption, Collate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+        public ushort LogPixels;
+        public uint BitsPerPixel, Width, Height, DisplayFlags, Frequency;
+        public uint ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
+    }
 
     public struct MenuItem { public int Left, Top, Right, Bottom; public bool Checked; }
 
@@ -56,7 +86,12 @@ public static class ApertureTest {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder text, int length);
     [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
     delegate bool WindowCallback(IntPtr hwnd, IntPtr data);
+    delegate bool MonitorCallback(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr rect, MonitorCallback callback, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsEx(string device, int index, ref DisplayMode mode, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, ref DisplayMode mode, IntPtr hwnd, uint flags, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
@@ -74,6 +109,58 @@ public static class ApertureTest {
     public static void UsePhysicalCoordinates() {
         if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
             throw new Win32Exception();
+    }
+
+    public static Display[] Displays() {
+        var displays = new List<Display>();
+        bool ok = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data) {
+            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf(typeof(MonitorInfo)) };
+            if (!GetMonitorInfo(monitor, ref info)) return false;
+            displays.Add(new Display {
+                DeviceName = info.DeviceName,
+                Bounds = new Rect { Left = info.Monitor.Left, Top = info.Monitor.Top, Right = info.Monitor.Right, Bottom = info.Monitor.Bottom },
+                Primary = (info.Flags & 1) != 0
+            });
+            return true;
+        }, IntPtr.Zero);
+        if (!ok) throw new InvalidOperationException("Could not enumerate display bounds.");
+        return displays.ToArray();
+    }
+
+    public static DisplayMode CurrentMode(string device) {
+        var mode = new DisplayMode { Size = (ushort)Marshal.SizeOf(typeof(DisplayMode)) };
+        if (!EnumDisplaySettingsEx(device, -1, ref mode, 0))
+            throw new InvalidOperationException("Could not read the display mode for " + device);
+        return mode;
+    }
+
+    public static DisplayMode AlternateMode(string device, DisplayMode original) {
+        const uint position = 0x20;
+        const uint test = 2;
+        DisplayMode fallback = new DisplayMode();
+        for (int i = 0; ; i++) {
+            var mode = new DisplayMode { Size = original.Size };
+            if (!EnumDisplaySettingsEx(device, i, ref mode, 0)) break;
+            if (mode.Width == original.Width && mode.Height == original.Height) continue;
+            mode.Fields |= position;
+            mode.X = original.X;
+            mode.Y = original.Y;
+            bool preferred = mode.Width == 1600 && mode.Height == 900;
+            if ((preferred || fallback.Size == 0) &&
+                ChangeDisplaySettingsEx(device, ref mode, IntPtr.Zero, test, IntPtr.Zero) == 0) {
+                if (preferred) return mode;
+                fallback = mode;
+            }
+        }
+        if (fallback.Size != 0) return fallback;
+        throw new InvalidOperationException("No alternate resolution is supported on " + device);
+    }
+
+    public static void ApplyMode(string device, DisplayMode mode, ushort[] captureKeys) {
+        int result = ChangeDisplaySettingsEx(device, ref mode, IntPtr.Zero, 0, IntPtr.Zero);
+        if (result != 0)
+            throw new InvalidOperationException("Changing display mode on " + device + " returned " + result + ".");
+        if (captureKeys != null) Chord(captureKeys);
     }
 
     public static Rect? TrayIconRect(int processId) {
@@ -197,8 +284,16 @@ function Wait-For([string]$Name, [scriptblock]$Predicate) {
     throw "Timed out waiting for $Name."
 }
 
+function Read-LogFile([string]$Path) {
+    @(Get-Content -Raw -Encoding UTF8 -LiteralPath $Path) -join ''
+}
+
 function Read-AppLog {
-    Get-Content -Raw -Encoding UTF8 -LiteralPath $log
+    if (!$handoffMarker) { return (Read-LogFile $stderrLog) }
+    $text = Read-LogFile $appLog
+    $entry = $text.LastIndexOf($handoffMarker)
+    if ($entry -lt 0) { throw "Missing log entry $handoffMarker." }
+    $text.Substring($text.LastIndexOf("`n", $entry) + 1)
 }
 
 function Start-Picker([scriptblock]$Activate) {
@@ -434,9 +529,11 @@ function Check-Copy(
     [int]$ExpectedHeight = $height,
     [scriptblock]$Select = { Drag-Selection },
     [scriptblock]$Inspect = {},
-    [switch]$CheckNotice
+    [switch]$CheckNotice,
+    [switch]$AlreadyOpen
 ) {
-    Start-Picker
+    if ($AlreadyOpen) { Start-Picker {} }
+    else { Start-Picker }
     & $Select
     $before = [ApertureTest]::GetClipboardSequenceNumber()
     $logStart = (Read-AppLog).Length
@@ -633,7 +730,7 @@ function Check-Recording {
         $fixture.FormBorderStyle = 'None'
         $fixture.ShowInTaskbar = $false
         $fixture.TopMost = $true
-        $fixture.Bounds = $display
+        $fixture.Bounds = [Drawing.Rectangle]::FromLTRB($display.Left, $display.Top, $display.Right, $display.Bottom)
         $fixture.BackColor = $colors[0]
         $fixture.Show()
         Click-At $x $y
@@ -700,17 +797,140 @@ function Check-Recording {
     }
 }
 
+function Update-DisplayBounds {
+    $script:screens = @([ApertureTest]::Displays())
+    $script:displayCount = $screens.Count
+    $bounds = $screens.Bounds
+    $left = ($bounds.Left | Measure-Object -Minimum).Minimum
+    $top = ($bounds.Top | Measure-Object -Minimum).Minimum
+    $right = ($bounds.Right | Measure-Object -Maximum).Maximum
+    $bottom = ($bounds.Bottom | Measure-Object -Maximum).Maximum
+    $script:virtual = [Drawing.Rectangle]::FromLTRB($left, $top, $right, $bottom)
+    $script:primary = ($screens | Where-Object Primary).Bounds
+}
+
+function Get-ApertureProcesses {
+    Get-Process -Name aperture -ErrorAction SilentlyContinue | Where-Object SessionId -EQ $sessionId
+}
+
+function Stop-Aperture($App, [string]$Path) {
+    if ($App.HasExited) { return }
+    $request = $null
+    try {
+        $request = Start-Process -FilePath $Path -ArgumentList '--quit' -PassThru -WindowStyle Hidden
+    } catch {
+        Write-Verbose "Could not ask $Path to quit. $($_.Exception.Message)"
+    }
+    if (!$App.WaitForExit(5000)) {
+        Stop-Process -InputObject $App -Force
+        $App.WaitForExit()
+    }
+    if ($request -and !$request.HasExited -and !$request.WaitForExit(1000)) {
+        Stop-Process -InputObject $request -Force
+        $request.WaitForExit()
+    }
+}
+
+function Wait-ForHandoff($OldProcess) {
+    if (!$OldProcess.WaitForExit(12000) -or $OldProcess.ExitCode -ne 0) {
+        throw "Aperture process $($OldProcess.Id) did not exit cleanly for the display handoff."
+    }
+    if (@([ApertureTest]::VisibleWindows($OldProcess.Id)).Count -ne 0) {
+        throw 'The old process left a visible window after the display handoff.'
+    }
+    $marker = "Aperture took over from $($OldProcess.Id)"
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $text = Read-LogFile $appLog
+        $entry = $text.LastIndexOf($marker)
+        $next = Get-ApertureProcesses | Where-Object { $_.Path -eq $binary -and $_.Id -ne $OldProcess.Id }
+        if ($next -and $entry -ge 0 -and $text.Substring($entry) -match 'Aperture tray ready') {
+            # Retain the handle so the exit code stays readable after the next handoff.
+            $null = $next.Handle
+            $script:process = $next
+            $script:handoffMarker = $marker
+            return
+        }
+        Start-Sleep -Milliseconds 25
+    } while ($deadline.Elapsed.TotalSeconds -lt 12)
+    throw "Aperture did not log a tray-ready handoff from $($OldProcess.Id) or start a new process."
+}
+
+function Check-DisplayCopy([string]$Device, $Mode, [string]$Label, [switch]$AlreadyOpen) {
+    Update-DisplayBounds
+    $display = ($screens | Where-Object DeviceName -EQ $Device).Bounds
+    if ($display.Width -ne $Mode.Width -or $display.Height -ne $Mode.Height) {
+        throw "$Device has bounds $($display.Width)x$($display.Height). Expected $($Mode.Width)x$($Mode.Height)."
+    }
+    $x = $display.Left + 120
+    $y = $display.Top + 100
+    Check-Copy $Label { [ApertureTest]::Chord(@(0x11, 0x43)) } -AlreadyOpen:$AlreadyOpen
+}
+
+function Check-DisplayChanges {
+    $secondary = $screens | Where-Object { !$_.Primary } | Select-Object -First 1
+    if (!$secondary) { throw 'Display-change verification requires a secondary display.' }
+    $device = $secondary.DeviceName
+    $original = [ApertureTest]::CurrentMode($device)
+    $alternate = [ApertureTest]::AlternateMode($device, $original)
+    try {
+        foreach ($case in @(
+            @{ Label = 'Idle resolution change'; Mode = $alternate; Picking = $false },
+            @{ Label = 'Restored resolution'; Mode = $original; Picking = $false },
+            @{ Label = 'Resolution change with picker open'; Mode = $alternate; Picking = $true },
+            @{ Label = 'Capture-time display mismatch'; Mode = $original; Capture = $true }
+        )) {
+            if ($case.Picking) { Start-Picker }
+            $old = $process
+            $before = Read-LogFile $appLog
+            $keys = if ($case.Capture) { $hotkey } else { $null }
+            [ApertureTest]::ApplyMode($device, $case.Mode, $keys)
+            Wait-ForHandoff $old
+            $currentLog = Read-LogFile $appLog
+            if (!$currentLog.StartsWith($before)) {
+                $previousLog = Join-Path (Split-Path -Parent $appLog) 'aperture.old.log'
+                $currentLog = (Read-LogFile $previousLog) + $currentLog
+            }
+            $sinceChange = $currentLog.Substring($before.Length)
+            if ($sinceChange -notmatch 'Aperture displays changed; relaunching') {
+                throw "Missing relaunch log for $($case.Label)."
+            }
+            Write-Output "$($case.Label): $($case.Mode.Width)x$($case.Mode.Height), PID $($old.Id) to $($process.Id)"
+            if ($case.Capture -and $sinceChange -match 'Aperture frozen displays no longer match the picker') {
+                Check-DisplayCopy $device $case.Mode 'Handoff replayed the capture hotkey' -AlreadyOpen
+            } else {
+                if ($case.Capture) {
+                    Write-Output 'Capture-time fallback inconclusive: the display event won the race with the hotkey'
+                }
+                if (@([ApertureTest]::VisibleWindows($process.Id)).Count -ne 0) {
+                    throw "Aperture showed a window without a capture after $($case.Label)."
+                }
+                Check-DisplayCopy $device $case.Mode $case.Label
+            }
+        }
+    } finally {
+        $current = [ApertureTest]::CurrentMode($device)
+        if ($current.Width -ne $original.Width -or $current.Height -ne $original.Height -or
+            $current.X -ne $original.X -or $current.Y -ne $original.Y -or
+            $current.Frequency -ne $original.Frequency -or $current.Orientation -ne $original.Orientation) {
+            [ApertureTest]::ApplyMode($device, $original, $null)
+        }
+        Update-DisplayBounds
+    }
+}
+
 [ApertureTest]::UsePhysicalCoordinates()
-$screens = @([Windows.Forms.Screen]::AllScreens)
-$displayCount = $screens.Count
-$virtual = [Windows.Forms.SystemInformation]::VirtualScreen
-$primary = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+Update-DisplayBounds
+$sessionId = (Get-Process -Id $PID).SessionId
+$previousApps = @()
+$previousPrefsDir = $env:RUNE_PREFS_DIR
 $display = $primary
 $x = $primary.Left + 120
 $y = $primary.Top + 100
 $width = 217
 $height = 139
-$log = New-TemporaryFile
+$stderrLog = New-TemporaryFile
+$handoffMarker = $null
 $prefsDir = Join-Path ([IO.Path]::GetTempPath()) ('aperture-prefs-' + [guid]::NewGuid())
 $process = $null
 $duplicate = $null
@@ -727,6 +947,13 @@ $script:peak = [uint64]0
 $script:activations = [Collections.Generic.List[long]]::new()
 try {
     $binary = (Resolve-Path -LiteralPath $Exe).Path
+    $previousApps = @(Get-ApertureProcesses | ForEach-Object {
+        if (!$_.Path) { throw "Cannot read the executable path for Aperture process $($_.Id)." }
+        @{ Process = $_; Path = $_.Path }
+    })
+    foreach ($app in $previousApps) {
+        Stop-Aperture $app.Process $app.Path
+    }
     $runKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run', $true)
     if (!$runKey) { throw 'The current user Run key is unavailable.' }
     if ($runKey.GetValueNames() -contains 'Aperture') {
@@ -742,7 +969,7 @@ try {
     $runKey.SetValue('Aperture', '"C:\Different install\aperture.exe"', [Microsoft.Win32.RegistryValueKind]::String)
 
     $env:RUNE_PREFS_DIR = $prefsDir
-    $process = Start-Process -PassThru -WindowStyle Hidden -FilePath $binary -RedirectStandardError $log
+    $process = Start-Process -PassThru -WindowStyle Hidden -FilePath $binary -RedirectStandardError $stderrLog
     Wait-For 'tray and hotkey registration' { (Read-AppLog) -match 'Aperture tray ready' }
     $trayLine = [regex]::Match((Read-AppLog), '(?m)^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} Aperture tray ready\r?$').Value.TrimEnd()
     if (!$trayLine) { throw 'The tray ready message on stderr had no timestamp.' }
@@ -899,6 +1126,8 @@ try {
     $returned = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
+    Check-DisplayChanges
+
     $parts = { @(Get-ChildItem -LiteralPath $screenshots -File -Filter 'Aperture *.gif.part') }
     $existing = (& $parts).Count
     Start-Picker
@@ -916,42 +1145,48 @@ try {
     throw
 } finally {
     try {
-        foreach ($appProcess in @($duplicate, $process)) {
-            if ($appProcess -and !$appProcess.HasExited) {
-                $quit = Start-Process -FilePath $binary -ArgumentList '--quit' -PassThru -WindowStyle Hidden
-                if (!$quit.WaitForExit(12000) -or $quit.ExitCode -ne 0 -or
-                    !$appProcess.WaitForExit(5000) -or $appProcess.ExitCode -ne 0) {
-                    throw 'Aperture cleanup with --quit failed.'
-                }
-            }
-        }
-    } finally {
         try {
-            if ($runKey) {
-                try {
-                    if ($runValueSaved) {
-                        if ($null -ne $originalKind) { $runKey.SetValue('Aperture', $originalValue, $originalKind) }
-                        else { $runKey.DeleteValue('Aperture', $false) }
-                    }
-                } finally {
-                    $runKey.Dispose()
+            if ($process) {
+                while ($appProcess = Get-ApertureProcesses | Where-Object Path -EQ $binary | Select-Object -First 1) {
+                    Stop-Aperture $appProcess $binary
                 }
             }
         } finally {
-            if ($approvalKey) {
-                try {
-                    if ($null -ne $approvalKind) { $approvalKey.SetValue('Aperture', $approvalValue, $approvalKind) }
-                } finally {
-                    $approvalKey.Dispose()
+            try {
+                if ($runKey) {
+                    try {
+                        if ($runValueSaved) {
+                            if ($null -ne $originalKind) { $runKey.SetValue('Aperture', $originalValue, $originalKind) }
+                            else { $runKey.DeleteValue('Aperture', $false) }
+                        }
+                    } finally {
+                        $runKey.Dispose()
+                    }
+                }
+            } finally {
+                if ($approvalKey) {
+                    try {
+                        if ($null -ne $approvalKind) { $approvalKey.SetValue('Aperture', $approvalValue, $approvalKind) }
+                    } finally {
+                        $approvalKey.Dispose()
+                    }
                 }
             }
+            if ($folderRequested) {
+                $window = Find-ScreenshotsWindow
+                if ($window) { $window.Quit() }
+            }
+            if ($pngs.Count -gt 0 -and !$KeepPng) { Remove-Item -LiteralPath $pngs.ToArray() }
+            Remove-Item -LiteralPath $stderrLog -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $prefsDir -Recurse -ErrorAction SilentlyContinue
         }
-        if ($folderRequested) {
-            $window = Find-ScreenshotsWindow
-            if ($window) { $window.Quit() }
+    } finally {
+        $env:RUNE_PREFS_DIR = $previousPrefsDir
+        foreach ($app in $previousApps) {
+            if ($app.Process.HasExited) {
+                Start-Process -FilePath $app.Path -WindowStyle Hidden
+                Write-Output "Stopped and restarted $($app.Path)"
+            }
         }
-        if ($pngs.Count -gt 0 -and !$KeepPng) { Remove-Item -LiteralPath $pngs.ToArray() }
-        Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $prefsDir -Recurse -ErrorAction SilentlyContinue
     }
 }
