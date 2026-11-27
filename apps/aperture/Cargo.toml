@@ -7,6 +7,8 @@ edition = "2024"
 tooling = ["rune/tooling"]
 
 [dependencies]
+color_quant = "1.1"
+gif = "0.14"
 png = "0.18"
 tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d", default-features = false, features = ["embedded-fonts"] }

@@ -5,6 +5,8 @@ mod autostart;
 mod hotkey;
 mod io;
 mod picker;
+#[allow(dead_code)]
+mod record;
 mod settings;
 mod shot;
 
