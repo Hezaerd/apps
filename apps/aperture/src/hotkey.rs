@@ -1,9 +1,9 @@
 use rune::prefs::Prefs;
 use rune::{Shortcut, ShortcutError, ShortcutId, Tx};
 
+use crate::PREFS;
 use crate::picker::{Desktop, State};
 
-const PREFS: &str = "Aperture";
 /// Aperture holds two capture hotkeys at once. Each slot is saved under its own key.
 pub const SLOTS: [Slot; 2] = [
     Slot {
@@ -61,8 +61,8 @@ impl Binding {
     }
 }
 
-pub fn capture(state: &mut State, _: &mut Tx) {
-    state.borrow_mut().begin();
+pub fn capture(state: &mut State, tx: &mut Tx) {
+    state.borrow_mut().capture_action(tx);
 }
 
 pub fn label(shortcut: &Shortcut) -> String {

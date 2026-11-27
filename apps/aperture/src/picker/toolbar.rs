@@ -51,6 +51,12 @@ static CLOSE: Icon = Icon {
     body: r#"<path d="M4.25 4.25L11.75 11.75M11.75 4.25L4.25 11.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
 
+static RECORD: Icon = Icon {
+    name: "aperture-record",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.75" fill="currentColor"/>"#,
+};
+
 #[derive(Clone, Copy)]
 enum Button {
     Tool(Tool, &'static Icon),
@@ -58,7 +64,7 @@ enum Button {
     Action(Command, &'static Icon),
 }
 
-const BUTTONS: [(&str, Button); 9] = [
+const BUTTONS: [(&str, Button); 10] = [
     ("Pen", Button::Tool(Tool::Pen, &PEN)),
     ("Line", Button::Tool(Tool::Line, &LINE)),
     ("Arrow", Button::Tool(Tool::Arrow, &ARROW)),
@@ -67,6 +73,7 @@ const BUTTONS: [(&str, Button); 9] = [
     ("Undo", Button::Action(Command::Undo, &UNDO)),
     ("Copy", Button::Action(Command::Copy, &COPY)),
     ("Save", Button::Action(Command::Save, &SAVE)),
+    ("Record", Button::Action(Command::Record, &RECORD)),
     ("Close", Button::Action(Command::Cancel, &CLOSE)),
 ];
 const BUTTON_SIZE: f32 = 30.0;
@@ -75,7 +82,7 @@ const GAP: f32 = 8.0;
 const WIDTH: f32 = BUTTON_SIZE * BUTTONS.len() as f32 + 2.0 * PADDING;
 const HEIGHT: f32 = BUTTON_SIZE + 2.0 * PADDING;
 
-fn toolbar_origin(
+pub(super) fn toolbar_origin(
     [left, top, right, bottom]: [f32; 4],
     (w, h): (f32, f32),
     (sw, sh): (f32, f32),

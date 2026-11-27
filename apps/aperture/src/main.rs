@@ -5,6 +5,7 @@ mod autostart;
 mod hotkey;
 mod io;
 mod picker;
+mod record;
 mod settings;
 mod shot;
 
@@ -29,6 +30,7 @@ use windows_sys::core::{PCWSTR, w};
 
 const INSTANCE_MUTEX: PCWSTR = w!("Local\\Hezaerd.Aperture");
 const QUIT_EVENT: PCWSTR = w!("Local\\Hezaerd.Aperture.Quit");
+const PREFS: &str = "Aperture";
 
 #[derive(Clone, Copy)]
 enum TrayAction {
@@ -67,11 +69,14 @@ const TRAY_MENU: &[(&str, &str, TrayKind)] = &[
     ("quit", "Quit", TrayKind::Action(TrayAction::Quit)),
 ];
 
-fn tray_menu() -> Vec<TrayItem> {
+fn tray_menu(recording: bool) -> Vec<TrayItem> {
     let autostart = autostart::enabled();
     TRAY_MENU
         .iter()
         .map(|&(id, label, kind)| match kind {
+            TrayKind::Action(TrayAction::Capture) if recording => {
+                TrayItem::action(id, "Stop recording")
+            }
             TrayKind::Action(_) => TrayItem::action(id, label),
             TrayKind::Check(_) => TrayItem::check(id, label, autostart),
             TrayKind::Separator => TrayItem::Separator,
@@ -188,6 +193,10 @@ fn main() {
                             Some(shot::Rect::between((128, 107), (476, picker::SCENE_SIZE.1))),
                         )
                     }),
+                    #[cfg(feature = "tooling")]
+                    ("recording", picker::sample_recording),
+                    #[cfg(feature = "tooling")]
+                    ("recorded", picker::sample_recorded),
                 ],
                 ..AppSpec::new("Aperture", (640.0, 360.0), Picker::default, picker::view)
             };
@@ -204,7 +213,8 @@ fn main() {
             picker::idle_view,
         ))
         .windowless()
-        .allow_unmodified_shortcuts();
+        .allow_unmodified_shortcuts()
+        .on_quit(|state, _| state.borrow_mut().discard_recording());
         let (settings_window, _) = app.window(settings::window(state.clone()));
         for monitor in displays {
             let (Some(id), Some(NativeDisplayId::Windows(native))) =
@@ -213,6 +223,7 @@ fn main() {
                 continue;
             };
             let display = native as u32;
+            let recorder_display = id.clone();
             let scale = monitor.scale;
             let size = (
                 (f64::from(monitor.size.0) / scale) as f32,
@@ -236,12 +247,35 @@ fn main() {
                 Picker {
                     desktop: state.clone(),
                     display,
+                    #[cfg(feature = "tooling")]
+                    preview: None,
                 },
             );
-            state
-                .borrow_mut()
-                .surfaces
-                .push(Surface { display, overlay });
+            let recorder = app.overlay(
+                OverlaySpec::new("Aperture Recorder", size, picker::recorder_view)
+                    .options(OverlayOptions {
+                        display: DisplayTarget::Id(recorder_display),
+                        placement: Some(OverlayPlacement::FullScreen),
+                        level: OverlayLevel::AboveStatus,
+                        input: OverlayInput::Regions,
+                        exclude_from_capture: true,
+                        ..Default::default()
+                    })
+                    .renderer(rune::RendererKind::Cpu)
+                    .release_gpu_when_hidden()
+                    .poll(picker::poll),
+                Picker {
+                    desktop: state.clone(),
+                    display,
+                    #[cfg(feature = "tooling")]
+                    preview: None,
+                },
+            );
+            state.borrow_mut().surfaces.push(Surface {
+                display,
+                overlay,
+                recorder,
+            });
         }
 
         let handle = app.handle();
@@ -269,7 +303,7 @@ fn main() {
             };
             let spec = TraySpec::new("app.aperture", "Aperture", tray_icon())
                 .tooltip(tooltip)
-                .menu(tray_menu());
+                .menu(tray_menu(false));
             match Tray::new(spec, move |event| match tray_action(event) {
                 Some(TrayAction::Capture) => startup.update(hotkey::capture),
                 Some(TrayAction::OpenFolder) => startup.update(|_, tx| {
@@ -287,9 +321,7 @@ fn main() {
                     if let Err(error) = autostart::set(!autostart::enabled()) {
                         eprintln!("Aperture could not change Start with Windows: {error}");
                     }
-                    if let Some(tray) = &state.borrow().tray {
-                        tray.set_menu(tray_menu());
-                    }
+                    state.borrow().update_tray_menu();
                 }),
                 Some(TrayAction::Quit) => startup.quit(),
                 None => {}

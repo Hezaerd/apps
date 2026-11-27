@@ -9,6 +9,7 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
 }
 
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -TypeDefinition @"
@@ -67,6 +68,7 @@ public static class ApertureTest {
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint size, Input[] input, int stride);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("psapi.dll", SetLastError = true)] static extern bool GetProcessMemoryInfo(IntPtr process, ref Memory memory, uint size);
 
     public static void UsePhysicalCoordinates() {
@@ -139,6 +141,16 @@ public static class ApertureTest {
         if (!GetProcessMemoryInfo(process, ref memory, memory.Size))
             throw new Win32Exception();
         return memory.PrivateWorkingSet.ToUInt64();
+    }
+
+    public static void CheckFrame(byte[] pixels, int[] colors, HashSet<int> seen) {
+        for (int offset = 0; offset < pixels.Length; offset += 4) {
+            if (pixels[offset + 3] == 0) continue;
+            int color = BitConverter.ToInt32(pixels, offset);
+            if (Array.IndexOf(colors, color) < 0)
+                throw new InvalidOperationException("Unexpected GIF pixel #" + color.ToString("X8") + " at pixel " + offset / 4 + ".");
+            seen.Add(color);
+        }
     }
 
     public static void Chord(params ushort[] keys) {
@@ -224,33 +236,55 @@ function Click-At([int]$X, [int]$Y, [switch]$Right) {
 }
 
 function Get-TrayIcon {
-    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Aperture | $hotkeyText")
-    [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+    # Windows names the icon after its tooltip, and after a tooltip change it puts the first tooltip before the new one.
+    $tooltip = "Aperture | $(Last-Hotkeys)"
+    $root = [Windows.Automation.AutomationElement]::RootElement
+    $buttons = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'SystemTray.NormalButton')
+    # A search of every window takes a second, so only the taskbar and its overflow are searched.
+    foreach ($class in 'TopLevelWindowForOverflowXamlIsland', 'Shell_TrayWnd') {
+        $window = $root.FindFirst([Windows.Automation.TreeScope]::Children, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, $class))
+        if (!$window) { continue }
+        $icon = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $buttons) |
+            Where-Object { $_.Current.Name.EndsWith($tooltip) } | Select-Object -First 1
+        if ($icon) { return $icon }
+    }
 }
 
 function Click-Tray([switch]$Right) {
-    $icon = Get-TrayIcon
-    if (!$icon -or $icon.Current.IsOffscreen) {
-        $root = [Windows.Automation.AutomationElement]::RootElement
-        $trayClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
-        $tray = $root.FindFirst([Windows.Automation.TreeScope]::Children, $trayClass)
-        $buttonId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemTrayIcon')
-        $buttonClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'SystemTray.NormalButton')
-        $overflow = if ($tray) {
-            $tray.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($buttonId, $buttonClass))
+    $root = [Windows.Automation.AutomationElement]::RootElement
+    $trayClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
+    $buttonId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemTrayIcon')
+    $buttonClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'SystemTray.NormalButton')
+    $state = @{}
+    Wait-For 'the Aperture icon to rest in the notification area' {
+        $icon = Get-TrayIcon
+        if (!$icon -or $icon.Current.IsOffscreen) {
+            # One toggle closes an overflow that was still open, so another follows.
+            if (!$state.Toggled -or $state.Toggled.Elapsed.TotalSeconds -ge 2) {
+                $tray = $root.FindFirst([Windows.Automation.TreeScope]::Children, $trayClass)
+                $overflow = if ($tray) {
+                    $tray.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($buttonId, $buttonClass))
+                }
+                if ($overflow) {
+                    $bounds = $overflow.Current.BoundingRectangle
+                    Click-At ([int]($bounds.Left + $bounds.Width / 2)) ([int]($bounds.Top + $bounds.Height / 2))
+                } else {
+                    [ApertureTest]::Chord(@(0x5B, 0x42))
+                    Start-Sleep -Milliseconds 150
+                    [ApertureTest]::Chord(@(0x0D))
+                }
+                $state.Toggled = [Diagnostics.Stopwatch]::StartNew()
+            }
+            $state.Bounds = $null
+            return $false
         }
-        if ($overflow) {
-            $bounds = $overflow.Current.BoundingRectangle
-            Click-At ([int]($bounds.Left + $bounds.Width / 2)) ([int]($bounds.Top + $bounds.Height / 2))
-        } else {
-            [ApertureTest]::Chord(@(0x5B, 0x42))
-            Start-Sleep -Milliseconds 150
-            [ApertureTest]::Chord(@(0x0D))
+        # The overflow drops a click while it slides in, and it closes when a hiding picker moves the foreground.
+        $bounds = $icon.Current.BoundingRectangle
+        if ($bounds -ne $state.Bounds) {
+            $state.Bounds = $bounds
+            $state.Resting = [Diagnostics.Stopwatch]::StartNew()
         }
-        Wait-For 'Aperture icon in the notification area overflow' {
-            $found = Get-TrayIcon
-            $found -and !$found.Current.IsOffscreen
-        }
+        $state.Resting.Elapsed.TotalMilliseconds -ge 400
     }
     $rect = [ApertureTest]::TrayIconRect($process.Id)
     if (!$rect) { throw 'Shell_NotifyIconGetRect did not find the Aperture tray icon.' }
@@ -345,21 +379,25 @@ function Assert-Hidden {
     Wait-For 'all overlays to hide' { @([ApertureTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
+function Get-DisplayScale {
+    $pattern = "Aperture froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
+    $frozen = [regex]::Match((Read-AppLog), $pattern)
+    if (!$frozen.Success) { throw 'The selected display scale was missing from the Aperture log.' }
+    [double]::Parse($frozen.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+}
+
 function Click-Toolbar(
-    [ValidateSet('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close')]
+    [ValidateSet('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')]
     [string]$Button,
     [int]$Edge = ($y + $height),
     [switch]$Above,
     [switch]$Padding
 ) {
-    $pattern = "Aperture froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
-    $frozen = [regex]::Match((Read-AppLog), $pattern)
-    if (!$frozen.Success) { throw 'The selected display scale was missing from the Aperture log.' }
-    $scale = [double]::Parse($frozen.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+    $scale = Get-DisplayScale
     $buttonSize = 30
     $barPadding = 4
     $gap = 8
-    $buttons = @('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close')
+    $buttons = @('Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')
     $barWidth = $buttons.Count * $buttonSize + 2 * $barPadding
     $barHeight = $buttonSize + 2 * $barPadding
     $barLeft = [Math]::Max($display.Left, $x + $width - $barWidth * $scale)
@@ -522,6 +560,114 @@ function Check-Close([string]$Label, [scriptblock]$Action) {
     Write-Output "${Label}: all overlays hidden, clipboard unchanged"
 }
 
+function Assert-RecordingFrames([string]$Path, [int]$Width, [int]$Height, [array]$Colors) {
+    $data = [IO.File]::ReadAllBytes($Path)
+    $gifWidth = [BitConverter]::ToUInt16($data, 6)
+    $gifHeight = [BitConverter]::ToUInt16($data, 8)
+    if ($gifWidth -ne $Width -or $gifHeight -ne $Height) {
+        throw "GIF dimensions were ${gifWidth}x${gifHeight}. Expected ${Width}x${Height} physical pixels."
+    }
+    $stream = [IO.MemoryStream]::new($data)
+    try {
+        $gif = [Windows.Media.Imaging.GifBitmapDecoder]::new($stream, 'PreservePixelFormat', 'OnLoad')
+        if ($gif.Frames.Count -lt 2) { throw 'Expected more than one GIF frame.' }
+        $seen = [Collections.Generic.HashSet[int]]::new()
+        [int[]]$palette = @($Colors | ForEach-Object { $_.ToArgb() })
+        foreach ($frame in $gif.Frames) {
+            $image = [Windows.Media.Imaging.FormatConvertedBitmap]::new($frame, [Windows.Media.PixelFormats]::Bgra32, $null, 0)
+            $stride = $image.PixelWidth * 4
+            $pixels = [byte[]]::new($stride * $image.PixelHeight)
+            $image.CopyPixels($pixels, $stride, 0)
+            [ApertureTest]::CheckFrame($pixels, $palette, $seen)
+        }
+        if ($seen.Count -ne $Colors.Count) { throw 'The GIF did not show both fixture colors.' }
+        Write-Output "GIF: ${gifWidth}x${gifHeight} physical pixels, $($gif.Frames.Count) frames, only fixture colors in every frame"
+    } finally {
+        $stream.Dispose()
+    }
+}
+
+function Check-Recording {
+    $display = $primary
+    $x = $display.Left + 120
+    $y = $display.Top + 100
+    $existing = @(Get-ChildItem -LiteralPath $screenshots -File -Filter '*.gif*' | ForEach-Object FullName)
+    $newGifs = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif' | Where-Object FullName -NotIn $existing }
+    $newParts = { Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif.part' | Where-Object FullName -NotIn $existing }
+    $colors = @([Drawing.Color]::FromArgb(25, 76, 112), [Drawing.Color]::FromArgb(39, 124, 87))
+    $fixture = [Windows.Forms.Form]::new()
+    try {
+        $fixture.StartPosition = 'Manual'
+        $fixture.FormBorderStyle = 'None'
+        $fixture.ShowInTaskbar = $false
+        $fixture.TopMost = $true
+        $fixture.Bounds = $display
+        $fixture.BackColor = $colors[0]
+        $fixture.Show()
+        Click-At $x $y
+        [Windows.Forms.Application]::DoEvents()
+        $foreground = [ApertureTest]::GetForegroundWindow()
+        if ($foreground -ne $fixture.Handle) { throw 'The recording fixture did not take the foreground.' }
+
+        Start-Picker
+        $scale = Get-DisplayScale
+        # Leave too little space above and below the drag for the recording pill.
+        $left = $display.Left + 32
+        $right = [Math]::Min($display.Right - 32, $left + [int][Math]::Ceiling(330 * $scale))
+        $top = $display.Top + 2
+        $bottom = $display.Bottom - 2
+        Drag-Selection $left $top $right $bottom
+        [ApertureTest]::Mouse(($left - 12), $y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+        [ApertureTest]::Chord(@(0x52))
+        Wait-For 'the active GIF part file' { @(& $newParts).Count -eq 1 }
+        Wait-For 'the foreground to return to the recording fixture' {
+            [Windows.Forms.Application]::DoEvents()
+            [ApertureTest]::GetForegroundWindow() -eq $foreground
+        }
+        Write-Output 'GIF recording: the pre-picker window regained the foreground'
+
+        for ($i = 0; $i -lt 8; $i++) {
+            $fixture.BackColor = $colors[$i % $colors.Count]
+            $fixture.Update()
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 250
+        }
+        $clipboard = [ApertureTest]::GetClipboardSequenceNumber()
+        [ApertureTest]::Chord($hotkey)
+        Wait-For 'the GIF save and clipboard write' {
+            @(& $newGifs).Count -eq 1 -and [ApertureTest]::GetClipboardSequenceNumber() -ne $clipboard
+        }
+        $gif = & $newGifs
+        $files = [Windows.Forms.Clipboard]::GetFileDropList()
+        if (!$files.Contains($gif.FullName)) { throw "The clipboard file drop list did not contain $($gif.FullName)." }
+        if (@(& $newParts).Count -ne 0) { throw 'A GIF part file remained after stop.' }
+        Assert-RecordingFrames $gif.FullName ($right - $left) ($bottom - $top) $colors
+        Write-Output 'GIF stop hotkey: the saved GIF was on the clipboard as a file and no part file remained'
+        Assert-Hidden
+
+        Start-Picker
+        Drag-Selection
+        Click-Toolbar Record
+        Wait-For 'the second active GIF part file' { @(& $newParts).Count -eq 1 }
+        $pillLeft = [Math]::Max($display.Left, $x + $width - 260 * $scale)
+        $discardX = [int][Math]::Round($pillLeft + 222 * $scale)
+        $discardY = [int][Math]::Round($y + $height + 27 * $scale)
+        # The pill sits on a click-through window that takes the mouse only once the pointer rests on a button.
+        [ApertureTest]::Mouse($discardX, $discardY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+        Start-Sleep -Milliseconds 300
+        Click-At $discardX $discardY
+        Assert-Hidden
+        $remaining = @(& $newGifs)
+        if ($remaining.Count -ne 1 -or $remaining[0].FullName -ne $gif.FullName -or @(& $newParts).Count -ne 0) {
+            throw 'Discard left a new GIF or part file.'
+        }
+        Write-Output 'GIF Discard: no new GIF or part file remained'
+    } finally {
+        $fixture.Dispose()
+        & $newGifs | Remove-Item
+    }
+}
+
 [ApertureTest]::UsePhysicalCoordinates()
 $screens = @([Windows.Forms.Screen]::AllScreens)
 $displayCount = $screens.Count
@@ -626,7 +772,8 @@ try {
     Start-Sleep -Milliseconds 200
     [ApertureTest]::Chord(@(0x11, 0x12, 0x47))
     Wait-For 'the Ctrl+Alt+G rebind' { (Last-Hotkeys) -match '^(Print Screen, )?Ctrl\+Alt\+G$' }
-    $saved = Get-Content -Raw -LiteralPath (Join-Path $prefsDir 'Aperture\prefs.json') | ConvertFrom-Json
+    $prefsFile = Join-Path $prefsDir 'Aperture\prefs.json'
+    $saved = Get-Content -Raw -LiteralPath $prefsFile | ConvertFrom-Json
     if ($saved.capture_hotkey_2 -ne 'ctrl+alt+g') { throw "Saved second hotkey is $($saved.capture_hotkey_2)." }
     Close-Settings
     [ApertureTest]::Chord(@(0x11, 0x10, 0x53))
@@ -638,8 +785,14 @@ try {
     Open-Settings
     Click-Element (Find-SettingsControl 'Use Ctrl+Shift+S')
     Wait-For 'the Ctrl+Shift+S restore' { (Last-Hotkeys) -eq $hotkeyText }
+    Click-Element (Find-SettingsControl '5 minutes')
+    Wait-For 'the 5 minute GIF limit to be saved' {
+        $saved = Get-Content -Raw -LiteralPath $prefsFile | ConvertFrom-Json
+        $saved.gif_limit_seconds -eq 300
+    }
     Close-Settings
     Write-Output 'Settings: recording Ctrl+Alt+G replaced Ctrl+Shift+S, saved it, and opened the picker; Use Ctrl+Shift+S restored it'
+    Write-Output 'Settings: Stop after saved the 5 minute GIF limit'
 
     Check-Copy 'Enter' { [ApertureTest]::Chord(@(0x0D)) }
     if ($displayCount -gt 1) {
@@ -685,6 +838,7 @@ try {
     }
     Check-Close 'Toolbar Close' { Click-Toolbar Close }
     Check-Annotations
+    Check-Recording
 
     Start-Picker
     [ApertureTest]::Chord(@(0x1B))
@@ -696,9 +850,16 @@ try {
     $returned = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
+    $parts = { @(Get-ChildItem -LiteralPath $screenshots -File -Filter 'aperture-*.gif.part') }
+    $existing = (& $parts).Count
+    Start-Picker
+    Drag-Selection
+    Click-Toolbar Record
+    Wait-For 'the GIF part file before Quit' { (& $parts).Count -eq $existing + 1 }
     Select-TrayMenu 5 -AutostartChecked $false
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Aperture successfully.' }
-    Write-Output 'Tray Quit: Aperture exited successfully'
+    if ((& $parts).Count -ne $existing) { throw 'Quit during a recording left a GIF part file.' }
+    Write-Output 'Tray Quit during a recording: Aperture exited successfully and no part file remained'
     Write-Output (Read-AppLog).Trim()
     if ($KeepPng) { $pngs | ForEach-Object { Write-Output "Saved PNG kept at $_" } }
 } catch {
