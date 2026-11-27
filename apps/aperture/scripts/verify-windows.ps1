@@ -745,7 +745,8 @@ try {
     Start-Sleep -Milliseconds 200
     [ApertureTest]::Chord(@(0x11, 0x12, 0x47))
     Wait-For 'the Ctrl+Alt+G rebind' { (Last-Hotkeys) -match '^(Print Screen, )?Ctrl\+Alt\+G$' }
-    $saved = Get-Content -Raw -LiteralPath (Join-Path $prefsDir 'Aperture\prefs.json') | ConvertFrom-Json
+    $prefsFile = Join-Path $prefsDir 'Aperture\prefs.json'
+    $saved = Get-Content -Raw -LiteralPath $prefsFile | ConvertFrom-Json
     if ($saved.capture_hotkey_2 -ne 'ctrl+alt+g') { throw "Saved second hotkey is $($saved.capture_hotkey_2)." }
     Close-Settings
     [ApertureTest]::Chord(@(0x11, 0x10, 0x53))
@@ -757,8 +758,14 @@ try {
     Open-Settings
     Click-Element (Find-SettingsControl 'Use Ctrl+Shift+S')
     Wait-For 'the Ctrl+Shift+S restore' { (Last-Hotkeys) -eq $hotkeyText }
+    Click-Element (Find-SettingsControl '5 minutes')
+    Wait-For 'the 5 minute GIF limit to be saved' {
+        $saved = Get-Content -Raw -LiteralPath $prefsFile | ConvertFrom-Json
+        $saved.gif_limit_seconds -eq 300
+    }
     Close-Settings
     Write-Output 'Settings: recording Ctrl+Alt+G replaced Ctrl+Shift+S, saved it, and opened the picker; Use Ctrl+Shift+S restored it'
+    Write-Output 'Settings: Stop after saved the 5 minute GIF limit'
 
     Check-Copy 'Enter' { [ApertureTest]::Chord(@(0x0D)) }
     if ($displayCount -gt 1) {

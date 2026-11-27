@@ -20,7 +20,7 @@ To remove Aperture, uninstall it from **Settings > Apps**.
 	- Click **Record** or press `R` to unfreeze the screens and start recording the region. The GIF skips any marks you drew.
 	- Click **Close** or press `Escape` to close the picker without copying.
 
-While you record, keep using your apps as usual. The pill beside the region shows the elapsed time and file size. Click **Stop**, press either capture hotkey, or click the tray icon to finish. Aperture also stops at 60 seconds. Click **Discard** to delete the recording.
+While you record, keep using your apps as usual. The pill beside the region shows the elapsed time and file size. Click **Stop**, press either capture hotkey, or click the tray icon to finish. Aperture also stops at the time limit you set in **Settings**. Click **Discard** to delete the recording.
 
 Aperture saves the GIF in the screenshots folder and copies it to your clipboard as a file. Paste it into Explorer or a chat app that accepts files. Click the **Copied** pill to select the GIF in Explorer.
 
@@ -35,6 +35,12 @@ Right-click the tray icon and choose **Settings**. Aperture holds two hotkeys at
 A hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or a function key. Aperture refuses `Ctrl+C`, `Ctrl+S`, and `Ctrl+Z` because it uses them while you select a region.
 
 If another app owns a hotkey, Aperture can't use it, and **Settings** shows why under that hotkey's box. To let Aperture use `Print Screen`, turn off **Use the Print screen key to open screen capture** in Windows **Settings > Accessibility > Keyboard**, then click **Use Print Screen** in Aperture's **Settings**.
+
+## Change GIF recording settings
+
+Right-click the tray icon and choose **Settings**. Under **GIF recording**, set **Frame rate** to 10, 15, or 30 fps. Set **Stop after** to 30 seconds, 1 minute, or 5 minutes. Turn **Show the cursor** off to leave the pointer out of the GIF.
+
+Aperture records at 15 fps for up to 1 minute with the cursor on by default. Changes apply the next time you start recording.
 
 ## Build it
 
@@ -68,7 +74,7 @@ The installer is `dist/aperture-<version>-setup.exe`.
 
 ## Check it on the desktop
 
-`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and cleans up after **Discard**. The script rebinds a hotkey through **Settings**, with its preferences in a temporary folder, and prints the hotkey latency and the private working set of the process.
+`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and cleans up after **Discard**. The script changes a hotkey and the GIF time limit through **Settings** and checks both in a temporary preferences folder. It prints the hotkey latency and the private working set of the process.
 
 ```powershell
 powershell.exe -STA -File scripts/verify-windows.ps1
