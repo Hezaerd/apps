@@ -25,3 +25,6 @@ accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "4918969f04
 
 [profile.release]
 strip = "symbols"
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }

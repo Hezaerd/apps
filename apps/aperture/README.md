@@ -1,4 +1,4 @@
-# Glint
+# <img src="assets/brand/glint-logo.png" width="280" alt="Aperture">
 
 Glint is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Glint copies or saves that region.
 

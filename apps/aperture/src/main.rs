@@ -88,21 +88,8 @@ fn capture(state: &mut State, _: &mut Tx) {
 }
 
 fn tray_icon() -> TrayIcon {
-    let mut pixels = Vec::with_capacity(32 * 32 * 4);
-    for y in 0..32 {
-        for x in 0..32 {
-            let (x, y) = (x.min(31 - x), y.min(31 - y));
-            let bracket = (5..=7).contains(&x) && (5..=12).contains(&y)
-                || (5..=7).contains(&y) && (5..=12).contains(&x);
-            let center = (14..=17).contains(&x) && y >= 14;
-            pixels.extend_from_slice(if bracket || center {
-                &[122, 231, 198, 255]
-            } else {
-                &[0; 4]
-            });
-        }
-    }
-    TrayIcon::rgba(32, 32, pixels)
+    let pixels: &[u8; 32 * 32 * 4] = include_bytes!("../assets/brand/glint-32.rgba");
+    TrayIcon::rgba(32, 32, pixels.to_vec())
 }
 
 fn main() {
