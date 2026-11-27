@@ -9,7 +9,7 @@ use rune::{ClipboardContent, Color, Cursor, El, Tx, el, row, text};
 
 use super::{Desktop, Notice, Picker, Session, Surface, toolbar::toolbar_origin};
 use crate::PREFS;
-use crate::record::{Options, Recorder};
+use crate::record::{Format, Options, Recorder};
 use crate::shot::{Display, Point, Rect, Shot};
 
 const REFRESH: Duration = Duration::from_millis(250);
@@ -60,8 +60,9 @@ impl Desktop {
         if !self.release_picker() {
             return;
         }
-        let options = Options::load(&Prefs::open(PREFS));
-        match Recorder::start(region.display, rect, options) {
+        let format = Format::Gif;
+        let options = Options::load(&Prefs::open(PREFS), format);
+        match Recorder::start(region.display, rect, format, options) {
             Ok(recorder) => {
                 self.session = Session::Recording { region, recorder };
                 self.update_tray_menu();
@@ -79,10 +80,10 @@ impl Desktop {
             unreachable!();
         };
         let notice = match recorder.stop() {
-            Ok(gif) => {
-                tx.copy_rich(ClipboardContent::default().with_files([gif.path.clone()]));
-                crate::log::log!("Aperture recorded {}", gif.path.display());
-                Notice::Recorded { gif }
+            Ok(clip) => {
+                tx.copy_rich(ClipboardContent::default().with_files([clip.path.clone()]));
+                crate::log::log!("Aperture recorded {}", clip.path.display());
+                Notice::Recorded { clip }
             }
             Err(error) => {
                 crate::log::log!("Aperture recording failed: {error}");
@@ -322,7 +323,7 @@ impl Pill<'_> {
                 let name = match notice {
                     Notice::Copied { .. } => "Copied".into(),
                     Notice::Saved { .. } => "Saved".into(),
-                    Notice::Recorded { gif } => format!("Copied {}", file_size(gif.bytes)),
+                    Notice::Recorded { clip } => format!("Copied {}", file_size(clip.bytes)),
                     Notice::Failed(reason) => reason.to_string(),
                 };
                 let pill = pill.center().label(&name).child(label(name));
@@ -338,7 +339,7 @@ impl Pill<'_> {
                             if let Session::Notice { notice, .. } = &desktop.session {
                                 match notice {
                                     Notice::Saved { path } => reveal(path),
-                                    Notice::Recorded { gif } => reveal(&gif.path),
+                                    Notice::Recorded { clip } => reveal(&clip.path),
                                     _ => {}
                                 }
                             }
@@ -416,9 +417,10 @@ pub fn sample_recorded(picker: &mut Picker) {
     sample(
         picker,
         Some(Notice::Recorded {
-            gif: crate::record::Gif {
+            clip: crate::record::Clip {
                 path: Default::default(),
                 bytes: 1_200_000,
+                format: crate::record::Format::Gif,
             },
         }),
     );

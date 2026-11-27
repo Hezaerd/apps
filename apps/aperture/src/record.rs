@@ -1,17 +1,23 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fs::File;
+use std::ffi::OsString;
+use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
+use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use gif::{DisposalMethod, Encoder, EncodingError, Frame, Repeat};
 use rune::prefs::Prefs;
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
+use windows_capture::encoder::{
+    AudioSettingsBuilder, ContainerSettingsBuilder, VideoEncoder, VideoSettingsBuilder,
+    VideoSettingsSubType,
+};
 use windows_capture::frame::Frame as CaptureFrame;
 use windows_capture::graphics_capture_api::InternalCaptureControl;
 use windows_capture::monitor::Monitor;
@@ -19,6 +25,7 @@ use windows_capture::settings::{
     ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
     MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
 };
+use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
 
 use crate::io::PendingSave;
 use crate::shot::{Display, Point, Rect};
@@ -28,11 +35,58 @@ const MIN_DELAY: i128 = 2;
 const MAX_DELAY: i128 = u16::MAX as i128;
 const TRANSPARENT: u8 = 0;
 
-pub const FPS_CHOICES: [u32; 3] = [10, 15, 30];
-pub const LIMIT_CHOICES: [u64; 3] = [30, 60, 300];
-pub const FPS_KEY: &str = "gif_fps";
-pub const LIMIT_KEY: &str = "gif_limit_seconds";
-pub const CURSOR_KEY: &str = "gif_show_cursor";
+const CURSOR_KEY: &str = "gif_show_cursor";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Gif,
+    Mp4,
+}
+
+pub struct Choice<T: 'static> {
+    pub key: &'static str,
+    pub values: &'static [T],
+    pub default: T,
+}
+
+impl Format {
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Gif => "gif",
+            Self::Mp4 => "mp4",
+        }
+    }
+
+    pub fn fps(self) -> Choice<u32> {
+        match self {
+            Self::Gif => Choice {
+                key: "gif_fps",
+                values: &[10, 15, 30],
+                default: 15,
+            },
+            Self::Mp4 => Choice {
+                key: "video_fps",
+                values: &[30, 60],
+                default: 30,
+            },
+        }
+    }
+
+    pub fn limit(self) -> Choice<u64> {
+        match self {
+            Self::Gif => Choice {
+                key: "gif_limit_seconds",
+                values: &[30, 60, 300],
+                default: 60,
+            },
+            Self::Mp4 => Choice {
+                key: "video_limit_seconds",
+                values: &[300, 900, 3600],
+                default: 900,
+            },
+        }
+    }
+}
 
 pub struct Options {
     pub fps: u32,
@@ -41,20 +95,30 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn load(prefs: &Prefs) -> Self {
+    pub fn load(prefs: &Prefs, format: Format) -> Self {
+        let fps = format.fps();
         let fps = prefs
-            .get(FPS_KEY)
-            .filter(|fps| FPS_CHOICES.contains(fps))
-            .unwrap_or(FPS_CHOICES[1]);
+            .get(fps.key)
+            .filter(|value| fps.values.contains(value))
+            .unwrap_or(fps.default);
+        let limit = format.limit();
         let seconds = prefs
-            .get(LIMIT_KEY)
-            .filter(|seconds| LIMIT_CHOICES.contains(seconds))
-            .unwrap_or(LIMIT_CHOICES[1]);
+            .get(limit.key)
+            .filter(|value| limit.values.contains(value))
+            .unwrap_or(limit.default);
         Self {
             fps,
             limit: Duration::from_secs(seconds),
-            cursor: prefs.get(CURSOR_KEY).unwrap_or(true),
+            cursor: Self::cursor(prefs),
         }
+    }
+
+    pub fn cursor(prefs: &Prefs) -> bool {
+        prefs.get(CURSOR_KEY).unwrap_or(true)
+    }
+
+    pub fn toggle_cursor(prefs: &mut Prefs) -> Result<(), rune::prefs::PrefsError> {
+        prefs.set(CURSOR_KEY, &!Self::cursor(prefs))
     }
 }
 
@@ -288,32 +352,80 @@ fn changed_bounds(size: Point, previous: &[u8], rgba: &[u8]) -> Option<Rect> {
     (max.0 != 0).then_some(Rect { min, max })
 }
 
-pub struct Gif {
+pub struct Clip {
     pub path: PathBuf,
     pub bytes: u64,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Consumed by the video picker follow-up")
+    )]
+    pub format: Format,
 }
 
 pub struct Recorder {
     workers: Option<Workers>,
-    started: Instant,
+    clock: Arc<RecordingClock>,
     limit: Duration,
     bytes: Arc<AtomicU64>,
+}
+
+#[derive(Default)]
+struct RecordingClock {
+    started: OnceLock<Instant>,
+    stopped: OnceLock<Instant>,
 }
 
 struct Workers {
     capture: CaptureControl<Capture, io::Error>,
     sender: SyncSender<Encode>,
-    encoder: JoinHandle<io::Result<Option<Gif>>>,
+    encoder: JoinHandle<io::Result<Option<Clip>>>,
+}
+
+struct EvenRect(Rect);
+
+impl EvenRect {
+    fn round_down(rect: Rect) -> io::Result<Self> {
+        let (width, height) = rect.size();
+        if width < 2 || height < 2 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "video region must be at least 2 by 2 pixels",
+            ));
+        }
+        Ok(Self(Rect {
+            min: rect.min,
+            max: (rect.max.0 - width % 2, rect.max.1 - height % 2),
+        }))
+    }
+}
+
+enum Region {
+    Gif(Rect),
+    Mp4(EvenRect),
+}
+
+impl Region {
+    fn rect(&self) -> Rect {
+        match self {
+            Self::Gif(rect) => *rect,
+            Self::Mp4(EvenRect(rect)) => *rect,
+        }
+    }
 }
 
 enum Encode {
-    Frame(Duration, Vec<u8>),
-    Finish(Duration),
+    Frame(Instant, Vec<u8>),
+    Finish(Instant),
 }
 
 impl Recorder {
     /// `rect` is in physical pixels relative to `display`.
-    pub fn start(display: Display, rect: Rect, options: Options) -> io::Result<Self> {
+    pub fn start(
+        display: Display,
+        rect: Rect,
+        format: Format,
+        options: Options,
+    ) -> io::Result<Self> {
         let monitor = Monitor::from_raw_hmonitor(display as usize as *mut _);
         let width = monitor.width().map_err(io::Error::other)?;
         let height = monitor.height().map_err(io::Error::other)?;
@@ -328,10 +440,17 @@ impl Recorder {
             ));
         }
 
-        let (save, file) = PendingSave::new("gif")?;
+        let (region, color) = match format {
+            Format::Gif => (Region::Gif(rect), ColorFormat::Rgba8),
+            Format::Mp4 => (Region::Mp4(EvenRect::round_down(rect)?), ColorFormat::Bgra8),
+        };
+        let (save, file) = PendingSave::new(format.extension())?;
         let (sender, receiver) = sync_channel(2);
         let bytes = Arc::new(AtomicU64::new(0));
-        let started = Instant::now();
+        let clock = Arc::new(RecordingClock::default());
+        if format == Format::Gif {
+            clock.started.get_or_init(Instant::now);
+        }
         let cursor = if options.cursor {
             CursorCaptureSettings::WithCursor
         } else {
@@ -344,22 +463,28 @@ impl Recorder {
             SecondaryWindowSettings::Default,
             MinimumUpdateIntervalSettings::Custom(Duration::from_secs(1) / options.fps),
             DirtyRegionSettings::Default,
-            ColorFormat::Rgba8,
+            color,
             Capture {
-                rect,
-                started,
+                rect: region.rect(),
                 sender: sender.clone(),
             },
         );
         let capture = Capture::start_free_threaded(settings).map_err(io::Error::other)?;
-        let out = CountedFile {
-            file,
-            bytes: Arc::clone(&bytes),
-        };
+        let live_bytes = Arc::clone(&bytes);
+        let encoder_clock = Arc::clone(&clock);
         let encoder = match thread::Builder::new()
-            .name("aperture-gif".into())
-            .spawn(move || encode(receiver, rect.size(), save, out))
-        {
+            .name("aperture-encoder".into())
+            .spawn(move || {
+                encode(
+                    receiver,
+                    region,
+                    options.fps,
+                    save,
+                    file,
+                    live_bytes,
+                    &encoder_clock,
+                )
+            }) {
             Ok(encoder) => encoder,
             Err(error) => {
                 let _ = capture.stop();
@@ -372,7 +497,7 @@ impl Recorder {
                 sender,
                 encoder,
             }),
-            started,
+            clock,
             limit: options.limit,
             bytes,
         })
@@ -384,7 +509,10 @@ impl Recorder {
     }
 
     pub fn elapsed(&self) -> Duration {
-        self.started.elapsed()
+        self.clock
+            .started
+            .get()
+            .map_or(Duration::ZERO, Instant::elapsed)
     }
 
     pub fn remaining(&self) -> Duration {
@@ -397,12 +525,12 @@ impl Recorder {
             .is_some_and(|workers| workers.capture.is_finished() || workers.encoder.is_finished())
     }
 
-    /// Returns after the encoder closes and renames the complete GIF.
-    pub fn stop(mut self) -> io::Result<Gif> {
-        self.shutdown(Some(self.elapsed()))?.ok_or_else(|| {
+    /// Returns after the encoder closes and renames the complete clip.
+    pub fn stop(mut self) -> io::Result<Clip> {
+        self.shutdown(Some(Instant::now()))?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::BrokenPipe,
-                "GIF encoder stopped before finishing",
+                "recording encoder stopped before finishing",
             )
         })
     }
@@ -411,7 +539,7 @@ impl Recorder {
         drop(self);
     }
 
-    fn shutdown(&mut self, stop_at: Option<Duration>) -> io::Result<Option<Gif>> {
+    fn shutdown(&mut self, stop_at: Option<Instant>) -> io::Result<Option<Clip>> {
         let Some(Workers {
             capture,
             sender,
@@ -420,6 +548,9 @@ impl Recorder {
         else {
             return Ok(None);
         };
+        self.clock
+            .stopped
+            .get_or_init(|| stop_at.unwrap_or_else(Instant::now));
         let capture_result = capture.stop().map_err(io::Error::other);
         if let (Ok(()), Some(at)) = (&capture_result, stop_at) {
             let _ = sender.send(Encode::Finish(at));
@@ -427,7 +558,7 @@ impl Recorder {
         drop(sender);
         let encoded = encoder.join();
         capture_result?;
-        encoded.map_err(|_| io::Error::other("GIF encoder thread panicked"))?
+        encoded.map_err(|_| io::Error::other("recording encoder thread panicked"))?
     }
 }
 
@@ -439,7 +570,6 @@ impl Drop for Recorder {
 
 struct Capture {
     rect: Rect,
-    started: Instant,
     sender: SyncSender<Encode>,
 }
 
@@ -456,7 +586,7 @@ impl GraphicsCaptureApiHandler for Capture {
         frame: &mut CaptureFrame,
         control: InternalCaptureControl,
     ) -> io::Result<()> {
-        let at = self.started.elapsed();
+        let at = Instant::now();
         let Rect {
             min: (left, top),
             max: (right, bottom),
@@ -505,28 +635,197 @@ impl Write for CountedFile {
     }
 }
 
+struct Mp4Stream {
+    encoder: VideoEncoder,
+    path: PathBuf,
+    last_frame: Option<(Duration, Vec<u8>)>,
+    next_size_update: Duration,
+}
+
+impl Mp4Stream {
+    const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+
+    fn new(EvenRect(rect): EvenRect, fps: u32, file: File) -> io::Result<Self> {
+        let path = part_path(&file)?;
+        drop(file);
+        let (width, height) = rect.size();
+        let bitrate = (u64::from(width) * u64::from(height) * u64::from(fps) / 6)
+            .clamp(500_000, 25_000_000) as u32;
+        let encoder = VideoEncoder::new(
+            VideoSettingsBuilder::new(width, height)
+                .sub_type(VideoSettingsSubType::H264)
+                .frame_rate(fps)
+                .bitrate(bitrate),
+            AudioSettingsBuilder::new().disabled(true),
+            ContainerSettingsBuilder::new(),
+            &path,
+        )
+        .map_err(io::Error::other)?;
+        Ok(Self {
+            encoder,
+            path,
+            last_frame: None,
+            next_size_update: Duration::ZERO,
+        })
+    }
+
+    fn push(&mut self, at: Duration, bgra: Vec<u8>, bytes: &AtomicU64) -> io::Result<()> {
+        let at = self
+            .last_frame
+            .as_ref()
+            .map_or(at, |(last, _)| at.max(*last + Duration::from_nanos(100)));
+        Self::send(&mut self.encoder, at, &bgra)?;
+        self.last_frame = Some((at, bgra));
+        self.update_bytes(at, bytes)
+    }
+
+    fn repeat(&mut self, at: Duration, bytes: &AtomicU64) -> io::Result<()> {
+        if let Some((last, bgra)) = &mut self.last_frame
+            && at > *last
+        {
+            Self::send(&mut self.encoder, at, bgra)?;
+            *last = at;
+        }
+        self.update_bytes(at, bytes)
+    }
+
+    fn update_bytes(&mut self, at: Duration, bytes: &AtomicU64) -> io::Result<()> {
+        if at >= self.next_size_update {
+            self.next_size_update = at + Self::PROGRESS_INTERVAL;
+            bytes.store(fs::metadata(&self.path)?.len(), Relaxed);
+        }
+        Ok(())
+    }
+
+    fn send(encoder: &mut VideoEncoder, at: Duration, bgra: &[u8]) -> io::Result<()> {
+        encoder
+            .send_frame_buffer(bgra, (at.as_nanos() / 100) as i64)
+            .map_err(io::Error::other)
+    }
+
+    fn finish(mut self, at: Duration, bytes: &AtomicU64) -> io::Result<()> {
+        let (last_at, last_frame) = self.last_frame.take().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::UnexpectedEof, "no video frames captured")
+        })?;
+        if at > last_at {
+            Self::send(&mut self.encoder, at, &last_frame)?;
+        }
+        self.encoder.finish().map_err(io::Error::other)?;
+        bytes.store(fs::metadata(&self.path)?.len(), Relaxed);
+        Ok(())
+    }
+}
+
+fn part_path(file: &File) -> io::Result<PathBuf> {
+    let mut path = vec![0; 32_768];
+    let len = unsafe {
+        GetFinalPathNameByHandleW(
+            file.as_raw_handle(),
+            path.as_mut_ptr(),
+            path.len() as u32,
+            0,
+        )
+    } as usize;
+    if len == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let path = path
+        .get(..len)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "recording path is too long"))?;
+    Ok(PathBuf::from(OsString::from_wide(path)))
+}
+
+enum Sink {
+    Gif(GifStream<BufWriter<CountedFile>>),
+    Mp4(Mp4Stream),
+}
+
+impl Sink {
+    fn new(region: Region, fps: u32, file: File, bytes: Arc<AtomicU64>) -> io::Result<Self> {
+        match region {
+            Region::Gif(rect) => {
+                let out = BufWriter::new(CountedFile { file, bytes });
+                let mut stream = GifStream::new(out, rect.size())?;
+                stream.encoder.get_mut().flush()?;
+                Ok(Self::Gif(stream))
+            }
+            Region::Mp4(rect) => Ok(Self::Mp4(Mp4Stream::new(rect, fps, file)?)),
+        }
+    }
+
+    fn receive(
+        &mut self,
+        receiver: &Receiver<Encode>,
+        started: Instant,
+        stopped: &OnceLock<Instant>,
+        bytes: &AtomicU64,
+    ) -> io::Result<Option<Encode>> {
+        match self {
+            Self::Gif(_) => Ok(receiver.recv().ok()),
+            Self::Mp4(stream) => loop {
+                match receiver.recv_timeout(Mp4Stream::PROGRESS_INTERVAL) {
+                    Ok(message) => return Ok(Some(message)),
+                    Err(RecvTimeoutError::Disconnected) => return Ok(None),
+                    Err(RecvTimeoutError::Timeout) => {
+                        let at = started.elapsed();
+                        if stopped.get().is_none() {
+                            stream.repeat(at, bytes)?;
+                        }
+                    }
+                }
+            },
+        }
+    }
+
+    fn push(&mut self, at: Duration, pixels: Vec<u8>, bytes: &AtomicU64) -> io::Result<()> {
+        match self {
+            Self::Gif(stream) => {
+                stream.push(at, &pixels)?;
+                stream.encoder.get_mut().flush()
+            }
+            Self::Mp4(stream) => stream.push(at, pixels, bytes),
+        }
+    }
+
+    fn finish(self, at: Duration, bytes: &AtomicU64) -> io::Result<Format> {
+        match self {
+            Self::Gif(stream) => {
+                let end = at.max(stream.last_sample);
+                stream.finish(end)?;
+                Ok(Format::Gif)
+            }
+            Self::Mp4(stream) => {
+                stream.finish(at, bytes)?;
+                Ok(Format::Mp4)
+            }
+        }
+    }
+}
+
 fn encode(
     receiver: Receiver<Encode>,
-    size: Point,
+    region: Region,
+    fps: u32,
     save: PendingSave,
-    out: CountedFile,
-) -> io::Result<Option<Gif>> {
-    let mut stream = GifStream::new(BufWriter::new(out), size)?;
-    stream.encoder.get_mut().flush()?;
-    for message in receiver {
+    file: File,
+    bytes: Arc<AtomicU64>,
+    clock: &RecordingClock,
+) -> io::Result<Option<Clip>> {
+    let mut sink = Sink::new(region, fps, file, Arc::clone(&bytes))?;
+    let started = *clock.started.get_or_init(Instant::now);
+    while let Some(message) = sink.receive(&receiver, started, &clock.stopped, &bytes)? {
         match message {
-            Encode::Frame(at, rgba) => {
-                stream.push(at, &rgba)?;
-                stream.encoder.get_mut().flush()?;
+            Encode::Frame(at, pixels) => {
+                if clock.stopped.get().is_none_or(|stop| at <= *stop) {
+                    sink.push(at.saturating_duration_since(started), pixels, &bytes)?;
+                }
             }
             Encode::Finish(at) => {
-                let end = at.max(stream.last_sample);
-                let out = stream.finish(end)?;
-                let bytes = out.get_ref().bytes.load(Relaxed);
-                drop(out);
-                return Ok(Some(Gif {
+                let format = sink.finish(at.saturating_duration_since(started), &bytes)?;
+                return Ok(Some(Clip {
                     path: save.persist()?,
-                    bytes,
+                    bytes: bytes.load(Relaxed),
+                    format,
                 }));
             }
         }
@@ -537,6 +836,59 @@ fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn options_load_independent_format_settings_and_the_legacy_cursor() {
+        let mut prefs = Prefs::memory();
+        let gif = Options::load(&prefs, Format::Gif);
+        let video = Options::load(&prefs, Format::Mp4);
+        assert_eq!((gif.fps, gif.limit.as_secs(), gif.cursor), (15, 60, true));
+        assert_eq!(
+            (video.fps, video.limit.as_secs(), video.cursor),
+            (30, 900, true)
+        );
+
+        prefs.set("gif_fps", &10).unwrap();
+        prefs.set("gif_limit_seconds", &300).unwrap();
+        prefs.set("video_fps", &60).unwrap();
+        prefs.set("video_limit_seconds", &3600).unwrap();
+        prefs.set("gif_show_cursor", &false).unwrap();
+
+        let gif = Options::load(&prefs, Format::Gif);
+        let video = Options::load(&prefs, Format::Mp4);
+        assert_eq!((gif.fps, gif.limit.as_secs(), gif.cursor), (10, 300, false));
+        assert_eq!(
+            (video.fps, video.limit.as_secs(), video.cursor),
+            (60, 3600, false)
+        );
+    }
+
+    #[test]
+    fn video_region_rounds_down_without_moving_the_origin() {
+        let odd = Rect::between((1, 3), (322, 244));
+        let even = Rect::between((1, 3), (321, 243));
+        assert_eq!(EvenRect::round_down(odd).unwrap().0, even);
+        assert_eq!(EvenRect::round_down(even).unwrap().0, even);
+        for size in [(1, 240), (320, 1)] {
+            assert!(EvenRect::round_down(Rect::between((0, 0), size)).is_err());
+        }
+    }
+
+    #[test]
+    fn gif_sink_writes_a_decodable_clip_and_counts_bytes() -> io::Result<()> {
+        let file = tempfile::NamedTempFile::new()?;
+        let bytes = Arc::new(AtomicU64::new(0));
+        let region = Region::Gif(Rect::between((0, 0), (1, 1)));
+        let mut sink = Sink::new(region, 15, file.reopen()?, Arc::clone(&bytes))?;
+        let pixel = [20, 50, 100, 255];
+        sink.push(Duration::ZERO, pixel.into(), &bytes)?;
+        assert!(bytes.load(Relaxed) > 0);
+        assert_eq!(sink.finish(Duration::from_millis(70), &bytes)?, Format::Gif);
+        let data = fs::read(file.path())?;
+        assert_eq!(bytes.load(Relaxed), data.len() as u64);
+        assert_eq!(composite(&data), (vec![pixel.into()], vec![7]));
+        Ok(())
+    }
 
     fn composite(data: &[u8]) -> (Vec<Vec<u8>>, Vec<u16>) {
         let mut options = gif::DecodeOptions::new();
@@ -652,7 +1004,8 @@ mod tests {
         let recorder = Recorder::start(
             display,
             Rect::between((0, 0), (320, 240)),
-            Options::load(&Prefs::memory()),
+            Format::Gif,
+            Options::load(&Prefs::memory(), Format::Gif),
         )?;
         thread::sleep(Duration::from_secs(1));
         let live_bytes = recorder.bytes();
@@ -667,10 +1020,87 @@ mod tests {
         assert!(!gif.path.with_extension("gif.part").exists());
         assert!(live_bytes > 0 && live_bytes <= gif.bytes);
         assert_eq!(gif.bytes, data.len() as u64);
+        assert_eq!(gif.format, Format::Gif);
         let mut reader = gif::DecodeOptions::new().read_info(data.as_slice())?;
         assert_eq!((reader.width(), reader.height()), (320, 240));
         assert!(reader.read_next_frame()?.is_some());
         while reader.read_next_frame()?.is_some() {}
+        println!(
+            "GIF 320x240, live {live_bytes} bytes, final {} bytes",
+            gif.bytes
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "captures the primary Windows display and requires ffprobe"]
+    fn records_primary_display_region_as_mp4() -> Result<(), Box<dyn std::error::Error>> {
+        let display = Monitor::primary()?.as_raw_hmonitor() as Display;
+        let recorder = Recorder::start(
+            display,
+            Rect::between((0, 0), (321, 241)),
+            Format::Mp4,
+            Options::load(&Prefs::memory(), Format::Mp4),
+        )?;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let duration = Duration::from_secs(2);
+        while recorder.elapsed() < duration && !recorder.is_finished() {
+            assert!(Instant::now() < deadline, "MP4 encoder did not start");
+            thread::sleep(Duration::from_millis(10));
+        }
+        let live_bytes = recorder.bytes();
+        let elapsed = recorder.elapsed();
+        let clip = recorder.stop()?;
+        let data = fs::read(&clip.path);
+        let probe = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-count_frames",
+                "-show_entries",
+                "stream=codec_name,width,height,duration,nb_read_frames",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&clip.path)
+            .output();
+        fs::remove_file(&clip.path)?;
+        let data = data?;
+        assert_eq!(clip.format, Format::Mp4);
+        assert_eq!(
+            clip.path.extension().and_then(|ext| ext.to_str()),
+            Some("mp4")
+        );
+        assert!(!clip.path.with_extension("mp4.part").exists());
+        assert_eq!(data.get(4..8), Some(b"ftyp".as_slice()));
+        assert_eq!(clip.bytes, data.len() as u64);
+        let probe = probe?;
+        assert!(
+            probe.status.success(),
+            "{}",
+            String::from_utf8_lossy(&probe.stderr)
+        );
+        assert!(
+            probe.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&probe.stderr)
+        );
+        let stream = String::from_utf8(probe.stdout)?;
+        let mut streams = stream.lines();
+        let fields: Vec<_> = streams.next().unwrap_or_default().split(',').collect();
+        println!("ffprobe: {}", stream.trim());
+        assert_eq!(fields.len(), 5);
+        assert_eq!(&fields[..3], ["h264", "320", "240"]);
+        let duration: f64 = fields[3].parse()?;
+        let frames: u32 = fields[4].parse()?;
+        println!(
+            "MP4 320x240, live {live_bytes} bytes, final {} bytes, {elapsed:.3?} captured, {duration:.3} s decoded, {frames} decoded frames",
+            clip.bytes
+        );
+        assert!(live_bytes > 0 && live_bytes <= clip.bytes);
+        assert!((1.8..=2.2).contains(&duration), "{duration} s");
+        assert!(frames > 0);
+        assert!(streams.all(|stream| stream.ends_with(",N/A")), "{stream}");
         Ok(())
     }
 }

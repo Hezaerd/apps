@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use crate::annotate::{Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, primitives};
 use crate::io::{capture, save_png};
-use crate::record::{Gif, Recorder};
+use crate::record::{Clip, Recorder};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
 use recording::Region;
 use toolbar::Toolbar;
@@ -82,7 +82,7 @@ enum Session {
 enum Notice {
     Copied { size: Point },
     Saved { path: PathBuf },
-    Recorded { gif: Gif },
+    Recorded { clip: Clip },
     Failed(Cow<'static, str>),
 }
 

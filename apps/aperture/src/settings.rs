@@ -11,10 +11,10 @@ use rune_kit::{
 use crate::PREFS;
 use crate::hotkey::{self, Binding, SLOTS};
 use crate::picker::State;
-use crate::record::{CURSOR_KEY, FPS_CHOICES, FPS_KEY, LIMIT_CHOICES, LIMIT_KEY, Options};
+use crate::record::{Format, Options};
 
-const WIDTH: f32 = 460.0;
-const HEIGHT: f32 = 400.0;
+const WIDTH: f32 = 480.0;
+const HEIGHT: f32 = 480.0;
 const PRINT_SCREEN_HELP: &str = "Windows uses Print Screen for its own capture tool. Turn off \
     Use the Print screen key to open screen capture in Settings > Accessibility > Keyboard.";
 const NO_HOTKEY: &str = "No hotkey is set. Click the Aperture tray icon to capture.";
@@ -84,7 +84,7 @@ impl Settings {
 
     fn save(&self, update: impl FnOnce(&mut Prefs) -> Result<(), PrefsError>) {
         if let Err(error) = update(&mut self.prefs()) {
-            crate::log::log!("Aperture could not save the GIF setting: {error}");
+            crate::log::log!("Aperture could not save the recording setting: {error}");
         }
     }
 }
@@ -203,12 +203,10 @@ fn limit_label(seconds: u64) -> String {
     }
 }
 
-fn gif_settings(settings: &Settings, k: &Kit) -> El {
-    const FRAME_RATE: &str = "Frame rate";
-    const STOP_AFTER: &str = "Stop after";
+fn recording_settings(settings: &Settings, k: &Kit) -> El {
     const SHOW_CURSOR: &str = "Show the cursor";
     const CHOICES_WIDTH: f32 = 300.0;
-    let options = Options::load(&settings.prefs());
+    let prefs = settings.prefs();
     let field = |label, control| {
         row()
             .w_full()
@@ -216,53 +214,64 @@ fn gif_settings(settings: &Settings, k: &Kit) -> El {
             .gap(8.0)
             .child(
                 text(label)
-                    .w(104.0)
+                    .w(124.0)
                     .font(k.ty.ui)
                     .color(k.c.text_base)
                     .a11y_hidden(),
             )
             .child(control)
     };
-    let fps = SegmentedControl::new(
-        &FPS_CHOICES.map(|fps| format!("{fps} fps")),
-        FPS_CHOICES.iter().position(|&fps| fps == options.fps),
-    )
-    .label(FRAME_RATE)
-    .width(Some(CHOICES_WIDTH))
-    .on_pick(|s: &mut Settings, i, _| s.save(|prefs| prefs.set(FPS_KEY, &FPS_CHOICES[i])))
-    .build(k);
-    let limit = SegmentedControl::new(
-        &LIMIT_CHOICES.map(limit_label),
-        LIMIT_CHOICES
-            .iter()
-            .position(|&seconds| seconds == options.limit.as_secs()),
-    )
-    .label(STOP_AFTER)
-    .width(Some(CHOICES_WIDTH))
-    .on_pick(|s: &mut Settings, i, _| s.save(|prefs| prefs.set(LIMIT_KEY, &LIMIT_CHOICES[i])))
-    .build(k);
-    let cursor = Switch::new(options.cursor)
-        .label(SHOW_CURSOR)
-        .hide_label()
-        .on_toggle(|s: &mut Settings| {
-            s.save(|prefs| {
-                let cursor = !Options::load(prefs).cursor;
-                prefs.set(CURSOR_KEY, &cursor)
-            })
+    let mut section = col().w_full().pt(8.0).gap(8.0).child(section_heading(
+        k,
+        "Recording",
+        "Changes apply to the next recording.",
+    ));
+    for (format, fps_label, limit_label_text) in [
+        (Format::Gif, "GIF frame rate", "GIF stop after"),
+        (Format::Mp4, "Video frame rate", "Video stop after"),
+    ] {
+        let options = Options::load(&prefs, format);
+        let fps = format.fps();
+        let limit = format.limit();
+        let fps_control = SegmentedControl::new(
+            &fps.values
+                .iter()
+                .map(|fps| format!("{fps} fps"))
+                .collect::<Vec<_>>(),
+            fps.values.iter().position(|&fps| fps == options.fps),
+        )
+        .label(fps_label)
+        .width(Some(CHOICES_WIDTH))
+        .on_pick(move |s: &mut Settings, i, _| s.save(|prefs| prefs.set(fps.key, &fps.values[i])))
+        .build(k);
+        let limit_control = SegmentedControl::new(
+            &limit
+                .values
+                .iter()
+                .copied()
+                .map(limit_label)
+                .collect::<Vec<_>>(),
+            limit
+                .values
+                .iter()
+                .position(|&seconds| seconds == options.limit.as_secs()),
+        )
+        .label(limit_label_text)
+        .width(Some(CHOICES_WIDTH))
+        .on_pick(move |s: &mut Settings, i, _| {
+            s.save(|prefs| prefs.set(limit.key, &limit.values[i]))
         })
         .build(k);
-    col()
-        .w_full()
-        .pt(8.0)
-        .gap(12.0)
-        .child(section_heading(
-            k,
-            "GIF recording",
-            "Changes apply to the next recording.",
-        ))
-        .child(field(FRAME_RATE, fps))
-        .child(field(STOP_AFTER, limit))
-        .child(field(SHOW_CURSOR, cursor))
+        section = section
+            .child(field(fps_label, fps_control))
+            .child(field(limit_label_text, limit_control));
+    }
+    let cursor = Switch::new(Options::cursor(&prefs))
+        .label(SHOW_CURSOR)
+        .hide_label()
+        .on_toggle(|s: &mut Settings| s.save(Options::toggle_cursor))
+        .build(k);
+    section.child(field(SHOW_CURSOR, cursor))
 }
 
 pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
@@ -296,13 +305,12 @@ pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
                 .w_full(),
         );
     }
-    root.child(gif_settings(settings, &k))
+    root.child(recording_settings(settings, &k))
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::time::Duration;
 
     use rune::accesskit::{Role, Toggled};
     use rune::{Env, PhysicalInput, Runtime};
@@ -345,6 +353,24 @@ mod tests {
             .find(|(_, node)| node.role() == role && node.label() == Some(label))
             .unwrap_or_else(|| panic!("Missing {label} control"));
         assert_eq!(control.toggled(), Some(state), "{label}");
+    }
+
+    fn assert_selected(rt: &Runtime<Settings>, group: &str, selected: &str) {
+        let tree = rt.accessibility_tree();
+        let (_, group) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::RadioGroup && node.label() == Some(group))
+            .unwrap_or_else(|| panic!("Missing {group} control"));
+        let active: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(id, node)| {
+                group.children().contains(id) && node.toggled() == Some(Toggled::True)
+            })
+            .filter_map(|(_, node)| node.label())
+            .collect();
+        assert_eq!(active, [selected]);
     }
 
     fn click(rt: &mut Runtime<Settings>, label: &str) {
@@ -413,71 +439,78 @@ mod tests {
     }
 
     #[test]
-    fn gif_settings_show_the_default_choices() {
+    fn recording_settings_show_the_default_choices() {
         let dir = tempdir().unwrap();
         let rt = runtime(&dir);
         for text in [
-            "GIF recording",
-            "Frame rate",
-            "Stop after",
+            "Recording",
+            "GIF frame rate",
+            "GIF stop after",
+            "Video frame rate",
+            "Video stop after",
             "Show the cursor",
+            "10 fps",
+            "15 fps",
+            "30 fps",
+            "60 fps",
+            "30 seconds",
+            "1 minute",
+            "5 minutes",
+            "15 minutes",
+            "60 minutes",
         ] {
-            assert!(shows(&rt, text), "Missing {text}");
+            assert!(shows(&rt, text), "Missing or truncated {text}");
         }
-        for (i, fps) in FPS_CHOICES.into_iter().enumerate() {
-            let state = if i == 1 {
-                Toggled::True
-            } else {
-                Toggled::False
-            };
-            let label = format!("{fps} fps");
-            assert!(shows(&rt, &label), "Missing or truncated {label}");
-            assert_toggled(&rt, Role::RadioButton, &label, state);
-        }
-        for (i, seconds) in LIMIT_CHOICES.into_iter().enumerate() {
-            let state = if i == 1 {
-                Toggled::True
-            } else {
-                Toggled::False
-            };
-            let label = limit_label(seconds);
-            assert!(shows(&rt, &label), "Missing or truncated {label}");
-            assert_toggled(&rt, Role::RadioButton, &label, state);
-        }
+        assert_selected(&rt, "GIF frame rate", "15 fps");
+        assert_selected(&rt, "GIF stop after", "1 minute");
+        assert_selected(&rt, "Video frame rate", "30 fps");
+        assert_selected(&rt, "Video stop after", "15 minutes");
         assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::True);
     }
 
     #[test]
-    fn clicking_gif_controls_saves_the_choices() {
+    fn clicking_recording_controls_saves_the_choices() {
         let dir = tempdir().unwrap();
         let mut rt = runtime(&dir);
-        let fps = format!("{} fps", FPS_CHOICES[2]);
-        let limit = limit_label(LIMIT_CHOICES[0]);
-        click(&mut rt, &fps);
-        click(&mut rt, &limit);
-        click(&mut rt, "Show the cursor");
+        for label in [
+            "10 fps",
+            "30 seconds",
+            "60 fps",
+            "60 minutes",
+            "Show the cursor",
+        ] {
+            click(&mut rt, label);
+        }
 
-        let options = Options::load(&Prefs::at(prefs_path(&dir)));
-        assert_eq!(options.fps, FPS_CHOICES[2]);
-        assert_eq!(options.limit, Duration::from_secs(LIMIT_CHOICES[0]));
-        assert!(!options.cursor);
-        assert_toggled(&rt, Role::RadioButton, &fps, Toggled::True);
-        assert_toggled(&rt, Role::RadioButton, &limit, Toggled::True);
+        let prefs = Prefs::at(prefs_path(&dir));
+        assert_eq!(prefs.get("gif_fps"), Some(10u32));
+        assert_eq!(prefs.get("gif_limit_seconds"), Some(30u64));
+        assert_eq!(prefs.get("video_fps"), Some(60u32));
+        assert_eq!(prefs.get("video_limit_seconds"), Some(3600u64));
+        assert_eq!(prefs.get("gif_show_cursor"), Some(false));
+        assert_selected(&rt, "GIF frame rate", "10 fps");
+        assert_selected(&rt, "GIF stop after", "30 seconds");
+        assert_selected(&rt, "Video frame rate", "60 fps");
+        assert_selected(&rt, "Video stop after", "60 minutes");
         assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::False);
     }
 
     #[test]
-    fn invalid_saved_gif_settings_load_the_defaults() {
+    fn invalid_saved_recording_settings_load_the_defaults() {
         let dir = tempdir().unwrap();
         let path = prefs_path(&dir);
         let mut prefs = Prefs::at(&path);
-        prefs.set(FPS_KEY, &0).unwrap();
-        prefs.set(LIMIT_KEY, &0).unwrap();
-        prefs.set(CURSOR_KEY, "sometimes").unwrap();
+        prefs.set("gif_fps", &60).unwrap();
+        prefs.set("gif_limit_seconds", &900).unwrap();
+        prefs.set("video_fps", &15).unwrap();
+        prefs.set("video_limit_seconds", &60).unwrap();
+        prefs.set("gif_show_cursor", "sometimes").unwrap();
 
-        let options = Options::load(&Prefs::at(&path));
-        assert_eq!(options.fps, FPS_CHOICES[1]);
-        assert_eq!(options.limit, Duration::from_secs(LIMIT_CHOICES[1]));
-        assert!(options.cursor);
+        let rt = runtime(&dir);
+        assert_selected(&rt, "GIF frame rate", "15 fps");
+        assert_selected(&rt, "GIF stop after", "1 minute");
+        assert_selected(&rt, "Video frame rate", "30 fps");
+        assert_selected(&rt, "Video stop after", "15 minutes");
+        assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::True);
     }
 }

@@ -40,11 +40,14 @@ A hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or
 
 If another app owns a hotkey, Aperture can't use it, and **Settings** shows why under that hotkey's box. To let Aperture use `Print Screen`, turn off **Use the Print screen key to open screen capture** in Windows **Settings > Accessibility > Keyboard**, then click **Use Print Screen** in Aperture's **Settings**.
 
-## Change GIF recording settings
+## Change recording settings
 
-Right-click the tray icon and choose **Settings**. Under **GIF recording**, set **Frame rate** to 10, 15, or 30 fps. Set **Stop after** to 30 seconds, 1 minute, or 5 minutes. Turn **Show the cursor** off to leave the pointer out of the GIF.
+Right-click the tray icon and choose **Settings**. Under **Recording**, set the frame rate and time limit for each format.
 
-Aperture records at 15 fps for up to 1 minute with the cursor on by default. Changes apply the next time you start recording.
+- **GIF** supports 10, 15, or 30 fps and a limit of 30 seconds, 1 minute, or 5 minutes. The defaults are 15 fps and 1 minute.
+- **Video** supports 30 or 60 fps and a limit of 5, 15, or 60 minutes. The defaults are 30 fps and 15 minutes.
+
+**Show the cursor** applies to both formats and is on by default. Changes apply the next time you start recording.
 
 ## Build it
 
