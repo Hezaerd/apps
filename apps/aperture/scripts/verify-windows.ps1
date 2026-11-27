@@ -183,9 +183,32 @@ function Assert-Hidden {
     Wait-For 'all overlays to hide' { @([GlintTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
+function Click-Toolbar([int]$Button, [int]$Edge = ($y + $height), [switch]$Above, [switch]$Padding) {
+    $pattern = "Glint froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
+    $frozen = [regex]::Match((Read-AppLog), $pattern)
+    if (!$frozen.Success) { throw 'The selected display scale was missing from the Glint log.' }
+    $scale = [double]::Parse($frozen.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+    $buttonSize = 30
+    $barPadding = 4
+    $gap = 8
+    $barWidth = 3 * $buttonSize + 2 * $barPadding
+    $barHeight = $buttonSize + 2 * $barPadding
+    $barLeft = [Math]::Max($display.Left, $x + $width - $barWidth * $scale)
+    $offsetX = if ($Padding) { $barPadding / 2 } else { $barPadding + $buttonSize * ($Button + 0.5) }
+    $mouseX = [int][Math]::Round($barLeft + $offsetX * $scale)
+    $centerOffset = ($gap + $barHeight / 2) * $scale
+    $mouseY = if ($Above) { [int][Math]::Round($Edge - $centerOffset) } else { [int][Math]::Round($Edge + $centerOffset) }
+    [GlintTest]::Mouse($mouseX, $mouseY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
+    try {
+        Start-Sleep -Milliseconds 75
+    } finally {
+        [GlintTest]::Mouse($mouseX, $mouseY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
+    }
+}
+
 function Check-Copy(
     [string]$Label,
-    [uint16[]]$Keys,
+    [scriptblock]$Action,
     [int]$ExpectedWidth = $width,
     [int]$ExpectedHeight = $height,
     [scriptblock]$Select = { Drag-Selection }
@@ -194,7 +217,7 @@ function Check-Copy(
     & $Select
     $before = [GlintTest]::GetClipboardSequenceNumber()
     $logStart = (Read-AppLog).Length
-    [GlintTest]::Chord($Keys)
+    & $Action
     Wait-For "$Label clipboard write" {
         [GlintTest]::GetClipboardSequenceNumber() -ne $before -and
             (Read-AppLog).Substring($logStart) -match 'Glint copied \d+x\d+'
@@ -212,18 +235,55 @@ function Check-Copy(
     Assert-Hidden
 }
 
+function Check-Save(
+    [string]$Label,
+    [scriptblock]$Action,
+    [scriptblock]$Select = { Drag-Selection }
+) {
+    Start-Picker
+    & $Select
+    $logStart = (Read-AppLog).Length
+    & $Action
+    Wait-For "$Label PNG save" { (Read-AppLog).Substring($logStart) -match 'Glint saved ' }
+    $png = [regex]::Match((Read-AppLog).Substring($logStart), 'Glint saved ([^\r\n]+)').Groups[1].Value
+    $pngs.Add($png)
+    $saved = [Drawing.Image]::FromFile($png)
+    try {
+        if ($saved.Width -ne $width -or $saved.Height -ne $height) {
+            throw "$Label saved $($saved.Width)x$($saved.Height). Expected ${width}x${height}."
+        }
+        Write-Output "$Label PNG: $($saved.Width)x$($saved.Height) physical pixels"
+    } finally {
+        $saved.Dispose()
+    }
+    Assert-Hidden
+}
+
+function Check-Close([string]$Label, [scriptblock]$Action) {
+    Start-Picker
+    Drag-Selection
+    $before = [GlintTest]::GetClipboardSequenceNumber()
+    & $Action
+    Assert-Hidden
+    if ([GlintTest]::GetClipboardSequenceNumber() -ne $before) {
+        throw "$Label changed the clipboard."
+    }
+    Write-Output "${Label}: all overlays hidden, clipboard unchanged"
+}
+
 [GlintTest]::UsePhysicalCoordinates()
 $screens = @([Windows.Forms.Screen]::AllScreens)
 $displayCount = $screens.Count
 $virtual = [Windows.Forms.SystemInformation]::VirtualScreen
 $primary = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$display = $primary
 $x = $primary.Left + 120
 $y = $primary.Top + 100
 $width = 217
 $height = 139
 $log = New-TemporaryFile
 $process = $null
-$png = $null
+$pngs = [Collections.Generic.List[string]]::new()
 $script:peak = [uint64]0
 $script:activations = [Collections.Generic.List[long]]::new()
 try {
@@ -243,15 +303,15 @@ try {
     $idle = [GlintTest]::PrivateWorkingSet($process.Handle)
     Write-Output "Active hotkey: $hotkeyText"
     Write-Output "Displays: $displayCount ($($primary.Width)x$($primary.Height) primary)"
-    Check-Copy 'Enter' @(0x0D)
+    Check-Copy 'Enter' { [GlintTest]::Chord(@(0x0D)) }
     if ($displayCount -gt 1) {
-        $secondary = ($screens | Where-Object { !$_.Primary } | Select-Object -First 1).Bounds
-        $x = $secondary.Left + 120
-        $y = $secondary.Top + 100
+        $display = ($screens | Where-Object { !$_.Primary } | Select-Object -First 1).Bounds
+        $x = $display.Left + 120
+        $y = $display.Top + 100
     }
-    Check-Copy 'Ctrl+C' @(0x11, 0x43)
+    Check-Copy 'Ctrl+C' { [GlintTest]::Chord(@(0x11, 0x43)) }
 
-    Check-Copy 'Ctrl+C after resize and move' @(0x11, 0x43) ($width + 32) ($height + 21) {
+    Check-Copy 'Ctrl+C after resize and move' { [GlintTest]::Chord(@(0x11, 0x43)) } ($width + 32) ($height + 21) {
         Drag-Selection
         $right = $x + $width
         $bottom = $y + $height
@@ -261,7 +321,7 @@ try {
         $movedBottom = $bottom + 18 + 23
         Drag-Selection $movedRight $movedBottom ($movedRight + 5) ($movedBottom + 3)
     }
-    Check-Copy 'Ctrl+C after arrow nudge and growth' @(0x11, 0x43) ($width + 2) $height {
+    Check-Copy 'Ctrl+C after arrow nudge and growth' { [GlintTest]::Chord(@(0x11, 0x43)) } ($width + 2) $height {
         $right = $primary.Right - 1
         $top = $primary.Top + 100
         Drag-Selection ($right - $width) $top $right ($top + $height)
@@ -273,31 +333,19 @@ try {
         Start-Sleep -Milliseconds 100
     }
 
-    Start-Picker
-    Drag-Selection
-    [GlintTest]::Chord(@(0x11, 0x53))
-    Wait-For 'PNG save' { (Read-AppLog) -match 'Glint saved ' }
-    $png = [regex]::Match((Read-AppLog), 'Glint saved ([^\r\n]+)').Groups[1].Value
-    $saved = [Drawing.Image]::FromFile($png)
-    try {
-        if ($saved.Width -ne $width -or $saved.Height -ne $height) {
-            throw "Ctrl+S saved $($saved.Width)x$($saved.Height). Expected ${width}x${height}."
-        }
-        Write-Output "Ctrl+S PNG: $($saved.Width)x$($saved.Height) physical pixels"
-    } finally {
-        $saved.Dispose()
-    }
-    Assert-Hidden
+    Check-Save 'Ctrl+S' { [GlintTest]::Chord(@(0x11, 0x53)) }
+    Check-Close 'Escape' { [GlintTest]::Chord(@(0x1B)) }
 
-    Start-Picker
-    Drag-Selection
-    $before = [GlintTest]::GetClipboardSequenceNumber()
-    [GlintTest]::Chord(@(0x1B))
-    Assert-Hidden
-    if ([GlintTest]::GetClipboardSequenceNumber() -ne $before) {
-        throw 'Escape changed the clipboard.'
+    Check-Copy 'Toolbar Copy after clicking toolbar padding' {
+        Click-Toolbar -Padding
+        Click-Toolbar 0
     }
-    Write-Output 'Escape: all overlays hidden, clipboard unchanged'
+    $bottom = $display.Bottom - 1
+    $top = $bottom - $height
+    Check-Save 'Toolbar Save above selection' { Click-Toolbar 1 -Edge $top -Above } {
+        Drag-Selection $x $top ($x + $width) $bottom
+    }
+    Check-Close 'Toolbar Close' { Click-Toolbar 2 }
 
     Start-Picker
     [GlintTest]::Chord(@(0x1B))
@@ -310,12 +358,12 @@ try {
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
     Write-Output (Read-AppLog).Trim()
-    if ($KeepPng) { Write-Output "Saved PNG kept at $png" }
+    if ($KeepPng) { $pngs | ForEach-Object { Write-Output "Saved PNG kept at $_" } }
 } catch {
     Write-Output (Read-AppLog)
     throw
 } finally {
     if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id; $process.WaitForExit() }
-    if ($png -and !$KeepPng) { Remove-Item -LiteralPath $png }
+    if ($pngs.Count -gt 0 -and !$KeepPng) { Remove-Item -LiteralPath $pngs.ToArray() }
     Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 }

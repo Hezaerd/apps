@@ -1,3 +1,5 @@
+mod toolbar;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -8,6 +10,7 @@ use rune::{
 
 use crate::io::{capture, save_png};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
+use toolbar::Toolbar;
 
 pub type State = Rc<RefCell<Desktop>>;
 
@@ -264,12 +267,9 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         .pixels(&frame.pixels)
         .on_drag(drag);
     match selection.rectangle(&frame.shot) {
-        Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => reveal(
-            root,
-            &frame.shot,
-            rect,
-            !matches!(selection, Selection::Drawing { .. }),
-        ),
+        Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => {
+            reveal(root, &frame.shot, rect, *selection)
+        }
         _ => root.child(
             el().key("shade")
                 .w_full()
@@ -284,11 +284,13 @@ fn shade() -> Color {
     Color::BLACK.alpha(0.52)
 }
 
-fn reveal(mut root: El, shot: &Shot, rect: Rect, editable: bool) -> El {
+fn reveal(mut root: El, shot: &Shot, rect: Rect, selection: Selection) -> El {
     let logical = |px: u32| (f64::from(px) / shot.scale) as f32;
     let (x1, y1) = (logical(rect.min.0), logical(rect.min.1));
     let (x2, y2) = (logical(rect.max.0), logical(rect.max.1));
     let (sw, sh) = (logical(shot.size_px.0), logical(shot.size_px.1));
+    let toolbar = matches!(selection, Selection::Selected { .. })
+        .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh)));
     for (key, x, y, w, h) in [
         ("top", 0.0, 0.0, sw, y1),
         ("bottom", 0.0, y2, sw, sh - y2),
@@ -307,6 +309,9 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect, editable: bool) -> El {
     } else {
         (y2 + 6.0).min(sh - label_h)
     };
+    let label_y = toolbar.as_ref().map_or(label_y, |bar| {
+        bar.label_y([label_x, label_y, label_w, label_h], sh)
+    });
     root = root
         .child(
             el().key("selection")
@@ -327,7 +332,7 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect, editable: bool) -> El {
                         .color(Color::WHITE),
                 ),
         );
-    if !editable {
+    if matches!(selection, Selection::Drawing { .. }) {
         return root;
     }
 
@@ -366,6 +371,9 @@ fn reveal(mut root: El, shot: &Shot, rect: Rect, editable: bool) -> El {
                 );
             }
         }
+    }
+    if let Some(toolbar) = toolbar {
+        root = root.child(toolbar.view());
     }
     root
 }
@@ -615,8 +623,14 @@ pub fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
         }
         _ => return false,
     };
-    if let Some(app) = &picker.desktop.borrow().app {
-        app.update(move |state, tx| state.borrow_mut().command(command, tx));
-    }
+    picker.command(command);
     true
+}
+
+impl Picker {
+    fn command(&self, command: Command) {
+        if let Some(app) = &self.desktop.borrow().app {
+            app.update(move |state, tx| state.borrow_mut().command(command, tx));
+        }
+    }
 }

@@ -42,6 +42,12 @@ fn main() {
                     ("selected", |s| {
                         picker::sample(s, Some(shot::Rect::between((128, 107), (476, 296))))
                     }),
+                    ("selected-bottom", |s| {
+                        picker::sample(
+                            s,
+                            Some(shot::Rect::between((128, 107), (476, picker::SCENE_SIZE.1))),
+                        )
+                    }),
                 ],
                 ..AppSpec::new("Glint", (640.0, 360.0), Picker::default, picker::view)
             };
