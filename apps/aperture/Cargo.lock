@@ -177,6 +177,7 @@ dependencies = [
  "windows-capture",
  "windows-sys 0.61.2",
  "winresource",
+ "winshell",
  "xcap",
 ]
 
@@ -4613,6 +4614,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
 dependencies = [
  "version_check",
+]
+
+[[package]]
+name = "winshell"
+version = "0.1.0"
+source = "git+https://github.com/Hezaerd/winshell?rev=7e065cfbe83e9fddfcf8bab651fbd58b96ef0de9#7e065cfbe83e9fddfcf8bab651fbd58b96ef0de9"
+dependencies = [
+ "windows-registry",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

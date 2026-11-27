@@ -1,7 +1,6 @@
 #![windows_subsystem = "windows"]
 
 mod annotate;
-mod autostart;
 mod hotkey;
 mod io;
 mod picker;
@@ -27,7 +26,9 @@ use windows_sys::Win32::System::Threading::{
     SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
 use windows_sys::core::{PCWSTR, w};
+use winshell::Autostart;
 
+const AUTOSTART: Autostart = Autostart::new("Aperture");
 const INSTANCE_MUTEX: PCWSTR = w!("Local\\Hezaerd.Aperture");
 const QUIT_EVENT: PCWSTR = w!("Local\\Hezaerd.Aperture.Quit");
 const PREFS: &str = "Aperture";
@@ -70,7 +71,7 @@ const TRAY_MENU: &[(&str, &str, TrayKind)] = &[
 ];
 
 fn tray_menu(recording: bool) -> Vec<TrayItem> {
-    let autostart = autostart::enabled();
+    let autostart = AUTOSTART.enabled();
     TRAY_MENU
         .iter()
         .map(|&(id, label, kind)| match kind {
@@ -318,7 +319,7 @@ fn main() {
                     settings_window.open();
                 }
                 Some(TrayAction::ToggleAutostart) => startup.update(|state, _| {
-                    if let Err(error) = autostart::set(!autostart::enabled()) {
+                    if let Err(error) = AUTOSTART.set(!AUTOSTART.enabled()) {
                         eprintln!("Aperture could not change Start with Windows: {error}");
                     }
                     state.borrow().update_tray_menu();

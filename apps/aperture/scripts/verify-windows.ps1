@@ -685,6 +685,8 @@ $duplicate = $null
 $runKey = $null
 $originalKind = $null
 $runValueSaved = $false
+$approvalKey = $null
+$approvalKind = $null
 $shell = $null
 $existingWindows = @()
 $folderRequested = $false
@@ -698,6 +700,11 @@ try {
     if ($runKey.GetValueNames() -contains 'Aperture') {
         $originalKind = $runKey.GetValueKind('Aperture')
         $originalValue = $runKey.GetValue('Aperture', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    }
+    $approvalKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', $true)
+    if ($approvalKey -and $approvalKey.GetValueNames() -contains 'Aperture') {
+        $approvalValue = $approvalKey.GetValue('Aperture', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $approvalKind = $approvalKey.GetValueKind('Aperture')
     }
     $runValueSaved = $true
     $runKey.SetValue('Aperture', '"C:\Different install\aperture.exe"', [Microsoft.Win32.RegistryValueKind]::String)
@@ -748,9 +755,10 @@ try {
 
     Select-TrayMenu 2 -AutostartChecked $false
     $expectedCommand = '"' + $binary + '"'
-    Wait-For 'the quoted Aperture Run value' {
+    Wait-For 'the quoted Aperture Run value and cleared startup approval' {
         $runKey.GetValue('Aperture') -ceq $expectedCommand -and
-            $runKey.GetValueKind('Aperture') -eq [Microsoft.Win32.RegistryValueKind]::String
+            $runKey.GetValueKind('Aperture') -eq [Microsoft.Win32.RegistryValueKind]::String -and
+            (!$approvalKey -or $approvalKey.GetValueNames() -notcontains 'Aperture')
     }
     Select-TrayMenu 2 -AutostartChecked $true
     Wait-For 'removal of the Aperture Run value' { $runKey.GetValueNames() -notcontains 'Aperture' }
@@ -877,14 +885,24 @@ try {
             }
         }
     } finally {
-        if ($runKey) {
-            try {
-                if ($runValueSaved) {
-                    if ($null -ne $originalKind) { $runKey.SetValue('Aperture', $originalValue, $originalKind) }
-                    else { $runKey.DeleteValue('Aperture', $false) }
+        try {
+            if ($runKey) {
+                try {
+                    if ($runValueSaved) {
+                        if ($null -ne $originalKind) { $runKey.SetValue('Aperture', $originalValue, $originalKind) }
+                        else { $runKey.DeleteValue('Aperture', $false) }
+                    }
+                } finally {
+                    $runKey.Dispose()
                 }
-            } finally {
-                $runKey.Dispose()
+            }
+        } finally {
+            if ($approvalKey) {
+                try {
+                    if ($null -ne $approvalKind) { $approvalKey.SetValue('Aperture', $approvalValue, $approvalKind) }
+                } finally {
+                    $approvalKey.Dispose()
+                }
             }
         }
         if ($folderRequested) {
