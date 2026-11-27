@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Registry::{
 };
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0";
-const VALUE: &str = "Glint\0";
+const VALUE: &str = "Aperture\0";
 
 fn quoted_exe(path: &Path) -> OsString {
     let mut command = OsString::from("\"");
@@ -80,8 +80,8 @@ mod tests {
     #[test]
     fn quotes_executable_paths_with_spaces_and_unicode() {
         assert_eq!(
-            quoted_exe(Path::new(r"C:\Outils photo\Écran\glint.exe")),
-            r#""C:\Outils photo\Écran\glint.exe""#
+            quoted_exe(Path::new(r"C:\Outils photo\Écran\aperture.exe")),
+            r#""C:\Outils photo\Écran\aperture.exe""#
         );
     }
 }

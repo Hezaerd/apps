@@ -73,7 +73,7 @@ fn tray_action(event: TrayEvent) -> Option<TrayAction> {
 }
 
 fn instance_mutex() -> std::io::Result<Option<OwnedHandle>> {
-    let name: Vec<u16> = "Local\\Hezaerd.Glint\0".encode_utf16().collect();
+    let name: Vec<u16> = "Local\\Hezaerd.Aperture\0".encode_utf16().collect();
     let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
     let status = unsafe { GetLastError() };
     if handle.is_null() {
@@ -88,7 +88,7 @@ fn capture(state: &mut State, _: &mut Tx) {
 }
 
 fn tray_icon() -> TrayIcon {
-    let pixels: &[u8; 32 * 32 * 4] = include_bytes!("../assets/brand/glint-32.rgba");
+    let pixels: &[u8; 32 * 32 * 4] = include_bytes!("../assets/brand/aperture-32.rgba");
     TrayIcon::rgba(32, 32, pixels.to_vec())
 }
 
@@ -99,11 +99,11 @@ fn main() {
         match instance_mutex() {
             Ok(Some(handle)) => Some(handle),
             Ok(None) => {
-                eprintln!("Glint is already running in this session");
+                eprintln!("Aperture is already running in this session");
                 return;
             }
             Err(error) => {
-                eprintln!("Glint could not check for another instance: {error}");
+                eprintln!("Aperture could not check for another instance: {error}");
                 return;
             }
         }
@@ -125,14 +125,14 @@ fn main() {
                         )
                     }),
                 ],
-                ..AppSpec::new("Glint", (640.0, 360.0), Picker::default, picker::view)
+                ..AppSpec::new("Aperture", (640.0, 360.0), Picker::default, picker::view)
             };
-            return vec![WindowSpec::from_app("glint", App::new(spec)).boxed()];
+            return vec![WindowSpec::from_app("aperture", App::new(spec)).boxed()];
         }
 
         let state = State::default();
         let mut app = App::new(AppSpec::new(
-            "Glint",
+            "Aperture",
             (1.0, 1.0),
             State::default,
             picker::idle_view,
@@ -153,7 +153,7 @@ fn main() {
                 (f64::from(monitor.size.1) / scale) as f32,
             );
             let overlay = app.overlay(
-                OverlaySpec::new("Glint Picker", size, picker::view)
+                OverlaySpec::new("Aperture Picker", size, picker::view)
                     .options(OverlayOptions {
                         display: DisplayTarget::Id(id),
                         placement: Some(OverlayPlacement::FullScreen),
@@ -189,21 +189,21 @@ fn main() {
                 "Print Screen"
             } else {
                 for error in failures {
-                    eprintln!("Glint Print Screen registration failed: {error}");
+                    eprintln!("Aperture Print Screen registration failed: {error}");
                 }
                 match startup
                     .register_shortcut("ctrl+shift+s".parse().expect("valid shortcut"), capture)
                 {
                     Ok(_) => "Ctrl+Shift+S",
                     Err(error) => {
-                        eprintln!("Glint Ctrl+Shift+S registration failed: {error}");
+                        eprintln!("Aperture Ctrl+Shift+S registration failed: {error}");
                         "Unavailable"
                     }
                 }
             };
-            eprintln!("Glint hotkey: {shortcut}");
-            let spec = TraySpec::new("app.glint", "Glint", tray_icon())
-                .tooltip(format!("Glint | {shortcut}"))
+            eprintln!("Aperture hotkey: {shortcut}");
+            let spec = TraySpec::new("app.aperture", "Aperture", tray_icon())
+                .tooltip(format!("Aperture | {shortcut}"))
                 .menu(tray_menu());
             match Tray::new(spec, move |event| match tray_action(event) {
                 Some(TrayAction::Capture) => startup.update(capture),
@@ -211,12 +211,12 @@ fn main() {
                     let result = io::screenshots_dir()
                         .and_then(|dir| tx.open_path(dir).map_err(std::io::Error::other));
                     if let Err(error) = result {
-                        eprintln!("Glint could not open the screenshots folder: {error}");
+                        eprintln!("Aperture could not open the screenshots folder: {error}");
                     }
                 }),
                 Some(TrayAction::ToggleAutostart) => startup.update(|state, _| {
                     if let Err(error) = autostart::set(!autostart::enabled()) {
-                        eprintln!("Glint could not change Start with Windows: {error}");
+                        eprintln!("Aperture could not change Start with Windows: {error}");
                     }
                     if let Some(tray) = &state.borrow().tray {
                         tray.set_menu(tray_menu());
@@ -227,11 +227,11 @@ fn main() {
             }) {
                 Ok(active) => {
                     state.borrow_mut().tray = Some(active);
-                    eprintln!("Glint tray ready");
+                    eprintln!("Aperture tray ready");
                 }
-                Err(error) => eprintln!("Glint tray failed: {error}"),
+                Err(error) => eprintln!("Aperture tray failed: {error}"),
             }
         });
-        vec![WindowSpec::from_app("glint", app).boxed()]
+        vec![WindowSpec::from_app("aperture", app).boxed()]
     });
 }

@@ -97,6 +97,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
 
 [[package]]
+name = "aperture"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "rune",
+ "tiny-skia",
+ "windows-sys 0.61.2",
+ "winresource",
+ "xcap",
+]
+
+[[package]]
 name = "ar_archive_writer"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -941,18 +953,6 @@ dependencies = [
  "khronos_api",
  "log",
  "xml-rs",
-]
-
-[[package]]
-name = "glint"
-version = "0.1.0"
-dependencies = [
- "png",
- "rune",
- "tiny-skia",
- "windows-sys 0.61.2",
- "winresource",
- "xcap",
 ]
 
 [[package]]

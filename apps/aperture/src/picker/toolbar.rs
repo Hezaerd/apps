@@ -4,49 +4,49 @@ use super::{Command, Picker, swatch_color};
 use crate::annotate::{Swatch, Tool};
 
 static PEN: Icon = Icon {
-    name: "glint-pen",
+    name: "aperture-pen",
     view: 16.0,
     body: r#"<path d="M3 13L3.75 9.25L10.5 2.5Q11.25 1.75 12 2.5L13.5 4Q14.25 4.75 13.5 5.5L6.75 12.25L3 13ZM9.5 3.5L12.5 6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
 };
 
 static LINE: Icon = Icon {
-    name: "glint-line",
+    name: "aperture-line",
     view: 16.0,
     body: r#"<path d="M3 13L13 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
 
 static ARROW: Icon = Icon {
-    name: "glint-arrow",
+    name: "aperture-arrow",
     view: 16.0,
     body: r#"<path d="M3 13L13 3M7.5 3H13V8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 static BOX: Icon = Icon {
-    name: "glint-box",
+    name: "aperture-box",
     view: 16.0,
     body: r#"<rect x="2.75" y="3.5" width="10.5" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
 static UNDO: Icon = Icon {
-    name: "glint-undo",
+    name: "aperture-undo",
     view: 16.0,
     body: r#"<path d="M5.75 3L2.75 6L5.75 9M2.75 6H9.75A3.5 3.5 0 0 1 9.75 13H7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 static COPY: Icon = Icon {
-    name: "glint-copy",
+    name: "aperture-copy",
     view: 16.0,
     body: r#"<path d="M5.75 5.75V4.25Q5.75 2.75 7.25 2.75H11.75Q13.25 2.75 13.25 4.25V8.75Q13.25 10.25 11.75 10.25H10.25M4.25 5.75H8.75Q10.25 5.75 10.25 7.25V11.75Q10.25 13.25 8.75 13.25H4.25Q2.75 13.25 2.75 11.75V7.25Q2.75 5.75 4.25 5.75Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
 };
 
 static SAVE: Icon = Icon {
-    name: "glint-save",
+    name: "aperture-save",
     view: 16.0,
     body: r#"<path d="M2.75 4.25Q2.75 2.75 4.25 2.75H10.25L13.25 5.75V11.75Q13.25 13.25 11.75 13.25H4.25Q2.75 13.25 2.75 11.75ZM5.75 13.25V9.75H10.25V13.25M5.75 5.75H8.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 static CLOSE: Icon = Icon {
-    name: "glint-close",
+    name: "aperture-close",
     view: 16.0,
     body: r#"<path d="M4.25 4.25L11.75 11.75M11.75 4.25L4.25 11.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
