@@ -3,10 +3,9 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use rune::{ClipboardContent, Color, Cursor, El, OverlayInput, Tx, el, row, text};
-use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+use rune::{ClipboardContent, Color, Cursor, El, Tx, el, row, text};
 
-use super::{Desktop, Picker, Session, allow_picker_activation, toolbar::toolbar_origin};
+use super::{Desktop, Picker, Session, toolbar::toolbar_origin};
 use crate::record::{Gif, Recorder};
 use crate::shot::{Display, Point, Rect, Shot};
 
@@ -47,25 +46,14 @@ impl Desktop {
     }
 
     pub(super) fn start_recording(&mut self, region: Region) {
-        let Some(foreground) = self.release_picker() else {
+        if !self.release_picker() {
             return;
-        };
-        allow_picker_activation(false);
-        for surface in &self.surfaces {
-            if surface.display == region.display {
-                surface.overlay.set_input(OverlayInput::Regions);
-            } else {
-                surface.overlay.hide();
-            }
-        }
-        if !foreground.is_null() {
-            unsafe { SetForegroundWindow(foreground) };
         }
         match Recorder::start(region.display, region.rect) {
             Ok(recorder) => {
                 self.session = Session::Recording { region, recorder };
                 self.update_tray_menu();
-                self.wake_recording(region.display);
+                self.show_recording(region.display);
             }
             Err(error) => {
                 eprintln!("Aperture recording failed: {error}");
@@ -111,7 +99,7 @@ impl Desktop {
             gif,
             expires: Instant::now() + RESULT_TIME,
         };
-        self.wake_recording(region.display);
+        self.show_recording(region.display);
     }
 
     pub(super) fn end_recorded(&mut self) {
@@ -127,20 +115,21 @@ impl Desktop {
             .iter()
             .find(|surface| surface.display == display)
         {
-            surface.overlay.hide();
+            surface.recorder.hide();
         }
     }
 
-    fn wake_recording(&self, display: Display) {
+    fn show_recording(&self, display: Display) {
         if let Some(surface) = self
             .surfaces
             .iter()
             .find(|surface| surface.display == display)
         {
-            surface.overlay.update(|_, tx| {
+            surface.recorder.update(|_, tx| {
                 tx.instant();
                 tx.wake_after(Duration::ZERO);
             });
+            surface.recorder.show();
         }
     }
 }

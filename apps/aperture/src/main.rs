@@ -221,13 +221,14 @@ fn main() {
                 continue;
             };
             let display = native as u32;
+            let recorder_display = id.clone();
             let scale = monitor.scale;
             let size = (
                 (f64::from(monitor.size.0) / scale) as f32,
                 (f64::from(monitor.size.1) / scale) as f32,
             );
             let overlay = app.overlay(
-                OverlaySpec::new(picker::TITLE, size, picker::view)
+                OverlaySpec::new("Aperture Picker", size, picker::view)
                     .options(OverlayOptions {
                         display: DisplayTarget::Id(id),
                         placement: Some(OverlayPlacement::FullScreen),
@@ -240,7 +241,26 @@ fn main() {
                     })
                     .renderer(rune::RendererKind::Cpu)
                     .release_gpu_when_hidden()
-                    .on_key(picker::key)
+                    .on_key(picker::key),
+                Picker {
+                    desktop: state.clone(),
+                    display,
+                    #[cfg(feature = "tooling")]
+                    preview: None,
+                },
+            );
+            let recorder = app.overlay(
+                OverlaySpec::new("Aperture Recorder", size, picker::recorder_view)
+                    .options(OverlayOptions {
+                        display: DisplayTarget::Id(recorder_display),
+                        placement: Some(OverlayPlacement::FullScreen),
+                        level: OverlayLevel::AboveStatus,
+                        input: OverlayInput::Regions,
+                        exclude_from_capture: true,
+                        ..Default::default()
+                    })
+                    .renderer(rune::RendererKind::Cpu)
+                    .release_gpu_when_hidden()
                     .poll(picker::poll),
                 Picker {
                     desktop: state.clone(),
@@ -249,10 +269,11 @@ fn main() {
                     preview: None,
                 },
             );
-            state
-                .borrow_mut()
-                .surfaces
-                .push(Surface { display, overlay });
+            state.borrow_mut().surfaces.push(Surface {
+                display,
+                overlay,
+                recorder,
+            });
         }
 
         let handle = app.handle();
