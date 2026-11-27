@@ -2,6 +2,12 @@
 
 Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https://github.com/anomalyco/rune) UI framework. It stays in the system tray. When you press the hotkey, every display freezes, you drag a region, and Aperture copies or saves that region.
 
+## Install it
+
+Download and run `aperture-<version>-setup.exe` from the [Releases page](https://github.com/Hezaerd/aperture/releases). Setup installs Aperture for your Windows account without an administrator prompt.
+
+To remove Aperture, uninstall it from **Settings > Apps**.
+
 ## Use it
 
 1. Run `aperture.exe`. An Aperture icon appears in the tray.
@@ -33,6 +39,25 @@ cargo test
 ```
 
 The release binary is `target/release/aperture.exe`.
+
+## Release it
+
+Bump `version` in `Cargo.toml`. Run `cargo build --release` to update `Cargo.lock`, then commit both files. Replace `<version>` with the new version and push the tag.
+
+```powershell
+git tag v<version>
+git push origin v<version>
+```
+
+GitHub Actions publishes the installer and the portable exe to the release.
+
+To build the installer locally, install Inno Setup 6 and add its folder to your PATH. Run `cargo build --release`, then run the compiler from the repository root.
+
+```powershell
+iscc installer\aperture.iss
+```
+
+The installer is `dist/aperture-<version>-setup.exe`.
 
 ## Check it on the desktop
 

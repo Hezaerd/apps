@@ -273,6 +273,7 @@ mod tests {
             Stroke::Arrow((18, 20), (19, 21)),
             Stroke::Box((24, 24), (26, 26)),
         ]);
-        assert!(rgba.chunks_exact(4).all(|pixel| pixel == BACKGROUND));
+        let (pixels, _) = rgba.as_chunks::<4>();
+        assert!(pixels.iter().all(|pixel| *pixel == BACKGROUND));
     }
 }
