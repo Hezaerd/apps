@@ -158,7 +158,7 @@ impl Desktop {
         let shots = match result {
             Ok(shots) => shots,
             Err(error) => {
-                eprintln!("Glint capture failed: {error}");
+                eprintln!("Aperture capture failed: {error}");
                 return;
             }
         };
@@ -171,12 +171,14 @@ impl Desktop {
                     .any(|surface| surface.display == shot.display)
             })
         {
-            eprintln!("Glint display topology changed. Restart Glint to pick on the new displays.");
+            eprintln!(
+                "Aperture display topology changed. Restart Aperture to pick on the new displays."
+            );
             return;
         }
         for (shot, _) in &shots {
             eprintln!(
-                "Glint froze display {} at {:?}, {}x{} pixels, scale {}",
+                "Aperture froze display {} at {:?}, {}x{} pixels, scale {}",
                 shot.display, shot.origin_px, shot.size_px.0, shot.size_px.1, shot.scale
             );
         }
@@ -209,7 +211,7 @@ impl Desktop {
             if let Some(app) = &self.app {
                 for id in shortcuts {
                     if let Err(error) = app.unregister_shortcut(id) {
-                        eprintln!("Glint shortcut release failed: {error}");
+                        eprintln!("Aperture shortcut release failed: {error}");
                     }
                 }
             }
@@ -740,7 +742,7 @@ impl Desktop {
             }) {
                 Ok(id) => Some(id),
                 Err(error) => {
-                    eprintln!("Glint {chord} registration failed: {error}");
+                    eprintln!("Aperture {chord} registration failed: {error}");
                     None
                 }
             }
@@ -801,8 +803,8 @@ impl Desktop {
         if matches!(command, Command::Save) {
             self.end();
             std::thread::spawn(move || match save_png((w, h), &rgba) {
-                Ok(path) => eprintln!("Glint saved {}", path.display()),
-                Err(error) => eprintln!("Glint save failed: {error}"),
+                Ok(path) => eprintln!("Aperture saved {}", path.display()),
+                Err(error) => eprintln!("Aperture save failed: {error}"),
             });
         } else {
             let cache = ImageCache::new(std::sync::Arc::new(|| {}));
@@ -810,12 +812,12 @@ impl Desktop {
             match image.wait() {
                 Ok(_) => {
                     tx.copy_image_then(&image, move |_: &mut State, result, _| match result {
-                        Ok(()) => eprintln!("Glint copied {w}x{h}"),
-                        Err(error) => eprintln!("Glint copy failed: {error}"),
+                        Ok(()) => eprintln!("Aperture copied {w}x{h}"),
+                        Err(error) => eprintln!("Aperture copy failed: {error}"),
                     });
                     self.end();
                 }
-                Err(error) => eprintln!("Glint copy failed: {error}"),
+                Err(error) => eprintln!("Aperture copy failed: {error}"),
             }
         }
     }

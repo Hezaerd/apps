@@ -1,5 +1,5 @@
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '../target/release/glint.exe'),
+    [string]$Exe = (Join-Path $PSScriptRoot '../target/release/aperture.exe'),
     [switch]$KeepPng
 )
 
@@ -17,7 +17,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-public static class GlintTest {
+public static class ApertureTest {
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
@@ -178,7 +178,7 @@ function Wait-For([string]$Name, [scriptblock]$Predicate) {
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     do {
         $process.Refresh()
-        if ($process.HasExited) { throw "Glint exited before $Name." }
+        if ($process.HasExited) { throw "Aperture exited before $Name." }
         if (& $Predicate) { return }
         Start-Sleep -Milliseconds 25
     } while ($deadline.Elapsed.TotalSeconds -lt 12)
@@ -192,10 +192,10 @@ function Read-AppLog {
 function Start-Picker([scriptblock]$Activate) {
     $activation = [Diagnostics.Stopwatch]::StartNew()
     if ($Activate) { & $Activate }
-    else { [GlintTest]::Chord($hotkey) }
+    else { [ApertureTest]::Chord($hotkey) }
     Wait-For 'full-screen overlays' {
-        $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
-        $windows = @([GlintTest]::VisibleWindows($process.Id))
+        $script:peak = [Math]::Max($script:peak, [ApertureTest]::PrivateWorkingSet($process.Handle))
+        $windows = @([ApertureTest]::VisibleWindows($process.Id))
         if ($windows.Count -ne $displayCount) { return $false }
         foreach ($screen in $screens) {
             $b = $screen.Bounds
@@ -205,26 +205,26 @@ function Start-Picker([scriptblock]$Activate) {
         return $true
     }
     if (!$Activate) { $script:activations.Add($activation.ElapsedMilliseconds) }
-    if ([GlintTest]::VisibleWindows($process.Id) | Where-Object { $_.Affinity -ne 0x11 }) {
+    if ([ApertureTest]::VisibleWindows($process.Id) | Where-Object { $_.Affinity -ne 0x11 }) {
         throw 'A picker window did not have WDA_EXCLUDEFROMCAPTURE.'
     }
     Start-Sleep -Milliseconds 200
-    $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
+    $script:peak = [Math]::Max($script:peak, [ApertureTest]::PrivateWorkingSet($process.Handle))
 }
 
 function Click-At([int]$X, [int]$Y, [switch]$Right) {
     $down = if ($Right) { 8 } else { 2 }
     $up = if ($Right) { 16 } else { 4 }
-    [GlintTest]::Mouse($X, $Y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, $down)
+    [ApertureTest]::Mouse($X, $Y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, $down)
     try {
         Start-Sleep -Milliseconds 75
     } finally {
-        [GlintTest]::Mouse($X, $Y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, $up)
+        [ApertureTest]::Mouse($X, $Y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, $up)
     }
 }
 
 function Get-TrayIcon {
-    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Glint | $hotkeyText")
+    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Aperture | $hotkeyText")
     [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
 }
 
@@ -243,29 +243,29 @@ function Click-Tray([switch]$Right) {
             $bounds = $overflow.Current.BoundingRectangle
             Click-At ([int]($bounds.Left + $bounds.Width / 2)) ([int]($bounds.Top + $bounds.Height / 2))
         } else {
-            [GlintTest]::Chord(@(0x5B, 0x42))
+            [ApertureTest]::Chord(@(0x5B, 0x42))
             Start-Sleep -Milliseconds 150
-            [GlintTest]::Chord(@(0x0D))
+            [ApertureTest]::Chord(@(0x0D))
         }
-        Wait-For 'Glint icon in the notification area overflow' {
+        Wait-For 'Aperture icon in the notification area overflow' {
             $found = Get-TrayIcon
             $found -and !$found.Current.IsOffscreen
         }
     }
-    $rect = [GlintTest]::TrayIconRect($process.Id)
-    if (!$rect) { throw 'Shell_NotifyIconGetRect did not find the Glint tray icon.' }
+    $rect = [ApertureTest]::TrayIconRect($process.Id)
+    if (!$rect) { throw 'Shell_NotifyIconGetRect did not find the Aperture tray icon.' }
     Click-At ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2)) -Right:$Right
 }
 
 function Select-TrayMenu([int]$Item, [bool]$AutostartChecked) {
     Click-Tray -Right
-    Wait-For 'the Glint context menu' { $null -ne [GlintTest]::TrayMenuItem($process.Id, 2) }
-    $checked = [GlintTest]::TrayMenuItem($process.Id, 2).Checked
+    Wait-For 'the Aperture context menu' { $null -ne [ApertureTest]::TrayMenuItem($process.Id, 2) }
+    $checked = [ApertureTest]::TrayMenuItem($process.Id, 2).Checked
     if ($checked -ne $AutostartChecked) {
         throw "Start with Windows check mark was $checked. Expected $AutostartChecked."
     }
-    $rect = [GlintTest]::TrayMenuItem($process.Id, $Item)
-    if (!$rect) { throw "The Glint context menu did not have an item at position $Item." }
+    $rect = [ApertureTest]::TrayMenuItem($process.Id, $Item)
+    if (!$rect) { throw "The Aperture context menu did not have an item at position $Item." }
     Click-At ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2))
 }
 
@@ -290,23 +290,23 @@ function Drag-Selection(
 function Drag-Path([array]$Points) {
     $start = $Points[0]
     $end = $Points[-1]
-    [GlintTest]::Mouse($start[0], $start[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
+    [ApertureTest]::Mouse($start[0], $start[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 2)
     try {
         Start-Sleep -Milliseconds 90
         for ($i = 1; $i -lt $Points.Count; $i++) {
             $point = $Points[$i]
-            [GlintTest]::Mouse($point[0], $point[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+            [ApertureTest]::Mouse($point[0], $point[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
             Start-Sleep -Milliseconds 75
         }
     } finally {
-        [GlintTest]::Mouse($end[0], $end[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
+        [ApertureTest]::Mouse($end[0], $end[1], $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 4)
     }
     Start-Sleep -Milliseconds 150
-    $script:peak = [Math]::Max($script:peak, [GlintTest]::PrivateWorkingSet($process.Handle))
+    $script:peak = [Math]::Max($script:peak, [ApertureTest]::PrivateWorkingSet($process.Handle))
 }
 
 function Assert-Hidden {
-    Wait-For 'all overlays to hide' { @([GlintTest]::VisibleWindows($process.Id)).Count -eq 0 }
+    Wait-For 'all overlays to hide' { @([ApertureTest]::VisibleWindows($process.Id)).Count -eq 0 }
 }
 
 function Click-Toolbar(
@@ -316,9 +316,9 @@ function Click-Toolbar(
     [switch]$Above,
     [switch]$Padding
 ) {
-    $pattern = "Glint froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
+    $pattern = "Aperture froze display \d+ at \($($display.Left), $($display.Top)\), \d+x\d+ pixels, scale ([\d.]+)"
     $frozen = [regex]::Match((Read-AppLog), $pattern)
-    if (!$frozen.Success) { throw 'The selected display scale was missing from the Glint log.' }
+    if (!$frozen.Success) { throw 'The selected display scale was missing from the Aperture log.' }
     $scale = [double]::Parse($frozen.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
     $buttonSize = 30
     $barPadding = 4
@@ -345,12 +345,12 @@ function Check-Copy(
 ) {
     Start-Picker
     & $Select
-    $before = [GlintTest]::GetClipboardSequenceNumber()
+    $before = [ApertureTest]::GetClipboardSequenceNumber()
     $logStart = (Read-AppLog).Length
     & $Action
     Wait-For "$Label clipboard write" {
-        [GlintTest]::GetClipboardSequenceNumber() -ne $before -and
-            (Read-AppLog).Substring($logStart) -match 'Glint copied \d+x\d+'
+        [ApertureTest]::GetClipboardSequenceNumber() -ne $before -and
+            (Read-AppLog).Substring($logStart) -match 'Aperture copied \d+x\d+'
     }
     $image = [Windows.Forms.Clipboard]::GetImage()
     if (!$image) { throw "$Label did not copy an image." }
@@ -376,8 +376,8 @@ function Check-Save(
     & $Select
     $logStart = (Read-AppLog).Length
     & $Action
-    Wait-For "$Label PNG save" { (Read-AppLog).Substring($logStart) -match 'Glint saved ' }
-    $png = [regex]::Match((Read-AppLog).Substring($logStart), 'Glint saved ([^\r\n]+)').Groups[1].Value
+    Wait-For "$Label PNG save" { (Read-AppLog).Substring($logStart) -match 'Aperture saved ' }
+    $png = [regex]::Match((Read-AppLog).Substring($logStart), 'Aperture saved ([^\r\n]+)').Groups[1].Value
     $pngs.Add($png)
     $saved = [Drawing.Image]::FromFile($png)
     try {
@@ -418,7 +418,7 @@ function Check-Annotations {
 
         # Copy closes the picker. The fixture holds the same desktop pixels across captures.
         $reference = @{}
-        Check-Copy 'Unmarked reference' { [GlintTest]::Chord(@(0x11, 0x43)) } -Inspect {
+        Check-Copy 'Unmarked reference' { [ApertureTest]::Chord(@(0x11, 0x43)) } -Inspect {
             param($image)
             Assert-Pixel $image 40 40 $background 'Reference box interior' 2
             Assert-Pixel $image 155 116 $background 'Reference undone line midpoint' 2
@@ -426,7 +426,7 @@ function Check-Annotations {
             $reference.Undone = $image.GetPixel(155, 116)
         }
         Check-Copy 'Ctrl+C after drawing and Ctrl+Z' {
-            [GlintTest]::Chord(@(0x11, 0x43))
+            [ApertureTest]::Chord(@(0x11, 0x43))
         } -Select {
             Drag-Selection
             Click-Toolbar Box
@@ -441,7 +441,7 @@ function Check-Annotations {
             Click-Toolbar Line
             Drag-Selection ($x + 110) ($y + 80) ($x + 195) ($y + 80)
             Drag-Selection ($x + 110) ($y + 116) ($x + 195) ($y + 116)
-            [GlintTest]::Chord(@(0x11, 0x5A))
+            [ApertureTest]::Chord(@(0x11, 0x5A))
             Start-Sleep -Milliseconds 100
         } -Inspect {
             param($image)
@@ -477,16 +477,16 @@ function Check-Annotations {
 function Check-Close([string]$Label, [scriptblock]$Action) {
     Start-Picker
     Drag-Selection
-    $before = [GlintTest]::GetClipboardSequenceNumber()
+    $before = [ApertureTest]::GetClipboardSequenceNumber()
     & $Action
     Assert-Hidden
-    if ([GlintTest]::GetClipboardSequenceNumber() -ne $before) {
+    if ([ApertureTest]::GetClipboardSequenceNumber() -ne $before) {
         throw "$Label changed the clipboard."
     }
     Write-Output "${Label}: all overlays hidden, clipboard unchanged"
 }
 
-[GlintTest]::UsePhysicalCoordinates()
+[ApertureTest]::UsePhysicalCoordinates()
 $screens = @([Windows.Forms.Screen]::AllScreens)
 $displayCount = $screens.Count
 $virtual = [Windows.Forms.SystemInformation]::VirtualScreen
@@ -512,26 +512,26 @@ try {
     $binary = (Resolve-Path -LiteralPath $Exe).Path
     $runKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run', $true)
     if (!$runKey) { throw 'The current user Run key is unavailable.' }
-    if ($runKey.GetValueNames() -contains 'Glint') {
-        $originalKind = $runKey.GetValueKind('Glint')
-        $originalValue = $runKey.GetValue('Glint', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if ($runKey.GetValueNames() -contains 'Aperture') {
+        $originalKind = $runKey.GetValueKind('Aperture')
+        $originalValue = $runKey.GetValue('Aperture', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
     }
     $runValueSaved = $true
-    $runKey.SetValue('Glint', '"C:\Different install\glint.exe"', [Microsoft.Win32.RegistryValueKind]::String)
+    $runKey.SetValue('Aperture', '"C:\Different install\aperture.exe"', [Microsoft.Win32.RegistryValueKind]::String)
 
     $process = Start-Process -PassThru -WindowStyle Hidden -FilePath $binary -RedirectStandardError $log
-    Wait-For 'tray and hotkey registration' { (Read-AppLog) -match 'Glint tray ready' }
-    $hotkeyText = [regex]::Match((Read-AppLog), 'Glint hotkey: ([^\r\n]+)').Groups[1].Value
+    Wait-For 'tray and hotkey registration' { (Read-AppLog) -match 'Aperture tray ready' }
+    $hotkeyText = [regex]::Match((Read-AppLog), 'Aperture hotkey: ([^\r\n]+)').Groups[1].Value
     [uint16[]]$hotkey = switch ($hotkeyText) {
         'Print Screen' { 0x2C }
         'Ctrl+Shift+S' { 0x11; 0x10; 0x53 }
-        default { throw "Glint hotkey is $hotkeyText." }
+        default { throw "Aperture hotkey is $hotkeyText." }
     }
     Start-Sleep -Milliseconds 500
-    if (@([GlintTest]::VisibleWindows($process.Id)).Count -ne 0) {
-        throw 'Glint has a visible window while idle.'
+    if (@([ApertureTest]::VisibleWindows($process.Id)).Count -ne 0) {
+        throw 'Aperture has a visible window while idle.'
     }
-    $idle = [GlintTest]::PrivateWorkingSet($process.Handle)
+    $idle = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output "Active hotkey: $hotkeyText"
     Write-Output "Displays: $displayCount ($($primary.Width)x$($primary.Height) primary)"
 
@@ -541,37 +541,37 @@ try {
     $duplicateStart.RedirectStandardError = $true
     $duplicate = [Diagnostics.Process]::Start($duplicateStart)
     if (!$duplicate.WaitForExit(2000) -or ($duplicate.ExitTime - $duplicate.StartTime).TotalSeconds -gt 2) {
-        throw 'The second Glint instance did not exit within 2 seconds.'
+        throw 'The second Aperture instance did not exit within 2 seconds.'
     }
     $duplicateMessage = $duplicate.StandardError.ReadToEnd()
-    if ($duplicate.ExitCode -ne 0 -or $duplicateMessage -notmatch 'Glint is already running in this session') {
+    if ($duplicate.ExitCode -ne 0 -or $duplicateMessage -notmatch 'Aperture is already running in this session') {
         throw "Expected a successful duplicate exit with an already-running log. Exit code: $($duplicate.ExitCode). Log: $duplicateMessage"
     }
     $process.Refresh()
-    if ($process.HasExited) { throw 'The first Glint instance exited after launching a second instance.' }
+    if ($process.HasExited) { throw 'The first Aperture instance exited after launching a second instance.' }
     Write-Output 'Single instance: the second launch exited within 2 seconds and the first stayed running'
 
     Start-Picker { Click-Tray }
-    [GlintTest]::Chord(@(0x1B))
+    [ApertureTest]::Chord(@(0x1B))
     Assert-Hidden
     Write-Output 'Primary tray click: full-screen overlays appeared and Escape hid them'
 
     Start-Picker { Select-TrayMenu 0 -AutostartChecked $false }
-    [GlintTest]::Chord(@(0x1B))
+    [ApertureTest]::Chord(@(0x1B))
     Assert-Hidden
     Write-Output 'Tray Capture: full-screen overlays appeared and Escape hid them'
 
     Select-TrayMenu 2 -AutostartChecked $false
     $expectedCommand = '"' + $binary + '"'
-    Wait-For 'the quoted Glint Run value' {
-        $runKey.GetValue('Glint') -ceq $expectedCommand -and
-            $runKey.GetValueKind('Glint') -eq [Microsoft.Win32.RegistryValueKind]::String
+    Wait-For 'the quoted Aperture Run value' {
+        $runKey.GetValue('Aperture') -ceq $expectedCommand -and
+            $runKey.GetValueKind('Aperture') -eq [Microsoft.Win32.RegistryValueKind]::String
     }
     Select-TrayMenu 2 -AutostartChecked $true
-    Wait-For 'removal of the Glint Run value' { $runKey.GetValueNames() -notcontains 'Glint' }
+    Wait-For 'removal of the Aperture Run value' { $runKey.GetValueNames() -notcontains 'Aperture' }
     Write-Output 'Start with Windows: a stale path showed unchecked, toggling on wrote the quoted exe path, and toggling off deleted the value'
 
-    $screenshots = Join-Path $env:USERPROFILE 'Pictures\glint'
+    $screenshots = Join-Path $env:USERPROFILE 'Pictures\aperture'
     $shell = New-Object -ComObject Shell.Application
     $existingWindows = @($shell.Windows() | ForEach-Object { $_.HWND })
     $folderRequested = $true
@@ -582,15 +582,15 @@ try {
     $folderRequested = $false
     Write-Output 'Open screenshots folder: Explorer opened on the folder and the test closed the window'
 
-    Check-Copy 'Enter' { [GlintTest]::Chord(@(0x0D)) }
+    Check-Copy 'Enter' { [ApertureTest]::Chord(@(0x0D)) }
     if ($displayCount -gt 1) {
         $display = ($screens | Where-Object { !$_.Primary } | Select-Object -First 1).Bounds
         $x = $display.Left + 120
         $y = $display.Top + 100
     }
-    Check-Copy 'Ctrl+C' { [GlintTest]::Chord(@(0x11, 0x43)) }
+    Check-Copy 'Ctrl+C' { [ApertureTest]::Chord(@(0x11, 0x43)) }
 
-    Check-Copy 'Ctrl+C after resize and move' { [GlintTest]::Chord(@(0x11, 0x43)) } ($width + 32) ($height + 21) {
+    Check-Copy 'Ctrl+C after resize and move' { [ApertureTest]::Chord(@(0x11, 0x43)) } ($width + 32) ($height + 21) {
         Drag-Selection
         $right = $x + $width
         $bottom = $y + $height
@@ -600,20 +600,20 @@ try {
         $movedBottom = $bottom + 18 + 23
         Drag-Selection $movedRight $movedBottom ($movedRight + 5) ($movedBottom + 3)
     }
-    Check-Copy 'Ctrl+C after arrow nudge and growth' { [GlintTest]::Chord(@(0x11, 0x43)) } ($width + 2) $height {
+    Check-Copy 'Ctrl+C after arrow nudge and growth' { [ApertureTest]::Chord(@(0x11, 0x43)) } ($width + 2) $height {
         $right = $primary.Right - 1
         $top = $primary.Top + 100
         Drag-Selection ($right - $width) $top $right ($top + $height)
-        [GlintTest]::Chord(@(0x10, 0x27))
+        [ApertureTest]::Chord(@(0x10, 0x27))
         Start-Sleep -Milliseconds 100
-        [GlintTest]::Chord(@(0x25))
+        [ApertureTest]::Chord(@(0x25))
         Start-Sleep -Milliseconds 100
-        [GlintTest]::Chord(@(0x10, 0x27))
+        [ApertureTest]::Chord(@(0x10, 0x27))
         Start-Sleep -Milliseconds 100
     }
 
-    Check-Save 'Ctrl+S' { [GlintTest]::Chord(@(0x11, 0x53)) }
-    Check-Close 'Escape' { [GlintTest]::Chord(@(0x1B)) }
+    Check-Save 'Ctrl+S' { [ApertureTest]::Chord(@(0x11, 0x53)) }
+    Check-Close 'Escape' { [ApertureTest]::Chord(@(0x1B)) }
 
     Check-Copy 'Toolbar Copy after clicking toolbar padding' {
         Click-Toolbar -Padding
@@ -628,18 +628,18 @@ try {
     Check-Annotations
 
     Start-Picker
-    [GlintTest]::Chord(@(0x1B))
+    [ApertureTest]::Chord(@(0x1B))
     Assert-Hidden
     Write-Output 'Escape before mouse input: all overlays hidden'
     Write-Output 'All picker windows matched physical display bounds and had capture exclusion'
 
     Start-Sleep -Milliseconds 500
-    $returned = [GlintTest]::PrivateWorkingSet($process.Handle)
+    $returned = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
     Select-TrayMenu 4 -AutostartChecked $false
-    if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Glint successfully.' }
-    Write-Output 'Tray Quit: Glint exited successfully'
+    if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Aperture successfully.' }
+    Write-Output 'Tray Quit: Aperture exited successfully'
     Write-Output (Read-AppLog).Trim()
     if ($KeepPng) { $pngs | ForEach-Object { Write-Output "Saved PNG kept at $_" } }
 } catch {
@@ -657,8 +657,8 @@ try {
         if ($runKey) {
             try {
                 if ($runValueSaved) {
-                    if ($null -ne $originalKind) { $runKey.SetValue('Glint', $originalValue, $originalKind) }
-                    else { $runKey.DeleteValue('Glint', $false) }
+                    if ($null -ne $originalKind) { $runKey.SetValue('Aperture', $originalValue, $originalKind) }
+                    else { $runKey.DeleteValue('Aperture', $false) }
                 }
             } finally {
                 $runKey.Dispose()
