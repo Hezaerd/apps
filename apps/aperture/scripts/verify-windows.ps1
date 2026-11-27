@@ -269,6 +269,42 @@ function Select-TrayMenu([int]$Item, [bool]$AutostartChecked) {
     Click-At ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2))
 }
 
+function Last-Hotkeys {
+    $found = [regex]::Matches((Read-AppLog), 'Aperture hotkeys: ([^\r\n]+)')
+    if ($found.Count -gt 0) { $found[$found.Count - 1].Groups[1].Value }
+}
+
+function Find-SettingsWindow {
+    $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Aperture Settings')
+    $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+    [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, [Windows.Automation.AndCondition]::new($name, $owner))
+}
+
+function Open-Settings {
+    Select-TrayMenu 3 -AutostartChecked $false
+    Wait-For 'the Settings window' { $null -ne (Find-SettingsWindow) }
+}
+
+function Close-Settings {
+    (Find-SettingsWindow).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+    Wait-For 'the Settings window to close' { @([ApertureTest]::VisibleWindows($process.Id)).Count -eq 0 }
+}
+
+function Find-SettingsControl([string]$Name) {
+    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $script:control = $null
+    Wait-For "the $Name control" {
+        $script:control = (Find-SettingsWindow).FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+        $null -ne $script:control
+    }
+    $script:control
+}
+
+function Click-Element($Element) {
+    $bounds = $Element.Current.BoundingRectangle
+    Click-At ([int]($bounds.Left + $bounds.Width / 2)) ([int]($bounds.Top + $bounds.Height / 2))
+}
+
 function Find-ScreenshotsWindow {
     foreach ($window in $shell.Windows()) {
         if ($window.HWND -notin $existingWindows -and $window.LocationURL -like 'file:*' -and
@@ -497,6 +533,7 @@ $y = $primary.Top + 100
 $width = 217
 $height = 139
 $log = New-TemporaryFile
+$prefsDir = Join-Path ([IO.Path]::GetTempPath()) ('aperture-prefs-' + [guid]::NewGuid())
 $process = $null
 $duplicate = $null
 $runKey = $null
@@ -519,20 +556,22 @@ try {
     $runValueSaved = $true
     $runKey.SetValue('Aperture', '"C:\Different install\aperture.exe"', [Microsoft.Win32.RegistryValueKind]::String)
 
+    $env:RUNE_PREFS_DIR = $prefsDir
     $process = Start-Process -PassThru -WindowStyle Hidden -FilePath $binary -RedirectStandardError $log
     Wait-For 'tray and hotkey registration' { (Read-AppLog) -match 'Aperture tray ready' }
-    $hotkeyText = [regex]::Match((Read-AppLog), 'Aperture hotkey: ([^\r\n]+)').Groups[1].Value
-    [uint16[]]$hotkey = switch ($hotkeyText) {
+    $hotkeyText = Last-Hotkeys
+    if ($hotkeyText -notmatch 'Ctrl\+Shift\+S') { throw "Aperture hotkeys are $hotkeyText. Expected Ctrl+Shift+S among them." }
+    [uint16[]]$hotkey = switch (($hotkeyText -split ', ')[0]) {
         'Print Screen' { 0x2C }
         'Ctrl+Shift+S' { 0x11; 0x10; 0x53 }
-        default { throw "Aperture hotkey is $hotkeyText." }
+        default { throw "Aperture hotkeys are $hotkeyText." }
     }
     Start-Sleep -Milliseconds 500
     if (@([ApertureTest]::VisibleWindows($process.Id)).Count -ne 0) {
         throw 'Aperture has a visible window while idle.'
     }
     $idle = [ApertureTest]::PrivateWorkingSet($process.Handle)
-    Write-Output "Active hotkey: $hotkeyText"
+    Write-Output "Active hotkeys: $hotkeyText"
     Write-Output "Displays: $displayCount ($($primary.Width)x$($primary.Height) primary)"
 
     $duplicateStart = [Diagnostics.ProcessStartInfo]::new($binary)
@@ -581,6 +620,26 @@ try {
     Wait-For 'the screenshots Explorer window to close' { $null -eq (Find-ScreenshotsWindow) }
     $folderRequested = $false
     Write-Output 'Open screenshots folder: Explorer opened on the folder and the test closed the window'
+
+    Open-Settings
+    Click-Element (Find-SettingsControl 'Second hotkey')
+    Start-Sleep -Milliseconds 200
+    [ApertureTest]::Chord(@(0x11, 0x12, 0x47))
+    Wait-For 'the Ctrl+Alt+G rebind' { (Last-Hotkeys) -match '^(Print Screen, )?Ctrl\+Alt\+G$' }
+    $saved = Get-Content -Raw -LiteralPath (Join-Path $prefsDir 'Aperture\prefs.json') | ConvertFrom-Json
+    if ($saved.capture_hotkey_2 -ne 'ctrl+alt+g') { throw "Saved second hotkey is $($saved.capture_hotkey_2)." }
+    Close-Settings
+    [ApertureTest]::Chord(@(0x11, 0x10, 0x53))
+    Start-Sleep -Milliseconds 500
+    if (@([ApertureTest]::VisibleWindows($process.Id)).Count -ne 0) { throw 'The released Ctrl+Shift+S still opened the picker.' }
+    Start-Picker { [ApertureTest]::Chord(@(0x11, 0x12, 0x47)) }
+    [ApertureTest]::Chord(@(0x1B))
+    Assert-Hidden
+    Open-Settings
+    Click-Element (Find-SettingsControl 'Use Ctrl+Shift+S')
+    Wait-For 'the Ctrl+Shift+S restore' { (Last-Hotkeys) -eq $hotkeyText }
+    Close-Settings
+    Write-Output 'Settings: recording Ctrl+Alt+G replaced Ctrl+Shift+S, saved it, and opened the picker; Use Ctrl+Shift+S restored it'
 
     Check-Copy 'Enter' { [ApertureTest]::Chord(@(0x0D)) }
     if ($displayCount -gt 1) {
@@ -637,7 +696,7 @@ try {
     $returned = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
-    Select-TrayMenu 4 -AutostartChecked $false
+    Select-TrayMenu 5 -AutostartChecked $false
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Aperture successfully.' }
     Write-Output 'Tray Quit: Aperture exited successfully'
     Write-Output (Read-AppLog).Trim()
@@ -670,5 +729,6 @@ try {
         }
         if ($pngs.Count -gt 0 -and !$KeepPng) { Remove-Item -LiteralPath $pngs.ToArray() }
         Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $prefsDir -Recurse -ErrorAction SilentlyContinue
     }
 }

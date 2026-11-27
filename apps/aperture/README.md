@@ -5,7 +5,7 @@ Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https:/
 ## Use it
 
 1. Run `aperture.exe`. An Aperture icon appears in the tray.
-2. Click the tray icon, choose **Capture** from its right-click menu, or press `Print Screen` to freeze the screens. If another app owns `Print Screen`, Aperture tries `Ctrl+Shift+S`. Hover over the tray icon to see the active hotkey.
+2. Click the tray icon, choose **Capture** from its right-click menu, or press `Print Screen` or `Ctrl+Shift+S` to freeze the screens. Hover over the tray icon to see the active hotkeys.
 3. Drag a rectangle. The label above the rectangle shows its size in physical pixels.
 4. To annotate the screenshot, choose **Pen**, **Line**, **Arrow**, or **Box** in the toolbar, then drag to draw. Click the color swatch to cycle through red, yellow, green, blue, and white. Click **Undo** or press `Ctrl+Z` to remove the last mark. Click the active tool again to return to moving and resizing the selection.
 5. Choose an action from the toolbar beside the selection. Copied and saved screenshots include the marks inside the selection.
@@ -13,9 +13,15 @@ Aperture is a screenshot tool for Windows, written in Rust on the [Rune](https:/
 	- Click **Save** or press `Ctrl+S` to save the region as a PNG file in `%USERPROFILE%\Pictures\aperture`.
 	- Click **Close** or press `Escape` to close the picker without copying.
 
-To make `Print Screen` the hotkey, turn off **Use the Print screen key to open screen capture** in **Settings > Accessibility > Keyboard**, then restart Aperture.
-
 Right-click the tray icon and choose **Open screenshots folder** to find your saved PNGs. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
+
+## Change the hotkeys
+
+Right-click the tray icon and choose **Settings**. Aperture holds two hotkeys at once, `Print Screen` and `Ctrl+Shift+S` by default. To change one, click its box and press the new keys. Press `Escape` to cancel, or `Backspace` to remove the hotkey. The button beside each box puts its default back. Aperture saves your hotkeys in `%APPDATA%\Aperture\prefs.json`.
+
+A hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or a function key. Aperture refuses `Ctrl+C`, `Ctrl+S`, and `Ctrl+Z` because it uses them while you select a region.
+
+If another app owns a hotkey, Aperture can't use it, and **Settings** shows why under that hotkey's box. To let Aperture use `Print Screen`, turn off **Use the Print screen key to open screen capture** in Windows **Settings > Accessibility > Keyboard**, then click **Use Print Screen** in Aperture's **Settings**.
 
 ## Build it
 
@@ -30,7 +36,7 @@ The release binary is `target/release/aperture.exe`.
 
 ## Check it on the desktop
 
-`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. Then it checks that the clipboard image and the saved PNG match the dragged rectangle. It also prints the hotkey latency and the private working set of the process.
+`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. Then it checks that the clipboard image and the saved PNG match the dragged rectangle. It also rebinds a hotkey through **Settings**, with its preferences in a temporary folder, and prints the hotkey latency and the private working set of the process.
 
 ```powershell
 powershell.exe -STA -File scripts/verify-windows.ps1

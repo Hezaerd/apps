@@ -32,6 +32,7 @@ pub struct Desktop {
     pub surfaces: Vec<Surface>,
     pub tray: Option<rune::Tray>,
     pub app: Option<rune::AppHandle<State>>,
+    pub hotkeys: [crate::hotkey::Binding; 2],
 }
 
 #[derive(Default)]

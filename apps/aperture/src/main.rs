@@ -2,8 +2,10 @@
 
 mod annotate;
 mod autostart;
+mod hotkey;
 mod io;
 mod picker;
+mod settings;
 mod shot;
 
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -13,7 +15,7 @@ use picker::{Picker, State, Surface};
 use rune::{
     App, AppSpec, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayInput, OverlayLevel,
     OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem,
-    TraySpec, Tx, WindowSpec,
+    TraySpec, WindowSpec,
 };
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows_sys::Win32::System::Threading::CreateMutexW;
@@ -22,6 +24,7 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 enum TrayAction {
     Capture,
     OpenFolder,
+    Settings,
     ToggleAutostart,
     Quit,
 }
@@ -44,6 +47,11 @@ const TRAY_MENU: &[(&str, &str, TrayKind)] = &[
         "autostart",
         "Start with Windows",
         TrayKind::Check(TrayAction::ToggleAutostart),
+    ),
+    (
+        "settings",
+        "Settings",
+        TrayKind::Action(TrayAction::Settings),
     ),
     ("", "", TrayKind::Separator),
     ("quit", "Quit", TrayKind::Action(TrayAction::Quit)),
@@ -81,10 +89,6 @@ fn instance_mutex() -> std::io::Result<Option<OwnedHandle>> {
     }
     let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
     Ok((status != ERROR_ALREADY_EXISTS).then_some(handle))
-}
-
-fn capture(state: &mut State, _: &mut Tx) {
-    state.borrow_mut().begin();
 }
 
 fn tray_icon() -> TrayIcon {
@@ -127,7 +131,9 @@ fn main() {
                 ],
                 ..AppSpec::new("Aperture", (640.0, 360.0), Picker::default, picker::view)
             };
-            return vec![WindowSpec::from_app("aperture", App::new(spec)).boxed()];
+            let mut app = App::new(spec);
+            app.window(settings::window(State::default()));
+            return vec![WindowSpec::from_app("aperture", app).boxed()];
         }
 
         let state = State::default();
@@ -138,8 +144,8 @@ fn main() {
             picker::idle_view,
         ))
         .windowless()
-        .allow_unmodified_shortcuts()
-        .global_shortcut("printscreen", capture);
+        .allow_unmodified_shortcuts();
+        let (settings_window, _) = app.window(settings::window(state.clone()));
         for monitor in displays {
             let (Some(id), Some(NativeDisplayId::Windows(native))) =
                 (monitor.id.clone(), monitor.native_id())
@@ -184,29 +190,16 @@ fn main() {
 
         app = app.init(move || state);
         handle.update(move |state, _| {
-            let failures = startup.take_shortcut_errors();
-            let shortcut = if failures.is_empty() {
-                "Print Screen"
-            } else {
-                for error in failures {
-                    eprintln!("Aperture Print Screen registration failed: {error}");
-                }
-                match startup
-                    .register_shortcut("ctrl+shift+s".parse().expect("valid shortcut"), capture)
-                {
-                    Ok(_) => "Ctrl+Shift+S",
-                    Err(error) => {
-                        eprintln!("Aperture Ctrl+Shift+S registration failed: {error}");
-                        "Unavailable"
-                    }
-                }
+            let tooltip = {
+                let mut desktop = state.borrow_mut();
+                desktop.bind_saved_hotkeys();
+                desktop.tooltip()
             };
-            eprintln!("Aperture hotkey: {shortcut}");
             let spec = TraySpec::new("app.aperture", "Aperture", tray_icon())
-                .tooltip(format!("Aperture | {shortcut}"))
+                .tooltip(tooltip)
                 .menu(tray_menu());
             match Tray::new(spec, move |event| match tray_action(event) {
-                Some(TrayAction::Capture) => startup.update(capture),
+                Some(TrayAction::Capture) => startup.update(hotkey::capture),
                 Some(TrayAction::OpenFolder) => startup.update(|_, tx| {
                     let result = io::screenshots_dir()
                         .and_then(|dir| tx.open_path(dir).map_err(std::io::Error::other));
@@ -214,6 +207,10 @@ fn main() {
                         eprintln!("Aperture could not open the screenshots folder: {error}");
                     }
                 }),
+                Some(TrayAction::Settings) => {
+                    settings_window.update(settings::Settings::sync);
+                    settings_window.open();
+                }
                 Some(TrayAction::ToggleAutostart) => startup.update(|state, _| {
                     if let Err(error) = autostart::set(!autostart::enabled()) {
                         eprintln!("Aperture could not change Start with Windows: {error}");

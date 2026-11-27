@@ -102,6 +102,7 @@ version = "0.1.0"
 dependencies = [
  "png",
  "rune",
+ "rune-kit",
  "tiny-skia",
  "windows-sys 0.61.2",
  "winresource",
@@ -2628,6 +2629,17 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rune-kit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=4918969f04dce020f63b34e024368a86e5e1857d#4918969f04dce020f63b34e024368a86e5e1857d"
+dependencies = [
+ "icu_normalizer",
+ "rune",
+ "rune-motion",
+ "unicode-segmentation",
 ]
 
 [[package]]
