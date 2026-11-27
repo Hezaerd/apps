@@ -21,6 +21,8 @@ To remove Aperture, uninstall it from **Settings > Apps**.
 
 Right-click the tray icon and choose **Open screenshots folder** to find your saved PNGs. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
 
+Run `aperture.exe --quit` to close a running Aperture.
+
 ## Change the hotkeys
 
 Right-click the tray icon and choose **Settings**. Aperture holds two hotkeys at once, `Print Screen` and `Ctrl+Shift+S` by default. To change one, click its box and press the new keys. Press `Escape` to cancel, or `Backspace` to remove the hotkey. The button beside each box puts its default back. Aperture saves your hotkeys in `%APPDATA%\Aperture\prefs.json`.
