@@ -17,7 +17,10 @@ use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetPhysicalCursorPos};
 
-use crate::annotate::{Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, primitives};
+use crate::annotate::{
+    Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, pixelate_blocks, primitives,
+    redaction_block_px,
+};
 use crate::io::{capture, save_png};
 use crate::record::{Clip, Format, Recorder};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
@@ -222,13 +225,13 @@ impl FrozenShot {
     }
 
     fn render_crop(&self, rect: Rect, marks: &[Mark]) -> Option<(u32, u32, Vec<u8>)> {
-        let (w, h, mut rgba) = self
-            .pixels
-            .with_rgba(|_, _, rgba| crop(&self.shot, rgba, rect))?;
-        if !marks.is_empty() {
-            burn(&mut rgba, rect, marks, STROKE_PT * self.shot.scale as f32);
-        }
-        Some((w, h, rgba))
+        self.pixels.with_rgba(|_, _, base| {
+            let (w, h, mut rgba) = crop(&self.shot, base, rect);
+            if !marks.is_empty() {
+                burn(base, &self.shot, &mut rgba, rect, marks);
+            }
+            (w, h, rgba)
+        })
     }
 }
 
@@ -700,7 +703,12 @@ fn shade() -> Color {
     Color::BLACK.alpha(0.52)
 }
 
-fn mark_shape<'a>(shot: &Shot, rect: Rect, marks: impl Iterator<Item = &'a Mark>) -> Shape {
+fn mark_shape<'a>(
+    base: &[u8],
+    shot: &Shot,
+    rect: Rect,
+    marks: impl Iterator<Item = &'a Mark>,
+) -> Shape {
     let logical = |[x, y]: [f32; 2]| {
         [
             ((f64::from(x) - f64::from(rect.min.0)) / shot.scale) as f32,
@@ -709,6 +717,19 @@ fn mark_shape<'a>(shot: &Shot, rect: Rect, marks: impl Iterator<Item = &'a Mark>
     };
     let mut shape = Shape::new();
     for mark in marks {
+        if let Some(area) = mark.redaction(rect) {
+            for (block, rgb) in
+                pixelate_blocks(base, shot.size_px, area, redaction_block_px(shot.scale))
+            {
+                let (x1, y1) = (block.min.0 as f32, block.min.1 as f32);
+                let (x2, y2) = (block.max.0 as f32, block.max.1 as f32);
+                shape = shape.fill(
+                    [[x1, y1], [x2, y1], [x2, y2], [x1, y2]].map(logical),
+                    rgb_color(rgb),
+                );
+            }
+            continue;
+        }
         let color = swatch_color(mark.color);
         for item in primitives(mark, STROKE_PT * shot.scale as f32) {
             shape = match item {
@@ -734,9 +755,11 @@ fn mark_shape<'a>(shot: &Shot, rect: Rect, marks: impl Iterator<Item = &'a Mark>
 }
 
 fn swatch_color(swatch: Swatch) -> Color {
-    let [r, g, b] = swatch
-        .rgb()
-        .map(|channel| rune::color::srgb_decode(f32::from(channel) / 255.0));
+    rgb_color(swatch.rgb())
+}
+
+fn rgb_color(rgb: [u8; 3]) -> Color {
+    let [r, g, b] = rgb.map(|channel| rune::color::srgb_decode(f32::from(channel) / 255.0));
     Color { r, g, b, a: 1.0 }
 }
 
@@ -771,7 +794,12 @@ fn reveal(
             Selection::Marking { draft, .. } => Some(draft),
             _ => None,
         };
-        let shape = mark_shape(shot, rect, annotations.marks.iter().chain(draft));
+        let shape = frame
+            .pixels
+            .with_rgba(|_, _, base| {
+                mark_shape(base, shot, rect, annotations.marks.iter().chain(draft))
+            })
+            .unwrap_or_default();
         if !shape.is_empty() {
             root = root.child(
                 canvas(shape)
@@ -1453,6 +1481,112 @@ mod tests {
     }
 
     #[test]
+    fn redaction_fills_match_the_burned_crop_at_fractional_scale() {
+        let shot = Shot {
+            display: 0,
+            origin_px: (0, 0),
+            size_px: (52, 52),
+            scale: 1.25,
+        };
+        let base = (0..52)
+            .flat_map(|y| (0..52).flat_map(move |x| [x * 3, y * 3, x + y, 255]))
+            .collect();
+        let frame = FrozenShot::new(shot, base, Vec::new());
+        let rect = Rect::between((12, 16), (31, 40));
+        let mut mark = Mark::start(Tool::Redact, Swatch::Green, (9, 14));
+        mark.extend((29, 37));
+        let shape = frame
+            .pixels
+            .with_rgba(|_, _, base| mark_shape(base, &frame.shot, rect, [&mark].into_iter()))
+            .unwrap();
+        let (w, _, burned) = frame.render_crop(rect, &[mark]).unwrap();
+        let (_, _, reference) = frame.render_crop(rect, &[]).unwrap();
+        let mut preview = vec![None; burned.len() / 4];
+        for op in shape.ops {
+            let rune::shape::Op::Fill { points, color } = op else {
+                panic!("expected a filled block");
+            };
+            let physical = |point: [f32; 2]| point.map(|p| (f64::from(p) * 1.25).round() as usize);
+            let [left, top] = physical(points[0]);
+            let [right, bottom] = physical(points[2]);
+            for y in top..bottom {
+                for x in left..right {
+                    assert!(preview[y * w as usize + x].replace(color).is_none());
+                }
+            }
+        }
+        for (i, fill) in preview.into_iter().enumerate() {
+            let [r, g, b, _] = burned.as_chunks::<4>().0[i];
+            let (x, y) = (i as u32 % w + rect.min.0, i as u32 / w + rect.min.1);
+            if (12..29).contains(&x) && (16..37).contains(&y) {
+                assert_eq!(fill, Some(rgb_color([r, g, b])));
+            } else {
+                assert_eq!(fill, None);
+                assert_eq!([r, g, b, 255], reference.as_chunks::<4>().0[i]);
+            }
+        }
+    }
+
+    #[test]
+    fn x_selects_and_toggles_redact_in_screenshot_mode() {
+        let mut rt = runtime(Picker::default(), sample_annotated);
+        run(&mut rt, Command::SetMode(Mode::Gif));
+        let press_x = |rt: &mut Runtime<Picker>| {
+            rt.update(|picker, tx| {
+                let command = keys::resolve(
+                    &KeyEvent {
+                        key: Key::Text("x".into()),
+                        mods: Default::default(),
+                    },
+                    tx,
+                )
+                .unwrap();
+                picker.desktop.borrow_mut().command(command, tx);
+            });
+            rt.frame(0.1);
+        };
+        for tool in [Some(Tool::Redact), None] {
+            press_x(&mut rt);
+            assert!(matches!(
+                &rt.state.desktop.borrow().session,
+                Session::Picking {
+                    mode: Mode::Screenshot,
+                    annotations,
+                    ..
+                } if annotations.tool == tool
+            ));
+        }
+    }
+
+    #[test]
+    fn undo_restores_the_frozen_pixels_after_redacting() {
+        let rect = Rect::between((128, 107), (476, 296));
+        let mut rt = runtime(Picker::default(), |picker| sample(picker, Some(rect)));
+        let render = |rt: &Runtime<Picker>| {
+            let desktop = rt.state.desktop.borrow();
+            let Session::Picking {
+                shots, annotations, ..
+            } = &desktop.session
+            else {
+                panic!("expected a frozen frame");
+            };
+            shots[0].render_crop(rect, &annotations.marks).unwrap().2
+        };
+        let reference = render(&rt);
+        run(&mut rt, Command::Tool(Tool::Redact));
+        rt.pointer_down(180.0, 150.0);
+        rt.pointer_move(295.0, 220.0);
+        rt.pointer_up(295.0, 220.0);
+        rt.frame(0.2);
+        let redacted = render(&rt);
+        assert_ne!(redacted, reference);
+        run(&mut rt, Command::Undo);
+        assert_eq!(render(&rt), reference);
+        run(&mut rt, Command::Redo);
+        assert_eq!(render(&rt), redacted);
+    }
+
+    #[test]
     fn escape_drops_the_tool_before_closing_the_picker() {
         let mut rt = runtime(Picker::default(), |picker| sample(picker, None));
         run(&mut rt, Command::Tool(Tool::Pen));
@@ -1484,7 +1618,7 @@ mod tests {
                 .collect();
             assert_eq!(checked, [label]);
             for control in [
-                "Pen", "Line", "Arrow", "Box", "Color", "Undo", "Copy", "Save",
+                "Pen", "Line", "Arrow", "Box", "Redact", "Color", "Undo", "Copy", "Save",
             ] {
                 assert_eq!(rt.find(control).is_some(), screenshot, "{label}: {control}");
             }

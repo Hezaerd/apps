@@ -45,6 +45,12 @@ static BOX: Icon = Icon {
     body: r#"<rect x="2.75" y="3.5" width="10.5" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
+static REDACT: Icon = Icon {
+    name: "aperture-redact",
+    view: 16.0,
+    body: r#"<rect x="2.75" y="2.75" width="10.5" height="10.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.75V13.25M2.75 8H13.25" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
+};
+
 static UNDO: Icon = Icon {
     name: "aperture-undo",
     view: 16.0,
@@ -154,6 +160,7 @@ const SCREENSHOT_BUTTONS: &[Button] = &[
     Button::icon("Line", "Line (L)", Command::Tool(Tool::Line), &LINE),
     Button::icon("Arrow", "Arrow (A)", Command::Tool(Tool::Arrow), &ARROW),
     Button::icon("Box", "Box (B)", Command::Tool(Tool::Box), &BOX),
+    Button::icon("Redact", "Redact (X)", Command::Tool(Tool::Redact), &REDACT),
     Button {
         label: "Color",
         tip: "Color (1-5)",

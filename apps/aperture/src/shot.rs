@@ -77,6 +77,12 @@ impl Rect {
         (self.max.0 - self.min.0, self.max.1 - self.min.1)
     }
 
+    pub fn intersect(self, other: Self) -> Option<Self> {
+        let min = (self.min.0.max(other.min.0), self.min.1.max(other.min.1));
+        let max = (self.max.0.min(other.max.0), self.max.1.min(other.max.1));
+        (min.0 < max.0 && min.1 < max.1).then_some(Self { min, max })
+    }
+
     pub fn grab_at(self, (x, y): Point, slop: u32) -> Option<Grab> {
         let band = |cuts: [i64; 4], point: u32| {
             let point = i64::from(point);

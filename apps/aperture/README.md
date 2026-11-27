@@ -21,13 +21,13 @@ Press `Print Screen` or `Ctrl+Shift+S`, or click the tray icon. Point at a windo
 | `Space` | Select the hovered window or display |
 | `Enter` | Copy the screenshot or start recording in the selected format |
 | `Ctrl+C`, `Ctrl+S` | Copy the screenshot or save it as a PNG |
-| `P`, `L`, `A`, `B` | Select Pen, Line, Arrow, or Box. Press again to move or resize. |
+| `P`, `L`, `A`, `B`, `X` | Select Pen, Line, Arrow, Box, or Redact. Press again to move or resize. |
 | `1` to `5` | Pick red, yellow, green, blue, or white |
 | `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo or redo an annotation |
 | Arrow keys, `Shift` + arrow keys | Move or resize the selection by one pixel |
 | `Esc` | Drop the active tool or close the picker |
 
-Drag to draw with the active tool. Click the color swatch to cycle colors. Copied and saved screenshots include your marks.
+Drag to draw with Pen, Line, Arrow, or Box, or pixelate an area with Redact. Click the color swatch to cycle drawing colors. Copied and saved screenshots include your marks.
 
 Click **Stop**, press either capture hotkey, or click the tray icon to finish recording. Aperture also stops at the time limit in **Settings**. Click **Discard** to delete the recording.
 

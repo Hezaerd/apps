@@ -42,6 +42,7 @@ pub(crate) const KEYMAP: &[(&str, Command)] = &[
     ("l", Command::Tool(Tool::Line)),
     ("a", Command::Tool(Tool::Arrow)),
     ("b", Command::Tool(Tool::Box)),
+    ("x", Command::Tool(Tool::Redact)),
     ("1", Command::SetColor(Swatch::Red)),
     ("2", Command::SetColor(Swatch::Yellow)),
     ("3", Command::SetColor(Swatch::Green)),
@@ -167,6 +168,7 @@ mod tests {
             ("l", Command::Tool(Tool::Line)),
             ("a", Command::Tool(Tool::Arrow)),
             ("b", Command::Tool(Tool::Box)),
+            ("x", Command::Tool(Tool::Redact)),
             ("1", Command::SetColor(Swatch::Red)),
             ("2", Command::SetColor(Swatch::Yellow)),
             ("3", Command::SetColor(Swatch::Green)),
@@ -186,7 +188,6 @@ mod tests {
             matches(key, shift, Some(Command::Nudge(Grab::Resize(edge), delta)));
         }
         matches(Key::Text("r".into()), plain, None);
-        matches(Key::Text("x".into()), plain, None);
         matches(Key::Escape, shift, None);
         matches(Key::Enter, ctrl, None);
     }

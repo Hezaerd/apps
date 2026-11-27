@@ -536,7 +536,7 @@ function Get-DisplayScale {
 }
 
 function Click-Toolbar(
-    [ValidateSet('GIF', 'Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')]
+    [ValidateSet('GIF', 'Pen', 'Line', 'Arrow', 'Box', 'Redact', 'Color', 'Undo', 'Copy', 'Save', 'Record', 'Close')]
     [string]$Button,
     [int]$Edge = ($y + $height),
     [switch]$Above,
@@ -547,7 +547,7 @@ function Click-Toolbar(
     $barPadding = 4
     $gap = 8
     $buttons = if ($Button -eq 'Record') { @('Screenshot', 'GIF', 'Video', 'Record', 'Close') }
-               else { @('Screenshot', 'GIF', 'Video', 'Pen', 'Line', 'Arrow', 'Box', 'Color', 'Undo', 'Copy', 'Save', 'Close') }
+               else { @('Screenshot', 'GIF', 'Video', 'Pen', 'Line', 'Arrow', 'Box', 'Redact', 'Color', 'Undo', 'Copy', 'Save', 'Close') }
     $barWidth = $buttons.Count * $buttonSize + 2 * $barPadding
     $barHeight = $buttonSize + 2 * $barPadding
     $barLeft = [Math]::Max($display.Left, $x + $width - $barWidth * $scale)
@@ -801,6 +801,117 @@ function Check-Annotations {
     }
 }
 
+function Check-Redaction {
+    $fixture = [Windows.Forms.Form]::new()
+    $pattern = [Drawing.Bitmap]::new($width, $height)
+    $reference = @{ Image = $null }
+    try {
+        $dark = [Drawing.Color]::FromArgb(16, 32, 48)
+        $light = [Drawing.Color]::FromArgb(240, 224, 208)
+        $middle = [Drawing.Color]::FromArgb(128, 96, 64)
+        for ($row = 0; $row -lt $height; $row++) {
+            for ($col = 0; $col -lt $width; $col++) {
+                $color = if (($col + $row) % 2 -eq 0) { $dark }
+                         elseif ($col -lt 89) { $light }
+                         else { $middle }
+                $pattern.SetPixel($col, $row, $color)
+            }
+        }
+        $fixture.StartPosition = 'Manual'
+        $fixture.FormBorderStyle = 'None'
+        $fixture.ShowInTaskbar = $false
+        $fixture.TopMost = $true
+        $fixture.BackgroundImage = $pattern
+        $fixture.BackgroundImageLayout = 'None'
+        $fixture.Bounds = [Drawing.Rectangle]::new($x, $y, $width, $height)
+        $fixture.Show()
+        [Windows.Forms.Application]::DoEvents()
+
+        $copy = { [ApertureTest]::Chord(@(0x11, 0x43)) }
+        Check-Copy 'Redaction reference' $copy -Inspect {
+            param($image)
+            Assert-Pixel $image 50 50 $dark 'Checkerboard dark pixel' 2
+            Assert-Pixel $image 51 50 $light 'Checkerboard light pixel' 2
+            Assert-Pixel $image 99 50 $middle 'Checkerboard middle pixel' 2
+            $reference.Image = $image.Clone()
+        }
+        $scale = Get-DisplayScale
+        $block = [Math]::Max(4, [int][Math]::Round(10 * $scale, [MidpointRounding]::AwayFromZero))
+        $gridX = $display.Left - $x
+        $gridY = $display.Top - $y
+        $left = 29
+        $top = 23
+        $right = 174
+        $bottom = 111
+        $firstCol = $gridX + $block * [int][Math]::Floor(($left - $gridX) / $block)
+        $firstRow = $gridY + $block * [int][Math]::Floor(($top - $gridY) / $block)
+        $draw = { Drag-Selection ($x + $left) ($y + $top) ($x + $right) ($y + $bottom) }
+        $selectRedact = {
+            Drag-Selection
+            [ApertureTest]::Chord(@(0x58))
+            Start-Sleep -Milliseconds 100
+            & $draw
+        }
+        $inspectRedacted = {
+            param($image)
+            for ($row = $firstRow; $row -lt $bottom; $row += $block) {
+                for ($col = $firstCol; $col -lt $right; $col += $block) {
+                    $r = $g = $b = 0
+                    for ($j = $row; $j -lt $row + $block; $j++) {
+                        for ($i = $col; $i -lt $col + $block; $i++) {
+                            $pixel = $reference.Image.GetPixel($i, $j)
+                            $r += $pixel.R
+                            $g += $pixel.G
+                            $b += $pixel.B
+                        }
+                    }
+                    $mean = [Drawing.Color]::FromArgb(
+                        [int][Math]::Round($r / ($block * $block)),
+                        [int][Math]::Round($g / ($block * $block)),
+                        [int][Math]::Round($b / ($block * $block)))
+                    $fillLeft = [Math]::Max($col, $left)
+                    $fillTop = [Math]::Max($row, $top)
+                    $fill = $image.GetPixel($fillLeft, $fillTop)
+                    Assert-Pixel $image $fillLeft $fillTop $mean 'Redaction block mean' 1
+                    for ($j = $fillTop; $j -lt [Math]::Min($row + $block, $bottom); $j++) {
+                        for ($i = $fillLeft; $i -lt [Math]::Min($col + $block, $right); $i++) {
+                            Assert-Pixel $image $i $j $fill 'Uniform redaction block'
+                        }
+                    }
+                }
+            }
+            Assert-Pixel $image ($left - 1) $top ($reference.Image.GetPixel(($left - 1), $top)) 'Pixel beside redaction'
+            Assert-Pixel $image $right $bottom ($reference.Image.GetPixel($right, $bottom)) 'Pixel outside redaction'
+        }
+        Check-Copy 'X after drawing a redaction' $copy -Select $selectRedact -Inspect $inspectRedacted
+        Write-Output 'Redaction clipboard pixels: every block was uniform and matched the checkerboard mean within one per channel.'
+
+        Check-Copy 'Ctrl+Z after drawing a redaction' $copy -Select {
+            & $selectRedact
+            [ApertureTest]::Chord(@(0x11, 0x5A))
+        } -Inspect {
+            param($image)
+            for ($row = $top; $row -lt $bottom; $row++) {
+                for ($col = $left; $col -lt $right; $col++) {
+                    Assert-Pixel $image $col $row ($reference.Image.GetPixel($col, $row)) 'Undo restored checkerboard detail'
+                }
+            }
+        }
+        Write-Output 'Redaction undo: Ctrl+Z restored every checkerboard pixel in the copied area.'
+
+        Check-Save 'Toolbar Save after redacting' { Click-Toolbar Save } -Select {
+            Drag-Selection
+            Click-Toolbar Redact
+            & $draw
+        } -Inspect $inspectRedacted
+        Write-Output 'Redaction PNG pixels: the toolbar Redact button produced the same block averages.'
+    } finally {
+        if ($reference.Image) { $reference.Image.Dispose() }
+        $fixture.Dispose()
+        $pattern.Dispose()
+    }
+}
+
 function Check-Close([string]$Label, [scriptblock]$Action) {
     Start-Picker
     Drag-Selection
@@ -888,6 +999,10 @@ function Check-Recording {
             throw 'GIF mode exposed Pen or Save in UI Automation.'
         }
         Write-Output 'Mode switch: Tab and Shift+Tab changed the checked segment. G selected GIF, with Record and no Pen or Save in UI Automation.'
+        if (Find-ApertureElement 'Redact' -IncludeOffscreen) {
+            throw 'GIF mode exposed Redact in UI Automation.'
+        }
+        Write-Output 'Redaction visibility: GIF mode had no Redact button in UI Automation.'
         [ApertureTest]::Chord(@(0x0D))
         Wait-For 'the active GIF part file' { @(& $newParts).Count -eq 1 }
         Wait-For 'the foreground to return to the recording fixture' {
@@ -1309,6 +1424,7 @@ try {
     }
     Check-Close 'Toolbar Close' { Click-Toolbar Close }
     Check-Annotations
+    Check-Redaction
     Check-Recording
     Check-Video
 
