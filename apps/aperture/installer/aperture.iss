@@ -41,22 +41,28 @@ Filename: "{app}\aperture.exe"; Description: "Launch Aperture"; Flags: nowait po
 Filename: "{app}\aperture.exe"; Flags: nowait skipifnotsilent; Check: ShouldRestartAperture
 
 [Code]
+const
+  ApertureMutex = 'Local\Hezaerd.Aperture';
+
 var
   RestartAperture: Boolean;
 
-procedure StopAperture();
+procedure StopAperture(const Exe: String);
 var
   ResultCode: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM aperture.exe', '', SW_HIDE,
-    ewWaitUntilTerminated, ResultCode);
+  Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if CheckForMutexes(ApertureMutex) then
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM aperture.exe', '', SW_HIDE,
+      ewWaitUntilTerminated, ResultCode);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   RestartAperture := FileExists(ExpandConstant('{app}\aperture.exe')) and
-    CheckForMutexes('Local\Hezaerd.Aperture');
-  StopAperture();
+    CheckForMutexes(ApertureMutex);
+  ExtractTemporaryFile('aperture.exe');
+  StopAperture(ExpandConstant('{tmp}\aperture.exe'));
   Result := '';
 end;
 
@@ -71,7 +77,7 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
-    StopAperture();
+    StopAperture(ExpandConstant('{app}\aperture.exe'));
     if RegQueryStringValue(HKCU, '{#RunKey}', 'Aperture', RunValue) and
       (RunValue = ExpandConstant('"{app}\aperture.exe"')) then
       RegDeleteValue(HKCU, '{#RunKey}', 'Aperture');

@@ -708,8 +708,11 @@ try {
     try {
         foreach ($appProcess in @($duplicate, $process)) {
             if ($appProcess -and !$appProcess.HasExited) {
-                Stop-Process -Id $appProcess.Id
-                $appProcess.WaitForExit()
+                $quit = Start-Process -FilePath $binary -ArgumentList '--quit' -PassThru -WindowStyle Hidden
+                if (!$quit.WaitForExit(12000) -or $quit.ExitCode -ne 0 -or
+                    !$appProcess.WaitForExit(5000) -or $appProcess.ExitCode -ne 0) {
+                    throw 'Aperture cleanup with --quit failed.'
+                }
             }
         }
     } finally {
