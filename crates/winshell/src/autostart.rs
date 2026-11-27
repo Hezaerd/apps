@@ -189,7 +189,7 @@ mod tests {
     fn registry_round_trip_clears_approval_and_accepts_repeated_sets() {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let scratch = ScratchKey(format!(
-            r"Software\winshell-test\{}-{}",
+            r"Software\winshell-test-{}-{}",
             process::id(),
             now.as_nanos(),
         ));
