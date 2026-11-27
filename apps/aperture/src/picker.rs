@@ -1,24 +1,43 @@
+mod recording;
 mod toolbar;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, Cx, Drag, El, ImageCache, Key, KeyEvent, LineCap, OverlayHandle, Phase, Pixels,
-    Shape, Tx, canvas, el, text,
+    Color, Cursor, Cx, Drag, El, ImageCache, Key, KeyEvent, LineCap, OverlayHandle, OverlayInput,
+    Phase, Pixels, Shape, Tx, canvas, el, text,
 };
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM},
+    System::Threading::GetCurrentThreadId,
+    UI::WindowsAndMessaging::{
+        EnumThreadWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW,
+        SetWindowLongPtrW, WS_EX_NOACTIVATE,
+    },
+};
+use windows_sys::core::BOOL;
 
 use crate::annotate::{Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, primitives};
 use crate::io::{capture, save_png};
+use crate::record::{Gif, Recorder};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
+use recording::Region;
 use toolbar::Toolbar;
 
+pub use recording::poll;
+#[cfg(feature = "tooling")]
+pub use recording::{sample_recorded, sample_recording};
+
 pub type State = Rc<RefCell<Desktop>>;
+pub const TITLE: &str = "Aperture Picker";
 
 #[derive(Default)]
 pub struct Picker {
     pub desktop: State,
     pub display: Display,
+    #[cfg(feature = "tooling")]
+    pub preview: Option<recording::Preview>,
 }
 
 pub struct Surface {
@@ -46,6 +65,16 @@ enum Session {
         tool: Option<Tool>,
         swatch: Swatch,
         shortcuts: Vec<rune::ShortcutId>,
+        foreground: HWND,
+    },
+    Recording {
+        region: Region,
+        recorder: Recorder,
+    },
+    Recorded {
+        region: Region,
+        gif: Option<Gif>,
+        expires: std::time::Instant,
     },
 }
 
@@ -147,11 +176,20 @@ fn grab_cursor(grab: Grab) -> Cursor {
 }
 
 impl Desktop {
-    pub fn begin(&mut self) {
-        if !matches!(self.session, Session::Idle) {
-            return;
+    pub fn capture_action(&mut self, tx: &mut Tx) {
+        match self.session {
+            Session::Idle => self.begin(),
+            Session::Picking { .. } => {}
+            Session::Recording { .. } => self.stop_recording(tx),
+            Session::Recorded { .. } => {
+                self.end_recorded();
+                self.begin();
+            }
         }
+    }
 
+    fn begin(&mut self) {
+        let foreground = unsafe { GetForegroundWindow() };
         let capture = std::thread::spawn(|| capture().map_err(|error| error.to_string()));
         let result = capture
             .join()
@@ -184,6 +222,7 @@ impl Desktop {
             );
         }
         let shortcuts = self.register_commands();
+        allow_picker_activation(true);
         self.session = Session::Picking {
             shots: shots
                 .into_iter()
@@ -194,8 +233,10 @@ impl Desktop {
             tool: None,
             swatch: Swatch::default(),
             shortcuts,
+            foreground,
         };
         for surface in &self.surfaces {
+            surface.overlay.set_input(OverlayInput::All);
             surface.overlay.update(|_, tx| tx.instant());
             surface.overlay.show();
         }
@@ -205,25 +246,63 @@ impl Desktop {
     }
 
     fn end(&mut self) {
-        if let Session::Picking {
-            shots, shortcuts, ..
-        } = std::mem::take(&mut self.session)
-        {
-            if let Some(app) = &self.app {
-                for id in shortcuts {
-                    if let Err(error) = app.unregister_shortcut(id) {
-                        eprintln!("Aperture shortcut release failed: {error}");
-                    }
-                }
-            }
-            for frame in shots {
-                frame.pixels.set(0, 0, Vec::new());
-            }
+        if self.release_picker().is_some() {
             for surface in &self.surfaces {
                 surface.overlay.hide();
             }
         }
     }
+
+    fn release_picker(&mut self) -> Option<HWND> {
+        if !matches!(self.session, Session::Picking { .. }) {
+            return None;
+        }
+        let Session::Picking {
+            shots,
+            shortcuts,
+            foreground,
+            ..
+        } = std::mem::take(&mut self.session)
+        else {
+            unreachable!();
+        };
+        if let Some(app) = &self.app {
+            for id in shortcuts {
+                if let Err(error) = app.unregister_shortcut(id) {
+                    eprintln!("Aperture shortcut release failed: {error}");
+                }
+            }
+        }
+        for frame in shots {
+            frame.pixels.set(0, 0, Vec::new());
+        }
+        Some(foreground)
+    }
+}
+
+fn allow_picker_activation(allow: bool) {
+    // Rune's Windows key policy is fixed when the overlay is created.
+    unsafe extern "system" fn set_style(hwnd: HWND, allow: LPARAM) -> BOOL {
+        let mut title = [0; 32];
+        let len = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) };
+        if TITLE
+            .encode_utf16()
+            .eq(title[..len as usize].iter().copied())
+        {
+            let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+            let no_activate = WS_EX_NOACTIVATE as isize;
+            let next = if allow != 0 {
+                style & !no_activate
+            } else {
+                style | no_activate
+            };
+            if next != style {
+                unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next) };
+            }
+        }
+        1
+    }
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(set_style), allow as LPARAM) };
 }
 
 pub const SCENE_SIZE: (u32, u32) = (640, 360);
@@ -253,6 +332,7 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
             rgba,
         )],
         shortcuts: Vec::new(),
+        foreground: std::ptr::null_mut(),
         marks: Vec::new(),
         tool: None,
         swatch: Swatch::default(),
@@ -300,7 +380,14 @@ pub fn idle_view(_: &State, _: &mut Cx<State>) -> El {
 }
 
 pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
+    #[cfg(feature = "tooling")]
+    if let Some(preview) = &picker.preview {
+        return preview.view();
+    }
     let desktop = picker.desktop.borrow();
+    if let Some(view) = recording::view(&desktop.session, picker.display) {
+        return view;
+    }
     let Session::Picking {
         shots,
         selection,
@@ -692,6 +779,7 @@ enum Command {
     Cancel,
     Copy,
     Save,
+    Record,
     Tool(Tool),
     CycleColor,
     Undo,
@@ -728,6 +816,7 @@ impl Desktop {
             ("enter", Command::Copy),
             ("ctrl+c", Command::Copy),
             ("ctrl+s", Command::Save),
+            ("r", Command::Record),
             ("ctrl+z", Command::Undo),
         ]
         .into_iter()
@@ -789,6 +878,11 @@ impl Desktop {
                 self.export(command, (w, h), rgba, tx);
                 return;
             }
+            Command::Record => {
+                let region = Region::new(&frame.shot, *rect);
+                self.start_recording(region);
+                return;
+            }
             Command::Cancel => unreachable!(),
         }
         if let Some(surface) = self
@@ -825,7 +919,10 @@ impl Desktop {
 }
 
 pub fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
-    let command = match event.key {
+    if !matches!(picker.desktop.borrow().session, Session::Picking { .. }) {
+        return false;
+    }
+    let command = match &event.key {
         Key::Escape => Command::Cancel,
         Key::Enter
             if !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift) =>
@@ -835,6 +932,12 @@ pub fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
         Key::Command('c') if !event.mods.shift && !event.mods.alt => Command::Copy,
         Key::Command('s') if !event.mods.shift && !event.mods.alt => Command::Save,
         Key::Command('z') if !event.mods.shift && !event.mods.alt => Command::Undo,
+        Key::Text(key)
+            if key.eq_ignore_ascii_case("r")
+                && !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift) =>
+        {
+            Command::Record
+        }
         _ if !(event.mods.cmd || event.mods.ctrl || event.mods.alt) => {
             let Some((_, _, _, delta)) = ARROWS.into_iter().find(|(key, ..)| *key == event.key)
             else {

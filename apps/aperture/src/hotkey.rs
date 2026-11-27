@@ -61,8 +61,8 @@ impl Binding {
     }
 }
 
-pub fn capture(state: &mut State, _: &mut Tx) {
-    state.borrow_mut().begin();
+pub fn capture(state: &mut State, tx: &mut Tx) {
+    state.borrow_mut().capture_action(tx);
 }
 
 pub fn label(shortcut: &Shortcut) -> String {

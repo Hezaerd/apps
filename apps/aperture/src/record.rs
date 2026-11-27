@@ -28,7 +28,7 @@ const MIN_DELAY: i128 = 2;
 const MAX_DELAY: i128 = u16::MAX as i128;
 const TRANSPARENT: u8 = 0;
 
-pub struct GifStream<W: Write> {
+struct GifStream<W: Write> {
     encoder: Encoder<W>,
     size: Point,
     rgba_len: usize,
@@ -39,7 +39,7 @@ pub struct GifStream<W: Write> {
 }
 
 impl<W: Write> GifStream<W> {
-    pub fn new(out: W, (width, height): Point) -> io::Result<Self> {
+    fn new(out: W, (width, height): Point) -> io::Result<Self> {
         let rgba_len = (width as usize)
             .checked_mul(height as usize)
             .and_then(|area| area.checked_mul(4));
@@ -71,7 +71,7 @@ impl<W: Write> GifStream<W> {
     }
 
     /// `rgba` is row-major at the recording size. `at` is time since recording began.
-    pub fn push(&mut self, at: Duration, rgba: &[u8]) -> io::Result<()> {
+    fn push(&mut self, at: Duration, rgba: &[u8]) -> io::Result<()> {
         if rgba.len() != self.rgba_len {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -93,7 +93,7 @@ impl<W: Write> GifStream<W> {
     }
 
     /// `at` is when recording stopped. It sets the last frame's delay.
-    pub fn finish(mut self, at: Duration) -> io::Result<W> {
+    fn finish(mut self, at: Duration) -> io::Result<W> {
         self.check_timestamp(at)?;
         self.write_pending(at)?;
         let mut out = self.encoder.into_inner().map_err(gif_error)?;
@@ -261,8 +261,6 @@ fn changed_bounds(size: Point, previous: &[u8], rgba: &[u8]) -> Option<Rect> {
 pub struct Gif {
     pub path: PathBuf,
     pub bytes: u64,
-    /// Elapsed time from the first frame to stop.
-    pub duration: Duration,
 }
 
 pub struct Recorder {
@@ -348,9 +346,19 @@ impl Recorder {
         self.bytes.load(Relaxed)
     }
 
+    pub fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.workers
+            .as_ref()
+            .is_some_and(|workers| workers.capture.is_finished() || workers.encoder.is_finished())
+    }
+
     /// Returns after the encoder closes and renames the complete GIF.
     pub fn stop(mut self) -> io::Result<Gif> {
-        self.shutdown(Some(self.started.elapsed()))?.ok_or_else(|| {
+        self.shutdown(Some(self.elapsed()))?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "GIF encoder stopped before finishing",
@@ -464,12 +472,10 @@ fn encode(
 ) -> io::Result<Option<Gif>> {
     let mut stream = GifStream::new(BufWriter::new(out), size)?;
     stream.encoder.get_mut().flush()?;
-    let mut first_sample = None;
     for message in receiver {
         match message {
             Encode::Frame(at, rgba) => {
                 stream.push(at, &rgba)?;
-                first_sample.get_or_insert(at);
                 stream.encoder.get_mut().flush()?;
             }
             Encode::Finish(at) => {
@@ -480,7 +486,6 @@ fn encode(
                 return Ok(Some(Gif {
                     path: save.persist()?,
                     bytes,
-                    duration: end - first_sample.unwrap_or(end),
                 }));
             }
         }
@@ -617,7 +622,6 @@ mod tests {
         assert!(!gif.path.with_extension("gif.part").exists());
         assert!(live_bytes > 0 && live_bytes <= gif.bytes);
         assert_eq!(gif.bytes, data.len() as u64);
-        assert!(!gif.duration.is_zero());
         let mut reader = gif::DecodeOptions::new().read_info(data.as_slice())?;
         assert_eq!((reader.width(), reader.height()), (320, 240));
         assert!(reader.read_next_frame()?.is_some());

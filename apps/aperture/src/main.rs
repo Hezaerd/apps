@@ -5,7 +5,6 @@ mod autostart;
 mod hotkey;
 mod io;
 mod picker;
-#[allow(dead_code)]
 mod record;
 mod settings;
 mod shot;
@@ -69,11 +68,14 @@ const TRAY_MENU: &[(&str, &str, TrayKind)] = &[
     ("quit", "Quit", TrayKind::Action(TrayAction::Quit)),
 ];
 
-fn tray_menu() -> Vec<TrayItem> {
+fn tray_menu(recording: bool) -> Vec<TrayItem> {
     let autostart = autostart::enabled();
     TRAY_MENU
         .iter()
         .map(|&(id, label, kind)| match kind {
+            TrayKind::Action(TrayAction::Capture) if recording => {
+                TrayItem::action(id, "Stop recording")
+            }
             TrayKind::Action(_) => TrayItem::action(id, label),
             TrayKind::Check(_) => TrayItem::check(id, label, autostart),
             TrayKind::Separator => TrayItem::Separator,
@@ -190,6 +192,10 @@ fn main() {
                             Some(shot::Rect::between((128, 107), (476, picker::SCENE_SIZE.1))),
                         )
                     }),
+                    #[cfg(feature = "tooling")]
+                    ("recording", picker::sample_recording),
+                    #[cfg(feature = "tooling")]
+                    ("recorded", picker::sample_recorded),
                 ],
                 ..AppSpec::new("Aperture", (640.0, 360.0), Picker::default, picker::view)
             };
@@ -221,7 +227,7 @@ fn main() {
                 (f64::from(monitor.size.1) / scale) as f32,
             );
             let overlay = app.overlay(
-                OverlaySpec::new("Aperture Picker", size, picker::view)
+                OverlaySpec::new(picker::TITLE, size, picker::view)
                     .options(OverlayOptions {
                         display: DisplayTarget::Id(id),
                         placement: Some(OverlayPlacement::FullScreen),
@@ -234,10 +240,13 @@ fn main() {
                     })
                     .renderer(rune::RendererKind::Cpu)
                     .release_gpu_when_hidden()
-                    .on_key(picker::key),
+                    .on_key(picker::key)
+                    .poll(picker::poll),
                 Picker {
                     desktop: state.clone(),
                     display,
+                    #[cfg(feature = "tooling")]
+                    preview: None,
                 },
             );
             state
@@ -271,7 +280,7 @@ fn main() {
             };
             let spec = TraySpec::new("app.aperture", "Aperture", tray_icon())
                 .tooltip(tooltip)
-                .menu(tray_menu());
+                .menu(tray_menu(false));
             match Tray::new(spec, move |event| match tray_action(event) {
                 Some(TrayAction::Capture) => startup.update(hotkey::capture),
                 Some(TrayAction::OpenFolder) => startup.update(|_, tx| {
@@ -289,9 +298,7 @@ fn main() {
                     if let Err(error) = autostart::set(!autostart::enabled()) {
                         eprintln!("Aperture could not change Start with Windows: {error}");
                     }
-                    if let Some(tray) = &state.borrow().tray {
-                        tray.set_menu(tray_menu());
-                    }
+                    state.borrow().update_tray_menu();
                 }),
                 Some(TrayAction::Quit) => startup.quit(),
                 None => {}
