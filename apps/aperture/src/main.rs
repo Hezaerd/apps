@@ -8,7 +8,7 @@ mod picker;
 mod settings;
 mod shot;
 
-use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::null;
 
 use picker::{Picker, State, Surface};
@@ -17,8 +17,18 @@ use rune::{
     OverlayOptions, OverlayPlacement, OverlaySpec, RunOptions, Tray, TrayEvent, TrayIcon, TrayItem,
     TraySpec, WindowSpec,
 };
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, WAIT_ABANDONED, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
+};
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, OpenMutexW,
+    SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
+};
+use windows_sys::core::{PCWSTR, w};
+
+const INSTANCE_MUTEX: PCWSTR = w!("Local\\Hezaerd.Aperture");
+const QUIT_EVENT: PCWSTR = w!("Local\\Hezaerd.Aperture.Quit");
 
 #[derive(Clone, Copy)]
 enum TrayAction {
@@ -81,8 +91,7 @@ fn tray_action(event: TrayEvent) -> Option<TrayAction> {
 }
 
 fn instance_mutex() -> std::io::Result<Option<OwnedHandle>> {
-    let name: Vec<u16> = "Local\\Hezaerd.Aperture\0".encode_utf16().collect();
-    let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+    let handle = unsafe { CreateMutexW(null(), 1, INSTANCE_MUTEX) };
     let status = unsafe { GetLastError() };
     if handle.is_null() {
         return Err(std::io::Error::from_raw_os_error(status as i32));
@@ -91,13 +100,53 @@ fn instance_mutex() -> std::io::Result<Option<OwnedHandle>> {
     Ok((status != ERROR_ALREADY_EXISTS).then_some(handle))
 }
 
+fn request_quit() -> std::io::Result<()> {
+    let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, QUIT_EVENT) };
+    if event.is_null() {
+        return match unsafe { GetLastError() } {
+            ERROR_FILE_NOT_FOUND => Ok(()),
+            status => Err(std::io::Error::from_raw_os_error(status as i32)),
+        };
+    }
+    let event = unsafe { OwnedHandle::from_raw_handle(event) };
+
+    let instance = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, INSTANCE_MUTEX) };
+    if instance.is_null() {
+        return match unsafe { GetLastError() } {
+            ERROR_FILE_NOT_FOUND => Ok(()),
+            status => Err(std::io::Error::from_raw_os_error(status as i32)),
+        };
+    }
+    let instance = unsafe { OwnedHandle::from_raw_handle(instance) };
+
+    if unsafe { SetEvent(event.as_raw_handle()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    match unsafe { WaitForSingleObject(instance.as_raw_handle(), 10_000) } {
+        WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(()),
+        WAIT_TIMEOUT => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "Aperture did not exit within 10 seconds",
+        )),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
 fn tray_icon() -> TrayIcon {
     let pixels: &[u8; 32 * 32 * 4] = include_bytes!("../assets/brand/aperture-32.rgba");
     TrayIcon::rgba(32, 32, pixels.to_vec())
 }
 
 fn main() {
-    let _instance = if rune::is_headless() {
+    if std::env::args().nth(1).as_deref() == Some("--quit") {
+        if let Err(error) = request_quit() {
+            eprintln!("Aperture could not quit: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let instance = if rune::is_headless() {
         None
     } else {
         match instance_mutex() {
@@ -113,7 +162,18 @@ fn main() {
         }
     };
 
-    rune::run_windows_with(RunOptions { accessory: true }, |displays| {
+    let quit_event = if instance.is_some() {
+        let event = unsafe { CreateEventW(null(), 0, 0, QUIT_EVENT) };
+        if event.is_null() {
+            let error = std::io::Error::last_os_error();
+            eprintln!("Aperture could not create its quit event: {error}");
+            return;
+        }
+        Some(unsafe { OwnedHandle::from_raw_handle(event) })
+    } else {
+        None
+    };
+    rune::run_windows_with(RunOptions { accessory: true }, move |displays| {
         if displays.iter().all(|display| display.id.is_none()) {
             let spec = AppSpec {
                 scenes: &[
@@ -185,6 +245,18 @@ fn main() {
         }
 
         let handle = app.handle();
+        if let Some(event) = quit_event {
+            let app = handle.clone();
+            std::thread::spawn(move || {
+                if unsafe { WaitForSingleObject(event.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0
+                {
+                    app.quit();
+                } else {
+                    let error = std::io::Error::last_os_error();
+                    eprintln!("Aperture could not wait for a quit request: {error}");
+                }
+            });
+        }
         state.borrow_mut().app = Some(handle.clone());
         let startup = handle.clone();
 
