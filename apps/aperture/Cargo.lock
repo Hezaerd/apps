@@ -105,6 +105,7 @@ dependencies = [
  "png",
  "rune",
  "rune-kit",
+ "tempfile",
  "tiny-skia",
  "windows-capture",
  "windows-sys 0.61.2",

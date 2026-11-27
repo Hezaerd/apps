@@ -32,3 +32,6 @@ strip = "symbols"
 
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
