@@ -1,5 +1,5 @@
 use std::error::Error;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -31,30 +31,60 @@ pub fn screenshots_dir() -> io::Result<PathBuf> {
 }
 
 pub fn save_png((w, h): Point, rgba: &[u8]) -> Result<PathBuf, Box<dyn Error>> {
-    let dir = screenshots_dir()?;
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let path = dir.join(format!("aperture-{stamp}.png"));
-    let pending = path.with_extension("png.part");
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&pending)?;
-    let result = (|| {
-        let mut output = BufWriter::new(file);
-        let mut encoder = png::Encoder::new(&mut output, w, h);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Fast);
-        let mut writer = encoder.write_header()?;
-        writer.write_image_data(rgba)?;
-        writer.finish()?;
-        output.flush()?;
-        drop(output);
-        fs::rename(&pending, &path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&pending);
+    let (save, file) = PendingSave::new("png")?;
+    let mut output = BufWriter::new(file);
+    let mut encoder = png::Encoder::new(&mut output, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(rgba)?;
+    writer.finish()?;
+    output.flush()?;
+    drop(output);
+    Ok(save.persist()?)
+}
+
+pub struct PendingSave {
+    path: PathBuf,
+    part: PathBuf,
+    persisted: bool,
+}
+
+impl PendingSave {
+    pub fn new(ext: &str) -> io::Result<(Self, File)> {
+        let dir = screenshots_dir()?;
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos();
+        let path = dir.join(format!("aperture-{stamp}.{ext}"));
+        let part = path.with_extension(format!("{ext}.part"));
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)?;
+        Ok((
+            Self {
+                path,
+                part,
+                persisted: false,
+            },
+            file,
+        ))
     }
-    result.map(|()| path)
+
+    pub fn persist(mut self) -> io::Result<PathBuf> {
+        fs::rename(&self.part, &self.path)?;
+        self.persisted = true;
+        Ok(std::mem::take(&mut self.path))
+    }
+}
+
+impl Drop for PendingSave {
+    fn drop(&mut self) {
+        if !self.persisted {
+            let _ = fs::remove_file(&self.part);
+        }
+    }
 }

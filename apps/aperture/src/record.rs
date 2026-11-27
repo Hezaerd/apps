@@ -1,12 +1,28 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::io::{self, Write};
-use std::time::Duration;
+use std::fs::File;
+use std::io::{self, BufWriter, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use gif::{DisposalMethod, Encoder, EncodingError, Frame, Repeat};
+use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
+use windows_capture::frame::Frame as CaptureFrame;
+use windows_capture::graphics_capture_api::InternalCaptureControl;
+use windows_capture::monitor::Monitor;
+use windows_capture::settings::{
+    ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+    MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+};
 
-use crate::shot::{Point, Rect};
+use crate::io::PendingSave;
+use crate::shot::{Display, Point, Rect};
 
+const FPS: u32 = 15;
 const CENTISECOND_NS: i128 = 10_000_000;
 const MIN_DELAY: i128 = 2;
 const MAX_DELAY: i128 = u16::MAX as i128;
@@ -237,6 +253,236 @@ fn changed_bounds(size: Point, previous: &[u8], rgba: &[u8]) -> Option<Rect> {
     (max.0 != 0).then_some(Rect { min, max })
 }
 
+pub struct Gif {
+    pub path: PathBuf,
+    pub bytes: u64,
+    /// Elapsed time from the first frame to stop.
+    pub duration: Duration,
+}
+
+pub struct Recorder {
+    workers: Option<Workers>,
+    started: Instant,
+    bytes: Arc<AtomicU64>,
+}
+
+struct Workers {
+    capture: CaptureControl<Capture, io::Error>,
+    sender: SyncSender<Encode>,
+    encoder: JoinHandle<io::Result<Option<Gif>>>,
+}
+
+enum Encode {
+    Frame(Duration, Vec<u8>),
+    Finish(Duration),
+}
+
+impl Recorder {
+    /// `rect` is in physical pixels relative to `display`.
+    pub fn start(display: Display, rect: Rect) -> io::Result<Self> {
+        let monitor = Monitor::from_raw_hmonitor(display as usize as *mut _);
+        let width = monitor.width().map_err(io::Error::other)?;
+        let height = monitor.height().map_err(io::Error::other)?;
+        if rect.min.0 >= rect.max.0
+            || rect.min.1 >= rect.max.1
+            || rect.max.0 > width
+            || rect.max.1 > height
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "recording region is outside the display",
+            ));
+        }
+
+        let (save, file) = PendingSave::new("gif")?;
+        let (sender, receiver) = sync_channel(2);
+        let bytes = Arc::new(AtomicU64::new(0));
+        let started = Instant::now();
+        let settings = Settings::new(
+            monitor,
+            CursorCaptureSettings::WithCursor,
+            DrawBorderSettings::WithoutBorder,
+            SecondaryWindowSettings::Default,
+            MinimumUpdateIntervalSettings::Custom(Duration::from_secs(1) / FPS),
+            DirtyRegionSettings::Default,
+            ColorFormat::Rgba8,
+            Capture {
+                rect,
+                started,
+                sender: sender.clone(),
+            },
+        );
+        let capture = Capture::start_free_threaded(settings).map_err(io::Error::other)?;
+        let out = CountedFile {
+            file,
+            bytes: Arc::clone(&bytes),
+        };
+        let encoder = match thread::Builder::new()
+            .name("aperture-gif".into())
+            .spawn(move || encode(receiver, rect.size(), save, out))
+        {
+            Ok(encoder) => encoder,
+            Err(error) => {
+                let _ = capture.stop();
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            workers: Some(Workers {
+                capture,
+                sender,
+                encoder,
+            }),
+            started,
+            bytes,
+        })
+    }
+
+    /// Returns the number of bytes written to the part file.
+    pub fn bytes(&self) -> u64 {
+        self.bytes.load(Relaxed)
+    }
+
+    /// Returns after the encoder closes and renames the complete GIF.
+    pub fn stop(mut self) -> io::Result<Gif> {
+        self.shutdown(Some(self.started.elapsed()))?.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "GIF encoder stopped before finishing",
+            )
+        })
+    }
+
+    pub fn discard(self) {
+        drop(self);
+    }
+
+    fn shutdown(&mut self, stop_at: Option<Duration>) -> io::Result<Option<Gif>> {
+        let Some(Workers {
+            capture,
+            sender,
+            encoder,
+        }) = self.workers.take()
+        else {
+            return Ok(None);
+        };
+        let capture_result = capture.stop().map_err(io::Error::other);
+        if let (Ok(()), Some(at)) = (&capture_result, stop_at) {
+            let _ = sender.send(Encode::Finish(at));
+        }
+        drop(sender);
+        let encoded = encoder.join();
+        capture_result?;
+        encoded.map_err(|_| io::Error::other("GIF encoder thread panicked"))?
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        let _ = self.shutdown(None);
+    }
+}
+
+struct Capture {
+    rect: Rect,
+    started: Instant,
+    sender: SyncSender<Encode>,
+}
+
+impl GraphicsCaptureApiHandler for Capture {
+    type Flags = Self;
+    type Error = io::Error;
+
+    fn new(context: Context<Self>) -> io::Result<Self> {
+        Ok(context.flags)
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut CaptureFrame,
+        control: InternalCaptureControl,
+    ) -> io::Result<()> {
+        let at = self.started.elapsed();
+        let Rect {
+            min: (left, top),
+            max: (right, bottom),
+        } = self.rect;
+        if right > frame.width() || bottom > frame.height() {
+            return Err(io::Error::other(
+                "display resized outside the recording region",
+            ));
+        }
+        let mut crop = frame
+            .buffer_crop(left, top, right, bottom)
+            .map_err(io::Error::other)?;
+        let pixels = crop
+            .as_nopadding_buffer()
+            .map_err(io::Error::other)?
+            .to_vec();
+        if let Err(TrySendError::Disconnected(_)) = self.sender.try_send(Encode::Frame(at, pixels))
+        {
+            control.stop();
+        }
+        Ok(())
+    }
+
+    fn on_closed(&mut self) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "recording display closed",
+        ))
+    }
+}
+
+struct CountedFile {
+    file: File,
+    bytes: Arc<AtomicU64>,
+}
+
+impl Write for CountedFile {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let count = self.file.write(data)?;
+        self.bytes.fetch_add(count as u64, Relaxed);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+fn encode(
+    receiver: Receiver<Encode>,
+    size: Point,
+    save: PendingSave,
+    out: CountedFile,
+) -> io::Result<Option<Gif>> {
+    let mut stream = GifStream::new(BufWriter::new(out), size)?;
+    stream.encoder.get_mut().flush()?;
+    let mut first_sample = None;
+    for message in receiver {
+        match message {
+            Encode::Frame(at, rgba) => {
+                stream.push(at, &rgba)?;
+                first_sample.get_or_insert(at);
+                stream.encoder.get_mut().flush()?;
+            }
+            Encode::Finish(at) => {
+                let end = at.max(stream.last_sample);
+                let out = stream.finish(end)?;
+                let bytes = out.get_ref().bytes.load(Relaxed);
+                drop(out);
+                return Ok(Some(Gif {
+                    path: save.persist()?,
+                    bytes,
+                    duration: end - first_sample.unwrap_or(end),
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,5 +592,31 @@ mod tests {
         assert!(images.iter().all(|image| image == &pixel));
         assert!(delays.iter().all(|&delay| delay >= 2));
         assert_eq!(delays.into_iter().map(u32::from).sum::<u32>(), 65_536);
+    }
+
+    #[test]
+    #[ignore = "captures the primary Windows display"]
+    fn records_primary_display_region() -> Result<(), Box<dyn std::error::Error>> {
+        let display = Monitor::primary()?.as_raw_hmonitor() as Display;
+        let recorder = Recorder::start(display, Rect::between((0, 0), (320, 240)))?;
+        thread::sleep(Duration::from_secs(1));
+        let live_bytes = recorder.bytes();
+        let gif = recorder.stop()?;
+        let data = std::fs::read(&gif.path);
+        std::fs::remove_file(&gif.path)?;
+        let data = data?;
+        assert_eq!(
+            gif.path.extension().and_then(|ext| ext.to_str()),
+            Some("gif")
+        );
+        assert!(!gif.path.with_extension("gif.part").exists());
+        assert!(live_bytes > 0 && live_bytes <= gif.bytes);
+        assert_eq!(gif.bytes, data.len() as u64);
+        assert!(!gif.duration.is_zero());
+        let mut reader = gif::DecodeOptions::new().read_info(data.as_slice())?;
+        assert_eq!((reader.width(), reader.height()), (320, 240));
+        assert!(reader.read_next_frame()?.is_some());
+        while reader.read_next_frame()?.is_some() {}
+        Ok(())
     }
 }
