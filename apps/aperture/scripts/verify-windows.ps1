@@ -236,33 +236,55 @@ function Click-At([int]$X, [int]$Y, [switch]$Right) {
 }
 
 function Get-TrayIcon {
-    $match = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Aperture | $hotkeyText")
-    [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+    # Windows names the icon after its tooltip, and after a tooltip change it puts the first tooltip before the new one.
+    $tooltip = "Aperture | $(Last-Hotkeys)"
+    $root = [Windows.Automation.AutomationElement]::RootElement
+    $buttons = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'SystemTray.NormalButton')
+    # A search of every window takes a second, so only the taskbar and its overflow are searched.
+    foreach ($class in 'TopLevelWindowForOverflowXamlIsland', 'Shell_TrayWnd') {
+        $window = $root.FindFirst([Windows.Automation.TreeScope]::Children, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, $class))
+        if (!$window) { continue }
+        $icon = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $buttons) |
+            Where-Object { $_.Current.Name.EndsWith($tooltip) } | Select-Object -First 1
+        if ($icon) { return $icon }
+    }
 }
 
 function Click-Tray([switch]$Right) {
-    $icon = Get-TrayIcon
-    if (!$icon -or $icon.Current.IsOffscreen) {
-        $root = [Windows.Automation.AutomationElement]::RootElement
-        $trayClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
-        $tray = $root.FindFirst([Windows.Automation.TreeScope]::Children, $trayClass)
-        $buttonId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemTrayIcon')
-        $buttonClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'SystemTray.NormalButton')
-        $overflow = if ($tray) {
-            $tray.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($buttonId, $buttonClass))
+    $root = [Windows.Automation.AutomationElement]::RootElement
+    $trayClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
+    $buttonId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemTrayIcon')
+    $buttonClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'SystemTray.NormalButton')
+    $state = @{}
+    Wait-For 'the Aperture icon to rest in the notification area' {
+        $icon = Get-TrayIcon
+        if (!$icon -or $icon.Current.IsOffscreen) {
+            # One toggle closes an overflow that was still open, so another follows.
+            if (!$state.Toggled -or $state.Toggled.Elapsed.TotalSeconds -ge 2) {
+                $tray = $root.FindFirst([Windows.Automation.TreeScope]::Children, $trayClass)
+                $overflow = if ($tray) {
+                    $tray.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($buttonId, $buttonClass))
+                }
+                if ($overflow) {
+                    $bounds = $overflow.Current.BoundingRectangle
+                    Click-At ([int]($bounds.Left + $bounds.Width / 2)) ([int]($bounds.Top + $bounds.Height / 2))
+                } else {
+                    [ApertureTest]::Chord(@(0x5B, 0x42))
+                    Start-Sleep -Milliseconds 150
+                    [ApertureTest]::Chord(@(0x0D))
+                }
+                $state.Toggled = [Diagnostics.Stopwatch]::StartNew()
+            }
+            $state.Bounds = $null
+            return $false
         }
-        if ($overflow) {
-            $bounds = $overflow.Current.BoundingRectangle
-            Click-At ([int]($bounds.Left + $bounds.Width / 2)) ([int]($bounds.Top + $bounds.Height / 2))
-        } else {
-            [ApertureTest]::Chord(@(0x5B, 0x42))
-            Start-Sleep -Milliseconds 150
-            [ApertureTest]::Chord(@(0x0D))
+        # The overflow drops a click while it slides in, and it closes when a hiding picker moves the foreground.
+        $bounds = $icon.Current.BoundingRectangle
+        if ($bounds -ne $state.Bounds) {
+            $state.Bounds = $bounds
+            $state.Resting = [Diagnostics.Stopwatch]::StartNew()
         }
-        Wait-For 'Aperture icon in the notification area overflow' {
-            $found = Get-TrayIcon
-            $found -and !$found.Current.IsOffscreen
-        }
+        $state.Resting.Elapsed.TotalMilliseconds -ge 400
     }
     $rect = [ApertureTest]::TrayIconRect($process.Id)
     if (!$rect) { throw 'Shell_NotifyIconGetRect did not find the Aperture tray icon.' }
@@ -628,7 +650,12 @@ function Check-Recording {
         Click-Toolbar Record
         Wait-For 'the second active GIF part file' { @(& $newParts).Count -eq 1 }
         $pillLeft = [Math]::Max($display.Left, $x + $width - 260 * $scale)
-        Click-At ([int][Math]::Round($pillLeft + 222 * $scale)) ([int][Math]::Round($y + $height + 27 * $scale))
+        $discardX = [int][Math]::Round($pillLeft + 222 * $scale)
+        $discardY = [int][Math]::Round($y + $height + 27 * $scale)
+        # The pill sits on a click-through window that takes the mouse only once the pointer rests on a button.
+        [ApertureTest]::Mouse($discardX, $discardY, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+        Start-Sleep -Milliseconds 300
+        Click-At $discardX $discardY
         Assert-Hidden
         $remaining = @(& $newGifs)
         if ($remaining.Count -ne 1 -or $remaining[0].FullName -ne $gif.FullName -or @(& $newParts).Count -ne 0) {

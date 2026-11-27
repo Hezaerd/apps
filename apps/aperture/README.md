@@ -74,7 +74,7 @@ The installer is `dist/aperture-<version>-setup.exe`.
 
 ## Check it on the desktop
 
-`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and cleans up after **Discard**. The script changes a hotkey and the GIF time limit through **Settings** and checks both in a temporary preferences folder. It prints the hotkey latency and the private working set of the process.
+`scripts/verify-windows.ps1` runs the release binary and sends real keyboard and mouse input. It checks that the copied image, saved PNG, and recorded GIF match the dragged rectangle. It also checks that recording restores focus, keeps the overlay out of the GIF, copies the GIF as a file, and leaves no part file after **Discard** or after **Quit** during a recording. The script changes a hotkey and the GIF time limit through **Settings** and checks both in a temporary preferences folder. It prints the hotkey latency and the private working set of the process.
 
 ```powershell
 powershell.exe -STA -File scripts/verify-windows.ps1
