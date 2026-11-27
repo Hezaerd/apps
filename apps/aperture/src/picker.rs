@@ -15,12 +15,13 @@ use rune::{
 };
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
-use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetPhysicalCursorPos};
 
 use crate::annotate::{Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, primitives};
 use crate::io::{capture, save_png};
 use crate::record::{Clip, Format, Recorder};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
+use crate::snap::{self, SnapTarget};
 use recording::Region;
 use toolbar::Toolbar;
 
@@ -195,13 +196,29 @@ enum Notice {
 struct FrozenShot {
     shot: Shot,
     pixels: Pixels,
+    targets: Vec<SnapTarget>,
 }
 
 impl FrozenShot {
-    fn new(shot: Shot, rgba: Vec<u8>) -> Self {
+    fn new(shot: Shot, rgba: Vec<u8>, targets: Vec<SnapTarget>) -> Self {
         let pixels = Pixels::new();
         pixels.set(shot.size_px.0, shot.size_px.1, rgba);
-        Self { shot, pixels }
+        Self {
+            shot,
+            pixels,
+            targets,
+        }
+    }
+
+    fn display_rect(&self) -> Rect {
+        Rect::between((0, 0), self.shot.size_px)
+    }
+
+    fn hovering(&self, point: Point) -> Selection {
+        Selection::Hovering {
+            display: self.shot.display,
+            target: snap::target_at(&self.targets, self.display_rect(), point),
+        }
     }
 
     fn render_crop(&self, rect: Rect, marks: &[Mark]) -> Option<(u32, u32, Vec<u8>)> {
@@ -217,6 +234,10 @@ impl FrozenShot {
 
 enum Selection {
     None,
+    Hovering {
+        display: Display,
+        target: Rect,
+    },
     Drawing {
         display: Display,
         anchor: Point,
@@ -241,6 +262,15 @@ enum Selection {
 }
 
 impl Selection {
+    fn select_hovered(&mut self) {
+        if let Self::Hovering { display, target } = *self {
+            *self = Self::Selected {
+                display,
+                rect: target,
+            };
+        }
+    }
+
     fn cancel_mark(&mut self) {
         if let Self::Marking { display, rect, .. } = *self {
             *self = Self::Selected { display, rect };
@@ -250,7 +280,8 @@ impl Selection {
     fn display(&self) -> Option<Display> {
         match *self {
             Self::None => None,
-            Self::Drawing { display, .. }
+            Self::Hovering { display, .. }
+            | Self::Drawing { display, .. }
             | Self::Selected { display, .. }
             | Self::Adjusting { display, .. }
             | Self::Marking { display, .. } => Some(display),
@@ -263,6 +294,7 @@ impl Selection {
         }
         match *self {
             Self::None => None,
+            Self::Hovering { target, .. } => Some(target),
             Self::Drawing { anchor, cursor, .. } => Some(Rect::between(anchor, cursor)),
             Self::Selected { rect, .. } | Self::Marking { rect, .. } => Some(rect),
             Self::Adjusting {
@@ -404,13 +436,36 @@ impl Desktop {
                 shot.scale
             );
         }
+        let started = Instant::now();
+        let windows = snap::enumerate();
+        crate::log::log!(
+            "Aperture enumerated {} windows in {} us",
+            windows.len(),
+            started.elapsed().as_micros()
+        );
+        let shots: Vec<_> = shots
+            .into_iter()
+            .map(|(shot, rgba)| {
+                let targets = snap::for_display(&windows, &shot);
+                FrozenShot::new(shot, rgba, targets)
+            })
+            .collect();
+        let mut cursor = POINT::default();
+        let selection = if unsafe { GetPhysicalCursorPos(&mut cursor) } != 0 {
+            shots.iter().find_map(|frame| {
+                let (left, top) = frame.shot.origin_px;
+                let (x, y) = (cursor.x.checked_sub(left)?, cursor.y.checked_sub(top)?);
+                let point = (u32::try_from(x).ok()?, u32::try_from(y).ok()?);
+                let (width, height) = frame.shot.size_px;
+                (point.0 < width && point.1 < height).then(|| frame.hovering(point))
+            })
+        } else {
+            None
+        };
         let shortcuts = self.register_commands();
         self.session = Session::Picking {
-            shots: shots
-                .into_iter()
-                .map(|(shot, rgba)| FrozenShot::new(shot, rgba))
-                .collect(),
-            selection: Selection::None,
+            shots,
+            selection: selection.unwrap_or(Selection::None),
             mode: Mode::default(),
             annotations: Annotations::default(),
             shortcuts,
@@ -529,6 +584,7 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
                 scale: 1.0,
             },
             rgba,
+            Vec::new(),
         )],
         shortcuts: Vec::new(),
         mode: Mode::default(),
@@ -611,10 +667,20 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         })
         .pixels(&frame.pixels)
         .on_key_preview(key)
+        .on_pointer_move_local(|picker: &mut Picker, point, tx| {
+            hover(picker, Some((point.x, point.y)), tx);
+        })
+        .on_hover_change(|picker: &mut Picker, inside, tx| {
+            if inside {
+                tx.live_only();
+            } else {
+                hover(picker, None, tx);
+            }
+        })
         .on_drag(drag);
     match selection.rectangle(&frame.shot) {
         Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => {
-            reveal(root, &frame.shot, rect, selection, *mode, annotations)
+            reveal(root, frame, rect, selection, *mode, annotations)
         }
         _ => root.child(
             el().key("shade")
@@ -676,12 +742,13 @@ fn swatch_color(swatch: Swatch) -> Color {
 
 fn reveal(
     mut root: El,
-    shot: &Shot,
+    frame: &FrozenShot,
     rect: Rect,
     selection: &Selection,
     mode: Mode,
     annotations: &Annotations,
 ) -> El {
+    let shot = &frame.shot;
     let logical = |px: u32| (f64::from(px) / shot.scale) as f32;
     let (x1, y1) = (logical(rect.min.0), logical(rect.min.1));
     let (x2, y2) = (logical(rect.max.0), logical(rect.max.1));
@@ -717,7 +784,15 @@ fn reveal(
     }
     let stroke = logical(1);
     let (w, h) = rect.size();
-    let label_w = 116.0_f32.min(sw);
+    let (prefix, label_w): (&str, f32) = match selection {
+        Selection::Hovering { .. } => {
+            let on_desktop = rect == frame.display_rect()
+                && !frame.targets.iter().any(|target| target.rect_px == rect);
+            (if on_desktop { "Display " } else { "Window " }, 176.0)
+        }
+        _ => ("", 116.0),
+    };
+    let label_w = label_w.min(sw);
     let label_h = 24.0_f32.min(sh);
     let label_x = x1.clamp(0.0, sw - label_w);
     let label_y = if y1 >= label_h + 6.0 {
@@ -743,12 +818,17 @@ fn reveal(
                 .radius(5.0)
                 .fill(Color::BLACK.alpha(0.86))
                 .child(
-                    text(format!("{w} \u{00d7} {h} px"))
+                    text(format!("{prefix}{w} \u{00d7} {h} px"))
                         .font(rune::tok::type_::LABEL)
                         .color(Color::WHITE),
                 ),
         );
-    if annotations.tool.is_none() && !matches!(selection, Selection::Drawing { .. }) {
+    if annotations.tool.is_none()
+        && matches!(
+            selection,
+            Selection::Selected { .. } | Selection::Adjusting { .. }
+        )
+    {
         root = handles(root, shot, rect, [x1, y1, x2, y2], (sw, sh));
     }
     if let Some(toolbar) = toolbar {
@@ -802,6 +882,51 @@ fn handles(
         }
     }
     root
+}
+
+fn hover(picker: &mut Picker, point: Option<(f32, f32)>, tx: &mut Tx) {
+    let display = picker.display;
+    let mut desktop = picker.desktop.borrow_mut();
+    let Session::Picking {
+        shots, selection, ..
+    } = &mut desktop.session
+    else {
+        return;
+    };
+    let next = match (point, &*selection) {
+        (Some(point), Selection::None | Selection::Hovering { .. }) => shots
+            .iter()
+            .find(|frame| frame.shot.display == display)
+            .map(|frame| frame.hovering(frame.shot.to_pixels(point))),
+        (None, Selection::Hovering { display: owner, .. }) if *owner == display => {
+            Some(Selection::None)
+        }
+        _ => None,
+    };
+    let Some(next) = next else {
+        tx.live_only();
+        return;
+    };
+    if let (
+        Selection::Hovering {
+            display: from,
+            target: old,
+        },
+        Selection::Hovering {
+            display: to,
+            target: new,
+        },
+    ) = (&*selection, &next)
+        && from == to
+        && old == new
+    {
+        tx.live_only();
+        return;
+    }
+    let previous = selection.display();
+    *selection = next;
+    tx.instant();
+    desktop.redraw_other_picker(previous, display);
 }
 
 fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
@@ -876,6 +1001,32 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
     }
     let previous_display = selection.display();
     *selection = match (drag.phase, &*selection) {
+        (Phase::Down, Selection::None | Selection::Hovering { .. }) => {
+            drag.data = 1.0;
+            frame.hovering(cursor)
+        }
+        (Phase::Move | Phase::Up, Selection::None | Selection::Hovering { .. })
+            if drag.data != 0.0 =>
+        {
+            let anchor = frame.shot.to_pixels((x - drag.dx, y - drag.dy));
+            let physical = |delta| (f64::from(delta) * frame.shot.scale).round();
+            let past_slop = physical(drag.dx).hypot(physical(drag.dy)) >= 4.0;
+            match drag.phase {
+                Phase::Move if past_slop => Selection::Drawing {
+                    display,
+                    anchor,
+                    cursor,
+                },
+                Phase::Up if drag.cancelled() => Selection::None,
+                Phase::Up if !past_slop => {
+                    let mut hovered = frame.hovering(anchor);
+                    hovered.select_hovered();
+                    hovered
+                }
+                Phase::Up => finish_drawing(display, anchor, cursor),
+                _ => return,
+            }
+        }
         (Phase::Down, current) => {
             let grab = match current {
                 Selection::Selected {
@@ -919,11 +1070,10 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
                 ..
             },
         ) if *owner == display => {
-            let rect = Rect::between(*anchor, cursor);
-            if drag.cancelled() || rect.size().0 == 0 || rect.size().1 == 0 {
+            if drag.cancelled() {
                 Selection::None
             } else {
-                Selection::Selected { display, rect }
+                finish_drawing(display, *anchor, cursor)
             }
         }
         (
@@ -965,16 +1115,29 @@ fn drag(picker: &mut Picker, drag: &mut Drag, tx: &mut Tx) {
         annotations.redo.clear();
     }
     tx.instant();
-    if let Some(other) = desktop
-        .surfaces
-        .iter()
-        .find(|surface| Some(surface.display) == previous_display && surface.display != display)
-    {
-        other.overlay.update(|_, tx| tx.instant());
+    desktop.redraw_other_picker(previous_display, display);
+}
+
+fn finish_drawing(display: Display, anchor: Point, cursor: Point) -> Selection {
+    let rect = Rect::between(anchor, cursor);
+    if rect.size().0 == 0 || rect.size().1 == 0 {
+        Selection::None
+    } else {
+        Selection::Selected { display, rect }
     }
 }
 
 impl Desktop {
+    fn redraw_other_picker(&self, previous: Option<Display>, display: Display) {
+        if let Some(other) = self
+            .surfaces
+            .iter()
+            .find(|surface| Some(surface.display) == previous && surface.display != display)
+        {
+            other.overlay.update(|_, tx| tx.instant());
+        }
+    }
+
     fn command(&mut self, command: Command, tx: &mut Tx) {
         self.command_with(command, tx, Self::start_recording);
     }
@@ -1018,7 +1181,13 @@ impl Desktop {
             Command::CycleColor => annotations.swatch = annotations.swatch.next(),
             Command::Undo => annotations.undo(),
             Command::Redo => annotations.redo(),
-            Command::Escape if annotations.tool.take().is_some() => selection.cancel_mark(),
+            Command::SelectHovered => selection.select_hovered(),
+            Command::Escape
+                if !matches!(selection, Selection::Hovering { .. })
+                    && annotations.tool.take().is_some() =>
+            {
+                selection.cancel_mark();
+            }
             Command::Close | Command::Escape => {
                 self.release_picker();
                 self.show_next_notice();
@@ -1162,6 +1331,70 @@ mod tests {
     fn run(rt: &mut Runtime<Picker>, command: Command) {
         rt.update(|picker, tx| picker.desktop.borrow_mut().command(command, tx));
         rt.frame(1.0);
+    }
+
+    fn hover_fixture() -> (Runtime<Picker>, Rect) {
+        let rect = Rect::between((30, 30), (200, 150));
+        let mut rt = runtime(Picker::default(), |picker| {
+            sample(picker, None);
+            if let Session::Picking { shots, .. } = &mut picker.desktop.borrow_mut().session {
+                shots[0].targets.push(SnapTarget { rect_px: rect });
+            }
+        });
+        rt.pointer_move(100.0, 80.0);
+        rt.frame(0.1);
+        assert!(rt.find("selection").is_some());
+        assert!(rt.find("toolbar").is_none());
+        (rt, rect)
+    }
+
+    #[test]
+    fn sub_four_pixel_click_selects_the_hovered_window() {
+        let (mut rt, expected) = hover_fixture();
+        rt.pointer_down(100.0, 80.0);
+        rt.frame(0.2);
+        rt.pointer_move(103.0, 80.0);
+        rt.frame(0.3);
+        rt.pointer_up(103.0, 80.0);
+        rt.frame(0.4);
+        assert!(matches!(
+            rt.state.desktop.borrow().session,
+            Session::Picking { selection: Selection::Selected { rect, .. }, .. } if rect == expected
+        ));
+    }
+
+    #[test]
+    fn four_pixel_drag_draws_from_the_press_even_if_it_returns_under_the_threshold() {
+        let (mut rt, _) = hover_fixture();
+        rt.pointer_down(100.0, 80.0);
+        rt.frame(0.2);
+        rt.pointer_move(104.0, 80.0);
+        rt.frame(0.3);
+        assert!(matches!(
+            rt.state.desktop.borrow().session,
+            Session::Picking {
+                selection: Selection::Drawing {
+                    anchor: (100, 80),
+                    cursor: (104, 80),
+                    ..
+                },
+                ..
+            }
+        ));
+        rt.pointer_up(102.0, 82.0);
+        rt.frame(0.4);
+        assert!(matches!(
+            rt.state.desktop.borrow().session,
+            Session::Picking { selection: Selection::Selected { rect, .. }, .. }
+                if rect == Rect::between((100, 80), (102, 82))
+        ));
+    }
+
+    #[test]
+    fn escape_closes_the_picker_while_hovering() {
+        let (mut rt, _) = hover_fixture();
+        run(&mut rt, Command::Escape);
+        assert!(rt.find("picker").is_none());
     }
 
     #[test]

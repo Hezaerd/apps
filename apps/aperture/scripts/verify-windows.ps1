@@ -23,6 +23,9 @@ public static class ApertureTest {
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Point { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
     struct NotifyIconIdentifier { public uint Size; public IntPtr Window; public uint Id; public Guid Guid; }
 
     public struct Rect {
@@ -93,6 +96,10 @@ public static class ApertureTest {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsEx(string device, int index, ref DisplayMode mode, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, ref DisplayMode mode, IntPtr hwnd, uint flags, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out NativeRect rect, int size);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint milliseconds, out IntPtr result);
@@ -109,6 +116,28 @@ public static class ApertureTest {
     public static void UsePhysicalCoordinates() {
         if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
             throw new Win32Exception();
+    }
+
+    public static Rect ExtendedFrame(IntPtr hwnd) {
+        NativeRect rect;
+        int result = DwmGetWindowAttribute(hwnd, 9, out rect, Marshal.SizeOf(typeof(NativeRect)));
+        if (result < 0) Marshal.ThrowExceptionForHR(result);
+        return new Rect { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom };
+    }
+
+    public static Point? BareDesktopPoint(Rect display) {
+        var shell = GetShellWindow();
+        var name = new System.Text.StringBuilder(32);
+        for (int y = display.Top + 16; y < display.Bottom - 16; y += 32) {
+            for (int x = display.Left + 16; x < display.Right - 16; x += 32) {
+                var point = new Point { X = x, Y = y };
+                var root = GetAncestor(WindowFromPoint(point), 2);
+                if (root == IntPtr.Zero || root == shell) return point;
+                GetClassName(root, name, name.Capacity);
+                if (name.ToString() == "WorkerW") return point;
+            }
+        }
+        return null;
     }
 
     public static Display[] Displays() {
@@ -563,6 +592,66 @@ function Check-Copy(
         $image.Dispose()
     }
     Assert-Hidden
+}
+
+function Move-PickerPointer([int]$X, [int]$Y, [string]$Label) {
+    [ApertureTest]::Mouse($X, $Y, $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+    Wait-For "$Label hover preview" { $null -ne (Find-ApertureElement $Label) }
+    if (Find-ApertureElement 'Copy') { throw 'The toolbar appeared before the hover target was selected.' }
+}
+
+function Check-WindowSnap {
+    $fixture = [Windows.Forms.Form]::new()
+    try {
+        $fixture.Text = 'Aperture window snap fixture'
+        $fixture.StartPosition = 'Manual'
+        $fixture.TopMost = $true
+        $fixture.BackColor = [Drawing.Color]::RoyalBlue
+        $fixture.Bounds = [Drawing.Rectangle]::new(($primary.Left + 100), ($primary.Top + 100), 313, 227)
+        $fixture.Show()
+        $fixture.Refresh()
+        $bounds = [ApertureTest]::ExtendedFrame($fixture.Handle)
+        $middleX = [int][Math]::Floor($bounds.Width / 2)
+        $middleY = [int][Math]::Floor($bounds.Height / 2)
+        $pointerX = $bounds.Left + $middleX
+        $pointerY = $bounds.Top + $middleY
+        $times = [char]0x00d7
+        $windowLabel = "Window $($bounds.Width) $times $($bounds.Height) px"
+        $enter = { [ApertureTest]::Chord(@(0x0D)) }
+        $inspect = {
+            param($image)
+            Assert-Pixel $image $middleX $middleY $fixture.BackColor 'Center of snapped window' 2
+        }
+        $moveAway = {
+            [ApertureTest]::Mouse(($primary.Left + 20), ($primary.Top + 20), $virtual.Left, $virtual.Top, $virtual.Width, $virtual.Height, 0)
+        }
+        & $moveAway
+        Check-Copy 'Window hover and click, DWM bounds' $enter $bounds.Width $bounds.Height {
+            Move-PickerPointer $pointerX $pointerY $windowLabel
+            Click-At $pointerX $pointerY
+        } $inspect
+        & $moveAway
+        Check-Copy 'Window hover and Space, DWM bounds' $enter $bounds.Width $bounds.Height {
+            Move-PickerPointer $pointerX $pointerY $windowLabel
+            [ApertureTest]::Chord(@(0x20))
+            Wait-For 'the toolbar after pressing Space' { $null -ne (Find-ApertureElement 'Copy') }
+        } $inspect
+
+        foreach ($screen in $screens) {
+            $bounds = $screen.Bounds
+            $point = [ApertureTest]::BareDesktopPoint($bounds)
+            if ($null -eq $point) { continue }
+            $displayLabel = "Display $($bounds.Width) $times $($bounds.Height) px"
+            Check-Copy 'Bare desktop hover and click' $enter $bounds.Width $bounds.Height {
+                Move-PickerPointer $point.X $point.Y $displayLabel
+                Click-At $point.X $point.Y
+            }
+            return
+        }
+        throw 'No bare desktop point was visible on any display for the display snap check.'
+    } finally {
+        $fixture.Dispose()
+    }
 }
 
 function Check-Save(
@@ -1233,6 +1322,10 @@ try {
     $returned = [ApertureTest]::PrivateWorkingSet($process.Handle)
     Write-Output ('Private working set: {0:N2} MiB idle, {1:N2} MiB peak sampled during capture and picking, {2:N2} MiB after Escape' -f ($idle / 1MB), ($script:peak / 1MB), ($returned / 1MB))
     Write-Output ("Hotkey to full-screen windows (ms): " + ($script:activations -join ", "))
+    $enumeration = [regex]::Matches((Read-AppLog), 'Aperture enumerated \d+ windows in (\d+) us') |
+        ForEach-Object { $_.Groups[1].Value }
+    Write-Output ("Window enumeration (us): " + ($enumeration -join ", "))
+    Check-WindowSnap
     Check-DisplayChanges
 
     $parts = { @(Get-ChildItem -LiteralPath $screenshots -File -Filter 'Aperture *.gif.part') }

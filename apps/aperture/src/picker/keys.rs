@@ -10,6 +10,7 @@ pub(crate) enum Command {
     Escape,
     Close,
     Primary,
+    SelectHovered,
     Copy,
     Save,
     Record(Format),
@@ -29,6 +30,7 @@ const HEIGHT: Grab = Grab::Resize(Edges::Bottom);
 pub(crate) const KEYMAP: &[(&str, Command)] = &[
     ("escape", Command::Escape),
     ("enter", Command::Primary),
+    ("space", Command::SelectHovered),
     ("ctrl+c", Command::Copy),
     ("ctrl+s", Command::Save),
     ("s", Command::SetMode(Mode::Screenshot)),
@@ -139,6 +141,7 @@ mod tests {
         for (key, mods, command) in [
             (Key::Escape, plain, Command::Escape),
             (Key::Enter, plain, Command::Primary),
+            (Key::Text(" ".into()), plain, Command::SelectHovered),
             (Key::Tab, plain, Command::CycleMode { backwards: false }),
             (Key::Tab, shift, Command::CycleMode { backwards: true }),
             (Key::Command('c'), ctrl, Command::Copy),

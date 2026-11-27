@@ -12,12 +12,13 @@ To remove Aperture, uninstall it from **Settings > Apps**.
 
 ## Use it
 
-Press `Print Screen` or `Ctrl+Shift+S`, or click the tray icon. Drag a region and press `Enter` to copy it. Pick **GIF** or **Video** before pressing `Enter` to record instead.
+Press `Print Screen` or `Ctrl+Shift+S`, or click the tray icon. Point at a window to preview it, then click or press `Space` to select it. Click the bare desktop to select the whole display, or drag to select a custom region. Press `Enter` to copy, or choose **GIF** or **Video** first to record.
 
 | Keys | Action |
 | --- | --- |
 | `S`, `G`, `V` | Switch to Screenshot, GIF, or Video |
 | `Tab`, `Shift+Tab` | Cycle modes forward or backward |
+| `Space` | Select the hovered window or display |
 | `Enter` | Copy the screenshot or start recording in the selected format |
 | `Ctrl+C`, `Ctrl+S` | Copy the screenshot or save it as a PNG |
 | `P`, `L`, `A`, `B` | Select Pen, Line, Arrow, or Box. Press again to move or resize. |

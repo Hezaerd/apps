@@ -9,6 +9,7 @@ mod picker;
 mod record;
 mod settings;
 mod shot;
+mod snap;
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::Command;
