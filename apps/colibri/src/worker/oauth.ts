@@ -13,6 +13,8 @@ import { agentGrants, households, oauthClients, oauthCodes, users } from './sche
 const ACCESS_SECONDS = 60 * 60;
 const PERSONAL_SECONDS = 365 * 24 * 60 * 60;
 const CODE_MS = 5 * 60_000;
+const CLIENT_DOCUMENT_BYTES = 5_000;
+const CLIENT_DOCUMENT_MS = 5_000;
 const randomToken = () => isoBase64URL.fromBuffer(crypto.getRandomValues(new Uint8Array(32)));
 const mediaType = (request: Request) =>
   request.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
@@ -34,6 +36,63 @@ export function validRedirectUri(value: string): boolean {
 export async function pkceChallenge(verifier: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   return isoBase64URL.fromBuffer(new Uint8Array(digest));
+}
+
+/**
+ * A client named by the address of its metadata document (CIMD) rather than by a registration.
+ * Plain HTTP on loopback is only for local development.
+ */
+export function clientDocumentUrl(clientId: string, dev: boolean): URL | null {
+  const url = URL.parse(clientId);
+  if (!url || url.href !== clientId || clientId.includes('#')) return null;
+  if (url.username || url.password || url.pathname === '/') return null;
+  if (url.protocol === 'https:') return url;
+  const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  return dev && url.protocol === 'http:' && loopback ? url : null;
+}
+
+const clientDocument = z.object({
+  client_id: z.string(),
+  client_name: z.string().trim().min(1).optional(),
+  redirect_uris: z.array(z.string().max(2048).refine(validRedirectUri)).min(1).max(10),
+});
+
+/**
+ * The client a metadata document describes, when it names itself by its own address. Its
+ * declared token authentication is ignored: every client is public and PKCE guards its codes.
+ */
+export function parseClientDocument(clientId: string, body: unknown) {
+  const document = clientDocument.safeParse(body);
+  if (!document.success || document.data.client_id !== clientId) return null;
+  return {
+    id: clientId,
+    name: (document.data.client_name ?? new URL(clientId).hostname).slice(0, 80),
+    redirectUris: document.data.redirect_uris,
+  };
+}
+
+async function fetchClientDocument(url: URL): Promise<unknown> {
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(CLIENT_DOCUMENT_MS),
+  }).catch(() => null);
+  if (!response?.ok || !response.body) return null;
+  let size = 0;
+  const limited = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        size += chunk.byteLength;
+        if (size > CLIENT_DOCUMENT_BYTES) controller.error(new Error('Client document too large'));
+        else controller.enqueue(chunk);
+      },
+    }),
+  );
+  try {
+    return JSON.parse(await new Response(limited).text());
+  } catch {
+    return null;
+  }
 }
 
 const agentName = z.string().trim().min(1).max(80);
@@ -104,6 +163,7 @@ export async function handleOAuth(request: Request, env: Env, url: URL): Promise
           code_challenge_methods_supported: ['S256'],
           token_endpoint_auth_methods_supported: ['none'],
           authorization_response_iss_parameter_supported: true,
+          client_id_metadata_document_supported: true,
         });
       case 'POST /oauth/register':
         if (!(await withinLimit(request, env))) throw new HttpError(429, 'slow_down');
@@ -232,12 +292,29 @@ async function issueTokens(
   });
 }
 
+/**
+ * A client known by its metadata document is read again at each consent and stored like a
+ * registered one, so its codes and grants point at a row and pick up the latest name.
+ */
+async function documentClient(db: DrizzleD1Database, url: URL) {
+  const client = parseClientDocument(url.href, await fetchClientDocument(url));
+  if (!client) return undefined;
+  const row = { ...client, createdAt: Date.now() };
+  await db
+    .insert(oauthClients)
+    .values(row)
+    .onConflictDoUpdate({
+      target: oauthClients.id,
+      set: { name: row.name, redirectUris: row.redirectUris },
+    });
+  return row;
+}
+
 async function authorizationClient(db: DrizzleD1Database, params: AuthorizationParams) {
-  const client = await db
-    .select()
-    .from(oauthClients)
-    .where(eq(oauthClients.id, params.client_id))
-    .get();
+  const documentUrl = clientDocumentUrl(params.client_id, import.meta.env.DEV);
+  const client = documentUrl
+    ? await documentClient(db, documentUrl)
+    : await db.select().from(oauthClients).where(eq(oauthClients.id, params.client_id)).get();
   if (!client || !client.redirectUris.includes(params.redirect_uri)) {
     throw new HttpError(400, 'invalid_client_or_redirect');
   }

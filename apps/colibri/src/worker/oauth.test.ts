@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pkceChallenge, validAuthorization, validRedirectUri } from './oauth.ts';
+import {
+  clientDocumentUrl,
+  parseClientDocument,
+  pkceChallenge,
+  validAuthorization,
+  validRedirectUri,
+} from './oauth.ts';
 
 test('PKCE uses the RFC 7636 S256 encoding', async () => {
   assert.equal(
@@ -60,4 +66,59 @@ test('consent requires a code request, S256 and the Colibri resource if supplied
   ]) {
     assert.throws(() => validAuthorization({ ...params, ...override }, origin), /invalid_request/);
   }
+});
+
+test('a client may be named by the HTTPS address of its metadata document', () => {
+  for (const id of ['https://chatgpt.com/oauth/client.json', 'https://client.example/a?v=1']) {
+    assert.equal(clientDocumentUrl(id, false)?.href, id, id);
+  }
+  for (const id of [
+    'mcp-client',
+    '3f0c1d2e-0000-4000-8000-000000000000',
+    'https://client.example',
+    'https://client.example/',
+    'https://client.example/a/../b',
+    'https://client.example/a#b',
+    'https://user@client.example/a',
+    'HTTPS://client.example/a',
+    'http://client.example/a',
+    'http://localhost:6200/client.json',
+  ]) {
+    assert.equal(clientDocumentUrl(id, false), null, id);
+  }
+  assert.ok(clientDocumentUrl('http://localhost:6200/client.json', true));
+  assert.equal(clientDocumentUrl('http://client.example/a', true), null);
+});
+
+test('a metadata document must name itself and list valid redirects', () => {
+  const id = 'https://client.example/meta.json';
+  const document = {
+    client_id: id,
+    client_name: 'ChatGPT',
+    redirect_uris: ['https://client.example/callback'],
+    token_endpoint_auth_method: 'private_key_jwt',
+  };
+  assert.deepEqual(parseClientDocument(id, document), {
+    id,
+    name: 'ChatGPT',
+    redirectUris: ['https://client.example/callback'],
+  });
+  assert.equal(
+    parseClientDocument(id, { ...document, client_name: undefined })?.name,
+    'client.example',
+  );
+  assert.equal(
+    parseClientDocument(id, { ...document, client_name: 'x'.repeat(200) })?.name.length,
+    80,
+  );
+  assert.equal(
+    parseClientDocument(id, { ...document, client_id: 'https://other.example/meta.json' }),
+    null,
+  );
+  assert.equal(
+    parseClientDocument(id, { ...document, redirect_uris: ['http://client.example/cb'] }),
+    null,
+  );
+  assert.equal(parseClientDocument(id, { ...document, redirect_uris: [] }), null);
+  assert.equal(parseClientDocument(id, null), null);
 });

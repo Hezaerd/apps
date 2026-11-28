@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 
 import { base, closeSockets, inviteCode, signUp, socket } from './client.mts';
 
@@ -342,6 +343,74 @@ async function main() {
     'invalid_grant',
   );
   console.log('✓ Removing a member revokes their personal token and pending OAuth code');
+  const documents = new Map<string, object>();
+  const documentServer = createServer((request, response) => {
+    const document = documents.get(request.url ?? '');
+    response.writeHead(document ? 200 : 404, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify(document ?? {}));
+  });
+  await new Promise<void>((resolve) => documentServer.listen(6200, '127.0.0.1', resolve));
+  try {
+    const documentId = 'http://localhost:6200/client.json';
+    const documentRedirect = 'http://127.0.0.1:6100/callback?client=cimd';
+    documents.set('/client.json', {
+      client_id: documentId,
+      client_name: 'Assistant CIMD',
+      redirect_uris: [documentRedirect],
+      token_endpoint_auth_method: 'none',
+    });
+    documents.set('/impostor.json', {
+      client_id: documentId,
+      redirect_uris: [documentRedirect],
+    });
+    assert.equal(server.client_id_metadata_document_supported, true);
+    const verifier = randomBytes(32).toString('base64url');
+    const documentParams = {
+      ...params,
+      client_id: documentId,
+      redirect_uri: documentRedirect,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    };
+    const documentConsent = await a.client.http(requestPath(documentParams));
+    assert.equal(documentConsent.status, 200);
+    assert.equal(documentConsent.body.clientName, 'Assistant CIMD');
+    const impostor = { ...documentParams, client_id: 'http://localhost:6200/impostor.json' };
+    assert.equal((await a.client.http(requestPath(impostor))).status, 400);
+    const missing = { ...documentParams, client_id: 'http://localhost:6200/missing.json' };
+    assert.equal((await a.client.http(requestPath(missing))).status, 400);
+    const unlisted = { ...documentParams, redirect_uri: redirect_uri };
+    assert.equal((await a.client.http(requestPath(unlisted))).status, 400);
+    const answer = await a.client.http('/api/oauth/approve', 'POST', {
+      ...documentParams,
+      approve: true,
+    });
+    assert.equal(answer.status, 200);
+    const documentCode = new URL(answer.body.redirect).searchParams.get('code');
+    assert.ok(documentCode);
+    const { body: documentTokens } = await tokenRequest({
+      grant_type: 'authorization_code',
+      client_id: documentId,
+      redirect_uri: documentRedirect,
+      code: documentCode,
+      code_verifier: verifier,
+      resource,
+    });
+    const connected = await tool(documentTokens.access_token, 'get_household');
+    assert.equal(connected.name, 'Maison A');
+    const { body: refreshed } = await tokenRequest({
+      grant_type: 'refresh_token',
+      client_id: documentId,
+      refresh_token: documentTokens.refresh_token,
+    });
+    assert.ok(refreshed.access_token);
+    const documentGrants = await a.client.http('/api/agents');
+    assert.ok(
+      documentGrants.body.some(({ kind, name }) => kind === 'oauth' && name === 'Assistant CIMD'),
+    );
+  } finally {
+    documentServer.close();
+  }
+  console.log('✓ A client named by its metadata document connects without registering');
 }
 
 try {
