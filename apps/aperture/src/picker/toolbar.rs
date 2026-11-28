@@ -1,8 +1,10 @@
 use rune::{Color, Cursor, El, Icon, el, icon, row};
 
+use super::keys::Keymap;
 use super::{Command, Mode, Picker, swatch_color};
 use crate::annotate::{Swatch, Tool};
 use crate::features::{Feature, Features};
+use crate::hotkey;
 
 static SCREENSHOT: Icon = Icon {
     name: "aperture-screenshot",
@@ -85,35 +87,31 @@ static RECORD: Icon = Icon {
 #[derive(Clone, Copy)]
 struct Button {
     label: &'static str,
-    tip: &'static str,
     command: Command,
     icon: Option<&'static Icon>,
 }
 
 impl Button {
-    const fn icon(
-        label: &'static str,
-        tip: &'static str,
-        command: Command,
-        icon: &'static Icon,
-    ) -> Self {
+    const fn icon(label: &'static str, command: Command, icon: &'static Icon) -> Self {
         Self {
             label,
-            tip,
             command,
             icon: Some(icon),
         }
     }
 
-    const fn feature(self) -> Option<Feature> {
-        match self.command {
-            Command::SetMode(mode) => Feature::for_mode(mode),
-            Command::Tool(tool) => Some(Feature::for_tool(tool)),
-            _ => None,
+    fn tip(self, keymap: &Keymap) -> String {
+        let binding = match self.command {
+            Command::Close => Command::Escape,
+            command => command,
+        };
+        match keymap.preferred(binding) {
+            Some(chord) => format!("{} ({})", self.label, hotkey::label(chord)),
+            None => self.label.into(),
         }
     }
 
-    fn view(self, scale: f32, swatch: Swatch, checked: Option<bool>) -> El {
+    fn view(self, scale: f32, swatch: Swatch, checked: Option<bool>, keymap: &Keymap) -> El {
         let contents = match self.icon {
             Some(glyph) => icon(glyph, 16.0 * scale),
             None => el()
@@ -131,7 +129,7 @@ impl Button {
             .hover(Color::WHITE.alpha(0.17))
             .press(Color::WHITE.alpha(0.28))
             .label_static(self.label)
-            .help(self.tip)
+            .help(self.tip(keymap))
             .focusable(true)
             .on_press(move |picker: &mut Picker| picker.command(command))
             .child(contents.a11y_hidden());
@@ -150,43 +148,36 @@ const MODES: [(Mode, Button); 3] = [
         Mode::Screenshot,
         Button::icon(
             "Screenshot",
-            "Screenshot (S)",
             Command::SetMode(Mode::Screenshot),
             &SCREENSHOT,
         ),
     ),
     (
         Mode::Gif,
-        Button::icon("GIF", "GIF (G)", Command::SetMode(Mode::Gif), &GIF),
+        Button::icon("GIF", Command::SetMode(Mode::Gif), &GIF),
     ),
     (
         Mode::Video,
-        Button::icon("Video", "Video (V)", Command::SetMode(Mode::Video), &VIDEO),
+        Button::icon("Video", Command::SetMode(Mode::Video), &VIDEO),
     ),
 ];
 const SCREENSHOT_BUTTONS: &[Button] = &[
-    Button::icon("Pen", "Pen (P)", Command::Tool(Tool::Pen), &PEN),
-    Button::icon("Line", "Line (L)", Command::Tool(Tool::Line), &LINE),
-    Button::icon("Arrow", "Arrow (A)", Command::Tool(Tool::Arrow), &ARROW),
-    Button::icon("Box", "Box (B)", Command::Tool(Tool::Box), &BOX),
-    Button::icon("Redact", "Redact (X)", Command::Tool(Tool::Redact), &REDACT),
+    Button::icon("Pen", Command::Tool(Tool::Pen), &PEN),
+    Button::icon("Line", Command::Tool(Tool::Line), &LINE),
+    Button::icon("Arrow", Command::Tool(Tool::Arrow), &ARROW),
+    Button::icon("Box", Command::Tool(Tool::Box), &BOX),
+    Button::icon("Redact", Command::Tool(Tool::Redact), &REDACT),
     Button {
         label: "Color",
-        tip: "Color (1-5)",
         command: Command::CycleColor,
         icon: None,
     },
-    Button::icon("Undo", "Undo (Ctrl+Z)", Command::Undo, &UNDO),
-    Button::icon("Copy", "Copy (Enter)", Command::Copy, &COPY),
-    Button::icon("Save", "Save (Ctrl+S)", Command::Save, &SAVE),
+    Button::icon("Undo", Command::Undo, &UNDO),
+    Button::icon("Copy", Command::Copy, &COPY),
+    Button::icon("Save", Command::Save, &SAVE),
 ];
-const RECORDING_BUTTONS: &[Button] = &[Button::icon(
-    "Record",
-    "Record (Enter)",
-    Command::Primary,
-    &RECORD,
-)];
-const CLOSE_BUTTON: Button = Button::icon("Close", "Close (Esc)", Command::Close, &CLOSE);
+const RECORDING_BUTTONS: &[Button] = &[Button::icon("Record", Command::Primary, &RECORD)];
+const CLOSE_BUTTON: Button = Button::icon("Close", Command::Close, &CLOSE);
 const BUTTON_SIZE: f32 = 30.0;
 const PADDING: f32 = 4.0;
 const GAP: f32 = 8.0;
@@ -195,7 +186,7 @@ const HEIGHT: f32 = BUTTON_SIZE + 2.0 * PADDING;
 fn mode_buttons(features: Features) -> impl Iterator<Item = (Mode, Button)> {
     MODES.into_iter().filter(move |(_, button)| {
         (features.enabled(Feature::Gif) || features.enabled(Feature::Video))
-            && features.allows(button.feature())
+            && features.allows(button.command.feature())
     })
 }
 
@@ -205,7 +196,7 @@ fn buttons(mode: Mode, features: Features) -> impl Iterator<Item = Button> {
         Mode::Gif | Mode::Video => RECORDING_BUTTONS,
     };
     items.iter().copied().filter(move |button| {
-        features.allows(button.feature())
+        features.allows(button.command.feature())
             && (!matches!(button.command, Command::CycleColor | Command::Undo)
                 || features.has_annotations())
     })
@@ -276,7 +267,7 @@ impl Toolbar {
         }
     }
 
-    pub(super) fn view(self, active: Option<Tool>, swatch: Swatch) -> El {
+    pub(super) fn view(self, active: Option<Tool>, swatch: Swatch, keymap: &Keymap) -> El {
         let scale = self.scale;
         let modes = row()
             .key("modes")
@@ -286,7 +277,7 @@ impl Toolbar {
             .fill(Color::WHITE.alpha(0.08))
             .children(mode_buttons(self.features).map(|(mode, button)| {
                 button
-                    .view(scale, swatch, Some(mode == self.mode))
+                    .view(scale, swatch, Some(mode == self.mode), keymap)
                     .role("radio")
             }));
         let mut bar = row()
@@ -306,9 +297,9 @@ impl Toolbar {
                 Command::Tool(tool) => Some(active == Some(tool)),
                 _ => None,
             };
-            button.view(scale, swatch, checked)
+            button.view(scale, swatch, checked, keymap)
         }))
-        .child(CLOSE_BUTTON.view(scale, swatch, None))
+        .child(CLOSE_BUTTON.view(scale, swatch, None, keymap))
     }
 }
 

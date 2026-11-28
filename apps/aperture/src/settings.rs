@@ -10,7 +10,7 @@ use rune_kit::{
 
 use crate::PREFS;
 use crate::hotkey::{self, Binding, SLOTS};
-use crate::picker::State;
+use crate::picker::{State, keys::Keymap};
 use crate::record::{Format, Options};
 
 const WIDTH: f32 = 480.0;
@@ -47,7 +47,10 @@ impl Settings {
             Binding::Refused(shortcut, error) => {
                 let mut recorder = ShortcutRecorderState::new(Some(shortcut.clone()));
                 recorder.mark_unregistered();
-                (recorder, Some(message(error, Some(shortcut))))
+                (
+                    recorder,
+                    Some(message(error, Some(shortcut), &Keymap::load(&self.prefs()))),
+                )
             }
         };
         drop(desktop);
@@ -56,7 +59,10 @@ impl Settings {
     }
 
     fn change(&mut self, slot: usize, next: Option<&Shortcut>) -> Result<(), ShortcutError> {
-        let result = self.desktop.borrow_mut().rebind(slot, next);
+        let result = self
+            .desktop
+            .borrow_mut()
+            .rebind(&mut self.prefs(), slot, next);
         if result.is_ok() {
             self.notices[slot] = None;
         }
@@ -65,10 +71,17 @@ impl Settings {
 
     fn use_default(&mut self, slot: usize) {
         let default = SLOTS[slot].default();
-        let result = self.desktop.borrow_mut().rebind(slot, Some(&default));
+        let result = self
+            .desktop
+            .borrow_mut()
+            .rebind(&mut self.prefs(), slot, Some(&default));
         self.sync_slot(slot);
         if let Err(error) = result {
-            self.notices[slot] = Some(message(&error, Some(&default)));
+            self.notices[slot] = Some(message(
+                &error,
+                Some(&default),
+                &Keymap::load(&self.prefs()),
+            ));
         }
     }
 
@@ -113,12 +126,11 @@ pub fn window(desktop: State) -> WindowSpec<Settings> {
     WindowSpec::from_app("settings", app)
 }
 
-fn message(error: &ShortcutError, chord: Option<&Shortcut>) -> String {
+fn message(error: &ShortcutError, chord: Option<&Shortcut>, keymap: &Keymap) -> String {
+    if let Some(owner) = chord.and_then(|chord| hotkey::reserved(keymap, chord)) {
+        return format!("Used by {owner}.");
+    }
     match chord {
-        Some(chord) if hotkey::reserved(chord) => format!(
-            "Aperture uses {} while you select a region.",
-            hotkey::label(chord)
-        ),
         Some(chord)
             if *error == ShortcutError::Conflict
                 && chord.physical_key() == PhysicalKeyCode::PrintScreen
@@ -137,6 +149,7 @@ fn hotkey_row(settings: &Settings, slot: usize, k: &Kit) -> El {
     let is_default = desktop.binding(slot).held() == Some(&default);
     drop(desktop);
 
+    let keymap = Keymap::load(&settings.prefs());
     let recorder = ShortcutRecorder::new(
         format!("hotkey-{slot}"),
         &settings.recorders[slot],
@@ -151,7 +164,7 @@ fn hotkey_row(settings: &Settings, slot: usize, k: &Kit) -> El {
                 hotkey::label(chord)
             )
         }
-        _ => message(error, chord),
+        _ => message(error, chord, &keymap),
     })
     .width(240.0)
     .build(k);
@@ -433,10 +446,7 @@ mod tests {
         record(&mut rt, 1, PhysicalKeyCode::KeyC, ctrl);
         assert!(rt.state.recorders[1].is_recording());
         assert!(rt.state.recorders[1].shortcut().is_none());
-        assert!(shows(
-            &rt,
-            "Aperture uses Ctrl+C while you select a region."
-        ));
+        assert!(shows(&rt, "Used by Copy."));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-mod keys;
+pub(crate) mod keys;
 mod recording;
 mod toolbar;
 
@@ -30,7 +30,7 @@ use recording::Region;
 use toolbar::Toolbar;
 
 use keys::Command;
-pub(crate) use keys::KEYMAP;
+use keys::Keymap;
 pub use keys::key;
 pub use recording::poll;
 #[cfg(feature = "tooling")]
@@ -78,7 +78,7 @@ enum Session {
         selection: Selection,
         mode: Mode,
         annotations: Annotations,
-        features: Features,
+        config: PickerConfig,
         shortcuts: Vec<rune::ShortcutId>,
     },
     Recording {
@@ -90,6 +90,12 @@ enum Session {
         notice: Notice,
         expires: Instant,
     },
+}
+
+#[derive(Default)]
+struct PickerConfig {
+    features: Features,
+    keymap: Keymap,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -477,15 +483,18 @@ impl Desktop {
             None
         };
         let prefs = rune::prefs::Prefs::open(crate::PREFS);
-        let features = Features::load(&prefs);
-        let shortcuts = self.register_commands();
+        let config = PickerConfig {
+            features: Features::load(&prefs),
+            keymap: Keymap::load(&prefs),
+        };
+        let shortcuts = self.register_commands(&config.keymap);
         self.session = Session::Picking {
             shots,
             selection: selection.unwrap_or(Selection::None),
             mode: Mode::default(),
             annotations: Annotations::default(),
             shortcuts,
-            features,
+            config,
         };
         for surface in &self.surfaces {
             surface.overlay.update(|_, tx| tx.instant());
@@ -604,7 +613,7 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
             Vec::new(),
         )],
         shortcuts: Vec::new(),
-        features: Features::default(),
+        config: PickerConfig::default(),
         mode: Mode::default(),
         annotations: Annotations::default(),
         selection: rect.map_or(Selection::None, |rect| Selection::Selected {
@@ -661,7 +670,7 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         selection,
         mode,
         annotations,
-        features,
+        config,
         ..
     } = &desktop.session
     else {
@@ -699,7 +708,7 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         .on_drag(drag);
     match selection.rectangle(&frame.shot) {
         Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => {
-            reveal(root, frame, rect, selection, *mode, annotations, *features)
+            reveal(root, frame, rect, selection, *mode, annotations, config)
         }
         _ => root.child(
             el().key("shade")
@@ -786,7 +795,7 @@ fn reveal(
     selection: &Selection,
     mode: Mode,
     annotations: &Annotations,
-    features: Features,
+    config: &PickerConfig,
 ) -> El {
     let shot = &frame.shot;
     let logical = |px: u32| (f64::from(px) / shot.scale) as f32;
@@ -797,7 +806,7 @@ fn reveal(
         selection,
         Selection::Selected { .. } | Selection::Marking { .. }
     )
-    .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh), mode, features));
+    .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh), mode, config.features));
     for (key, x, y, w, h) in [
         ("top", 0.0, 0.0, sw, y1),
         ("bottom", 0.0, y2, sw, sh - y2),
@@ -877,7 +886,7 @@ fn reveal(
         root = handles(root, shot, rect, [x1, y1, x2, y2], (sw, sh));
     }
     if let Some(toolbar) = toolbar {
-        root = root.child(toolbar.view(annotations.tool, annotations.swatch));
+        root = root.child(toolbar.view(annotations.tool, annotations.swatch, &config.keymap));
     }
     root
 }
@@ -1198,15 +1207,16 @@ impl Desktop {
             selection,
             mode,
             annotations,
-            features,
+            config,
             ..
         } = &mut self.session
         else {
             return;
         };
+        let features = config.features;
         let command = match command {
             Command::Primary => mode.primary(),
-            Command::CycleMode { backwards } => Command::SetMode(mode.cycle(backwards, *features)),
+            Command::CycleMode { backwards } => Command::SetMode(mode.cycle(backwards, features)),
             Command::Copy | Command::Save if *mode != Mode::Screenshot => return,
             command => command,
         };
@@ -1395,14 +1405,10 @@ mod tests {
         let mut picker = Picker::default();
         sample(&mut picker, None);
         desktop.session = std::mem::take(&mut picker.desktop.borrow_mut().session);
-        let Session::Picking {
-            features: session_features,
-            ..
-        } = &mut desktop.session
-        else {
+        let Session::Picking { config, .. } = &mut desktop.session else {
             panic!("expected a picker session");
         };
-        *session_features = features;
+        config.features = features;
         let mut tx = Tx::default();
         desktop.command(Command::SetMode(Mode::Gif), &mut tx);
         desktop.command(Command::Tool(Tool::Redact), &mut tx);
@@ -1593,14 +1599,17 @@ mod tests {
         run(&mut rt, Command::SetMode(Mode::Gif));
         let press_x = |rt: &mut Runtime<Picker>| {
             rt.update(|picker, tx| {
-                let command = keys::resolve(
-                    &KeyEvent {
-                        key: Key::Text("x".into()),
-                        mods: Default::default(),
-                    },
-                    tx,
-                )
-                .unwrap();
+                let command = picker
+                    .desktop
+                    .borrow()
+                    .resolve(
+                        &KeyEvent {
+                            key: Key::Text("x".into()),
+                            mods: Default::default(),
+                        },
+                        tx,
+                    )
+                    .unwrap();
                 picker.desktop.borrow_mut().command(command, tx);
             });
             rt.frame(0.1);
@@ -1707,14 +1716,15 @@ mod tests {
                 desktop.command(Command::Save, tx);
                 assert!(matches!(desktop.session, Session::Picking { .. }));
             }
-            let enter = keys::resolve(
-                &KeyEvent {
-                    key: Key::Enter,
-                    mods: Default::default(),
-                },
-                tx,
-            )
-            .unwrap();
+            let enter = desktop
+                .resolve(
+                    &KeyEvent {
+                        key: Key::Enter,
+                        mods: Default::default(),
+                    },
+                    tx,
+                )
+                .unwrap();
             let mut started = None;
             desktop.command_with(enter, tx, |_, _, picked, format| {
                 started = Some((picked, format))
