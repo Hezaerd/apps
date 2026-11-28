@@ -635,6 +635,7 @@ struct Mp4Stream {
     encoder: VideoEncoder,
     path: PathBuf,
     fps: u32,
+    row_bytes: usize,
     next_frame: u64,
     last_frame: Option<Vec<u8>>,
     next_size_update: Duration,
@@ -663,13 +664,23 @@ impl Mp4Stream {
             encoder,
             path,
             fps,
+            row_bytes: width as usize * 4,
             next_frame: 0,
             last_frame: None,
             next_size_update: Duration::ZERO,
         })
     }
 
-    fn push(&mut self, at: Duration, bgra: Vec<u8>, bytes: &AtomicU64) -> io::Result<()> {
+    fn push(&mut self, at: Duration, mut bgra: Vec<u8>, bytes: &AtomicU64) -> io::Result<()> {
+        let midpoint = bgra.len() / 2;
+        let (top, bottom) = bgra.split_at_mut(midpoint);
+        for (top_row, bottom_row) in top
+            .chunks_exact_mut(self.row_bytes)
+            .zip(bottom.rchunks_exact_mut(self.row_bytes))
+        {
+            top_row.swap_with_slice(bottom_row);
+        }
+
         if self.last_frame.is_none() {
             self.last_frame = Some(bgra);
             return self.repeat(at.max(Duration::from_nanos(1)), bytes);
