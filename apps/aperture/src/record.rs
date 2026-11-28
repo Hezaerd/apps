@@ -845,6 +845,46 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "uses the Windows video encoder and ffmpeg"]
+    fn mp4_preserves_frame_orientation() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("orientation.mp4");
+        let width = 216;
+        let height = 138;
+        let rect = EvenRect::round_down(Rect::between((0, 0), (width, height)))?;
+        let bytes = AtomicU64::new(0);
+        let mut stream = Mp4Stream::new(rect, 30, File::create(&path)?)?;
+        let half_pixels = (width * height / 2) as usize;
+        let mut bgra = [0, 0, 255, 255].repeat(half_pixels);
+        bgra.extend([255, 0, 0, 255].repeat(half_pixels));
+        stream.push(Duration::ZERO, bgra, &bytes)?;
+        stream.finish(Duration::from_millis(100), &bytes)?;
+
+        let decoded = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&path)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()?;
+        assert!(
+            decoded.status.success(),
+            "{}",
+            String::from_utf8_lossy(&decoded.stderr)
+        );
+        assert_eq!(decoded.stdout.len(), (width * height * 3) as usize);
+        let pixel = |row| {
+            let offset = ((row * width + width / 2) * 3) as usize;
+            &decoded.stdout[offset..offset + 3]
+        };
+        let top = pixel(height / 4);
+        let bottom = pixel(3 * height / 4);
+        assert!(
+            top[0] > 200 && top[2] < 50 && bottom[2] > 200 && bottom[0] < 50,
+            "expected red above blue, got top RGB {top:?} and bottom RGB {bottom:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "uses the Windows video encoder and ffprobe"]
     fn sparse_mp4_samples_keep_the_recorded_duration() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
