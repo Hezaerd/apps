@@ -31,30 +31,14 @@ jobs:
             throw "Tag '$env:GITHUB_REF_NAME' must match Cargo.toml version v$version."
           }
 
-          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
-          if (-not $iscc) {
-            $locations = @(
-              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-              "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
-              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-            )
-            $iscc = $locations | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-            if (-not $iscc) {
-              choco install innosetup -y --no-progress
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              $iscc = $locations | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-              if (-not $iscc) { throw 'ISCC.exe was not found after installing Inno Setup.' }
-            }
-          }
-
-          $sourceExe = (Resolve-Path 'target/release/aperture.exe').Path
-          & $iscc "/DAppVersion=$version" "/DSourceExe=$sourceExe" 'installer\aperture.iss'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item -LiteralPath $sourceExe -Destination "dist/aperture-$version.exe"
+          ./scripts/package-msix.ps1
+          Copy-Item -LiteralPath 'target/release/aperture.exe' -Destination "dist/aperture-$version.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: aperture-windows
-          path: dist/
+          path: |
+            dist/*.exe
+            dist/*.msix
           if-no-files-found: error
 
   release:
@@ -72,9 +56,4 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          release_flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            release_flags+=(--prerelease)
-          fi
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes "${release_flags[@]}"
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes

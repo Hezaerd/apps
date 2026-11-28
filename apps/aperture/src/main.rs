@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
 
 mod annotate;
+mod autostart;
 mod display;
 mod hotkey;
 mod io;
 mod log;
+mod package;
 mod picker;
 mod record;
 mod settings;
@@ -15,6 +17,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::Command;
 use std::ptr::null;
 
+use autostart::Startup;
 use picker::{Picker, State, Surface};
 use rune::{
     App, AppSpec, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayInput, OverlayLevel,
@@ -30,9 +33,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_SYNCHRONIZE, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
 use windows_sys::core::{PCWSTR, w};
-use winshell::Autostart;
 
-const AUTOSTART: Autostart = Autostart::new("Aperture");
 const INSTANCE_MUTEX: PCWSTR = w!("Local\\Hezaerd.Aperture");
 const QUIT_EVENT: PCWSTR = w!("Local\\Hezaerd.Aperture.Quit");
 const PREFS: &str = "Aperture";
@@ -110,8 +111,7 @@ const TRAY_MENU: &[(&str, &str, TrayKind)] = &[
     ("quit", "Quit", TrayKind::Action(TrayAction::Quit)),
 ];
 
-fn tray_menu(recording: bool) -> Vec<TrayItem> {
-    let autostart = AUTOSTART.enabled();
+fn tray_menu(recording: bool, startup: Startup) -> Vec<TrayItem> {
     TRAY_MENU
         .iter()
         .map(|&(id, label, kind)| match kind {
@@ -119,7 +119,7 @@ fn tray_menu(recording: bool) -> Vec<TrayItem> {
                 TrayItem::action(id, "Stop recording")
             }
             TrayKind::Action(_) => TrayItem::action(id, label),
-            TrayKind::Check(_) => TrayItem::check(id, label, autostart),
+            TrayKind::Check(_) => TrayItem::check(id, label, startup.enabled()),
             TrayKind::Separator => TrayItem::Separator,
         })
         .collect()
@@ -258,6 +258,12 @@ fn main() {
     };
 
     let _logger = log::start();
+    let packaged = package::has_identity().inspect_err(|error| {
+        crate::log::log!("Aperture could not check its package identity: {error}");
+    });
+    if instance.is_some() && matches!(packaged, Ok(true)) {
+        package::request_borderless_access();
+    }
     if let Launch::Handoff { pid, .. } = launch {
         crate::log::log!("Aperture took over from {pid}");
     }
@@ -401,6 +407,22 @@ fn main() {
 
         app = app.init(move || state);
         handle.update(move |state, tx| {
+            let toggle = packaged.ok().and_then(|packaged| {
+                let app = startup.clone();
+                autostart::watch(packaged, move |value| {
+                    app.update(move |state, _| {
+                        let mut desktop = state.borrow_mut();
+                        desktop.startup = value;
+                        desktop.update_tray_menu();
+                    });
+                })
+                .inspect_err(|error| {
+                    crate::log::log!(
+                        "Aperture could not start the Start with Windows worker: {error}"
+                    );
+                })
+                .ok()
+            });
             let tooltip = {
                 let mut desktop = state.borrow_mut();
                 desktop.bind_saved_hotkeys();
@@ -408,7 +430,7 @@ fn main() {
             };
             let spec = TraySpec::new("app.aperture", "Aperture", tray_icon())
                 .tooltip(tooltip)
-                .menu(tray_menu(false));
+                .menu(tray_menu(false, state.borrow().startup));
             match Tray::new(spec, move |event| match tray_action(event) {
                 Some(TrayAction::Capture) => startup.update(hotkey::capture),
                 Some(TrayAction::OpenFolder) => startup.update(|_, tx| {
@@ -422,12 +444,14 @@ fn main() {
                     settings_window.update(settings::Settings::sync);
                     settings_window.open();
                 }
-                Some(TrayAction::ToggleAutostart) => startup.update(|state, _| {
-                    if let Err(error) = AUTOSTART.set(!AUTOSTART.enabled()) {
-                        crate::log::log!("Aperture could not change Start with Windows: {error}");
+                Some(TrayAction::ToggleAutostart) => {
+                    if toggle
+                        .as_ref()
+                        .is_none_or(|toggle| toggle.send(()).is_err())
+                    {
+                        crate::log::log!("Aperture Start with Windows is unavailable");
                     }
-                    state.borrow().update_tray_menu();
-                }),
+                }
                 Some(TrayAction::Quit) => startup.quit(),
                 None => {}
             }) {

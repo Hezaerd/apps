@@ -6,7 +6,9 @@ Aperture follows display changes automatically.
 
 ## Install it
 
-Download and run `aperture-<version>-setup.exe` from the [Releases page](https://github.com/Hezaerd/aperture/releases). Setup installs Aperture for your Windows account without an administrator prompt.
+Install **Aperture Screenshot** from the Microsoft Store. The Store build requires Windows 11 version 24H2 or later and comes as an x64 package.
+
+If you installed Aperture with the old installer, uninstall it before switching to the Store build. For portable use, download `aperture-<version>.exe` from the [Releases page](https://github.com/Hezaerd/aperture/releases).
 
 To remove Aperture, uninstall it from **Settings > Apps**.
 
@@ -33,15 +35,25 @@ Click **Stop**, press either capture hotkey, or click the tray icon to finish re
 
 Aperture saves PNGs, GIFs, and MP4s in the `Aperture` subfolder of your Windows Pictures folder. It copies completed recordings to the clipboard as files. Click the **Saved** or recording **Copied** notice to select the file in Explorer.
 
-If capture, copy, save, or recording fails, Aperture shows a short notice. Press a capture hotkey to dismiss a notice and start another capture. For details, open `%LOCALAPPDATA%\Aperture\aperture.log`. At startup, Aperture moves logs larger than 1 MiB to `aperture.old.log`, replacing the previous backup.
+If capture, copy, save, or recording fails, Aperture shows a short notice. Press a capture hotkey to dismiss a notice and start another capture. Open the log for details.
 
-Right-click the tray icon and choose **Open screenshots folder** to find your saved captures. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
+- Store build log on a clean install is at `%LOCALAPPDATA%\Packages\Hezaerd.ApertureScreenshot_s4cv0v618cbgy\LocalCache\Local\Aperture\aperture.log`.
+- Portable build log is at `%LOCALAPPDATA%\Aperture\aperture.log`.
 
-Run `aperture.exe --quit` to close a running Aperture.
+At startup, Aperture moves logs larger than 1 MiB to `aperture.old.log`, replacing the previous backup.
+
+Right-click the tray icon and choose **Open screenshots folder** to find your saved captures. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. If Windows controls startup for the Store build, the tray item opens **Settings > Apps > Startup**. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
+
+Run `aperture.exe --quit` to close the Store build. For the portable build, pass `--quit` to the exe you downloaded.
 
 ## Change the hotkeys
 
-Right-click the tray icon and choose **Settings**. Aperture holds two hotkeys at once, `Print Screen` and `Ctrl+Shift+S` by default. To change one, click its box and press the new keys. Press `Escape` to cancel, or `Backspace` to remove the hotkey. The button beside each box puts its default back. Aperture saves your hotkeys in `%APPDATA%\Aperture\prefs.json`.
+Right-click the tray icon and choose **Settings**. Aperture holds two hotkeys at once, `Print Screen` and `Ctrl+Shift+S` by default. To change one, click its box and press the new keys. Press `Escape` to cancel, or `Backspace` to remove the hotkey. The button beside each box puts its default back.
+
+- Store build preferences on a clean install are at `%LOCALAPPDATA%\Packages\Hezaerd.ApertureScreenshot_s4cv0v618cbgy\LocalCache\Roaming\Aperture\prefs.json`.
+- Portable build preferences are at `%APPDATA%\Aperture\prefs.json`.
+
+Windows can reuse existing files from the portable paths when you switch to the Store build.
 
 A hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or a function key. Aperture reserves the picker shortcuts listed above.
 
@@ -69,22 +81,34 @@ The release binary is `target/release/aperture.exe`.
 
 ## Release it
 
-Bump `version` in `Cargo.toml`. Run `cargo build --release` to update `Cargo.lock`, then commit both files. Replace `<version>` with the new version and push the tag.
+Bump `version` in `Cargo.toml`. Use a numeric `x.y.z` version with a nonzero major version. Run `cargo build --release` to update `Cargo.lock`, then commit both files. Replace `<version>` with the new version and push the tag.
 
 ```powershell
 git tag v<version>
 git push origin v<version>
 ```
 
-GitHub Actions publishes the installer and the portable exe to the release.
+GitHub Actions publishes the portable exe and an unsigned `aperture-<version>-x64.msix` to the release. Upload the MSIX to Partner Center for **Aperture Screenshot**. The Microsoft Store signs the package.
 
-To build the installer locally, install Inno Setup 6 and add its folder to your PATH. Run `cargo build --release`, then run the compiler from the repository root.
+To build the MSIX locally, install the Windows SDK with the packaging tools and use the x64 MSVC Rust toolchain. Run these commands from the repository root.
 
 ```powershell
-iscc installer\aperture.iss
+cargo build --release
+.\scripts\package-msix.ps1
 ```
 
-The installer is `dist/aperture-<version>-setup.exe`.
+The MSIX is `dist/aperture-<version>-x64.msix`.
+
+To test the package locally, enable Windows Developer Mode. Local registration requires the x64 `Microsoft.VCLibs.140.00.UWPDesktop` framework, version `14.0.27323.0` or later. The Store installs that dependency for Store users.
+
+Run these commands in Windows PowerShell after building the exe.
+
+```powershell
+.\scripts\package-msix.ps1 -StageOnly
+Add-AppxPackage -Register (Resolve-Path .\dist\msix-layout\AppxManifest.xml)
+```
+
+To regenerate the package logos with resvg, run `uv run scripts/generate-msix-logos.py`. The packaging script uses the checked-in PNGs.
 
 ## Check it on the desktop
 
