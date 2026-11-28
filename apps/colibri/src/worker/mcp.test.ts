@@ -34,7 +34,7 @@ test('initialize negotiates a supported version or the newest version', async ()
 
 test('list exposes each tool with a JSON object schema and its read-only hint', async () => {
   const { result } = await (await dispatchMcp(rpc('tools/list', {}, 2), neverCall)).json();
-  assert.equal(result.tools.length, 8);
+  assert.equal(result.tools.length, 10);
   assert.ok(result.tools.every((tool) => tool.inputSchema.type === 'object'));
   const day = result.tools.find((tool) => tool.name === 'get_day');
   assert.equal(day.annotations.readOnlyHint, true);
@@ -42,6 +42,12 @@ test('list exposes each tool with a JSON object schema and its read-only hint', 
   const complete = result.tools.find((tool) => tool.name === 'complete_chore');
   assert.equal(complete.annotations.readOnlyHint, false);
   assert.deepEqual(complete.inputSchema.required, ['key']);
+  const create = result.tools.find((tool) => tool.name === 'create_chore');
+  assert.equal(create.annotations.readOnlyHint, false);
+  assert.deepEqual(create.inputSchema.required, ['title', 'schedule']);
+  const update = result.tools.find((tool) => tool.name === 'update_chore');
+  assert.equal(update.annotations.readOnlyHint, false);
+  assert.deepEqual(update.inputSchema.required, ['id']);
 });
 
 test('dispatch distinguishes notifications, bad request parameters and tool failures', async () => {

@@ -211,7 +211,7 @@ async function main() {
   const notification = await rpc(access, 'notifications/initialized', {}, 202);
   assert.equal(notification.body, '');
   const { body: listed } = await rpc(access, 'tools/list', {});
-  assert.equal(listed.result.tools.length, 8);
+  assert.equal(listed.result.tools.length, 10);
   const household = await tool(access, 'get_household');
   assert.equal(household.name, 'Maison A');
   assert.deepEqual(household.members, [{ id: a.id, name: 'Aline', isMe: true }]);
@@ -260,6 +260,34 @@ async function main() {
   assert.equal((await tool(access, 'get_day')).occurrences[0].doneBy, 'Aline');
   assert.match((await tool(access, 'nudge', { key: occurrence.key }, true)).error, /^done:/);
   console.log('✓ Agent grocery and completion writes arrive on the live member sync socket');
+
+  const created = await tool(access, 'create_chore', {
+    title: 'Nettoyage des sols',
+    schedule: { kind: 'free', every: 1 },
+  });
+  const createdUpdate = await syncA.next('live agent chore');
+  assert.equal(createdUpdate.rows[0].c, 'chores');
+  assert.equal(createdUpdate.rows[0].k, created.chore.id);
+  assert.deepEqual(createdUpdate.rows[0].v.schedule, { kind: 'free', every: 1 });
+  assert.deepEqual(createdUpdate.rows[0].v.rotation, [a.id]);
+  const edited = await tool(access, 'update_chore', {
+    id: created.chore.id,
+    schedule: { kind: 'days', days: [6], every: 2 },
+  });
+  assert.deepEqual(edited.chore.schedule, { kind: 'days', days: [6], every: 2 });
+  assert.equal((await syncA.next('live agent chore edit')).rows[0].v.schedule.every, 2);
+  await tool(access, 'update_chore', { id: created.chore.id, archived: true });
+  assert.equal((await syncA.next('live agent chore archive')).rows[0].v.archived, true);
+  assert.deepEqual(
+    (await tool(access, 'list_chores')).chores.map(({ id }) => id),
+    ['chore-a'],
+  );
+  assert.match(
+    (await tool(access, 'create_chore', { title: 'X', schedule: { kind: 'free', every: 0 } }, true))
+      .error,
+    /schedule/,
+  );
+  console.log('✓ Agent creates, edits and archives chores on the live member sync socket');
 
   const refresh = {
     grant_type: 'refresh_token',

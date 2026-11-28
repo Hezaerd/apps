@@ -1,12 +1,28 @@
 import { z } from 'zod';
 
+import { DEFAULT_EMOJI } from '../shared/emoji.ts';
 import { groceryId, guessAisle } from '../shared/groceries.ts';
 import { freeDueDate, occurrenceAt, occurrenceState, occurrencesOn } from '../shared/plan.ts';
 import type { SyncRow } from '../shared/protocol.ts';
-import { grocerySchema, isoDateSchema, occurrenceKeySchema } from '../shared/records.ts';
-import type { Grocery, MemberId, OccurrenceKey } from '../shared/records.ts';
+import {
+  choreSchema,
+  clockSchema,
+  grocerySchema,
+  isoDateSchema,
+  memberIdSchema,
+  occurrenceKeySchema,
+  scheduleSchema,
+} from '../shared/records.ts';
+import type {
+  Chore,
+  Grocery,
+  IsoDate,
+  Member,
+  MemberId,
+  OccurrenceKey,
+} from '../shared/records.ts';
 import { dayIn } from '../shared/reminders.ts';
-import { occurrenceKey as keyOf } from '../shared/rotation.ts';
+import { occurrenceKey as keyOf, scheduleStart } from '../shared/rotation.ts';
 import type { AgentSnapshot } from './home.ts';
 
 interface ToolContext {
@@ -24,6 +40,21 @@ interface ToolResult {
 
 export class ToolError extends Error {}
 
+function parseToolValue<Schema extends z.ZodType>(
+  schema: Schema,
+  value: unknown,
+): z.output<Schema> {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new ToolError(
+      parsed.error.issues
+        .map(({ path, message }) => (path.length ? `${path.join('.')}: ${message}` : message))
+        .join('; '),
+    );
+  }
+  return parsed.data;
+}
+
 function tool<Input extends z.ZodType>(
   description: string,
   input: Input,
@@ -35,15 +66,7 @@ function tool<Input extends z.ZodType>(
     input,
     readOnly,
     run(ctx: ToolContext, args: unknown): ToolResult {
-      const parsed = input.safeParse(args);
-      if (!parsed.success) {
-        throw new ToolError(
-          parsed.error.issues
-            .map(({ path, message }) => (path.length ? `${path.join('.')}: ${message}` : message))
-            .join('; '),
-        );
-      }
-      return run(ctx, parsed.data);
+      return run(ctx, parseToolValue(input, args));
     },
   };
 }
@@ -53,6 +76,71 @@ const keyInput = z.string().min(1).describe('Occurrence key returned by get_day.
 const memberName = (snapshot: AgentSnapshot, id: MemberId | null) =>
   snapshot.household.members.find((member) => member.id === id)?.name ?? null;
 const groceryWrite = (grocery: Grocery) => ({ c: 'groceries', k: grocery.id, v: grocery });
+
+const createChoreInput = z.strictObject({
+  title: z.string().trim().min(1),
+  emoji: z.string().min(1).optional(),
+  schedule: scheduleSchema,
+  times: z.array(clockSchema.nullable()).optional(),
+  rotation: z.array(memberIdSchema).optional(),
+  turns: z.enum(['each', 'week']).optional(),
+  remind: z.boolean().optional(),
+});
+const updateChoreInput = createChoreInput.partial().extend({
+  id: z.string(),
+  archived: z.boolean().optional(),
+});
+const scheduleHelp =
+  'Use {kind:"free", every:1} for a weekly chore with no fixed day. Only fixed days (Sunday 0 through Saturday 6) allow multiple times.';
+
+function buildChore(
+  existing: Chore | undefined,
+  input: z.output<typeof createChoreInput> & { id: string; archived?: boolean },
+  today: IsoDate,
+  members: readonly Member[],
+): Chore {
+  const { id, schedule } = input;
+  const memberIds = new Set(members.map((member) => member.id));
+  const rotation = input.rotation ?? existing?.rotation ?? [...memberIds];
+  const seen = new Set<MemberId>();
+  for (const memberId of rotation) {
+    if (!memberIds.has(memberId)) throw new ToolError(`Unknown rotation member: ${memberId}.`);
+    if (seen.has(memberId)) throw new ToolError(`Duplicate rotation member: ${memberId}.`);
+    seen.add(memberId);
+  }
+
+  const savedTimes = existing?.times ?? [null];
+  const times = input.times ?? (schedule.kind === 'free' ? savedTimes.slice(0, 1) : savedTimes);
+  const turns = input.turns ?? existing?.turns ?? 'each';
+  return parseToolValue(choreSchema, {
+    id,
+    title: input.title,
+    emoji: input.emoji ?? existing?.emoji ?? DEFAULT_EMOJI,
+    schedule,
+    start: scheduleStart(existing, schedule, today),
+    turns: schedule.kind === 'days' && rotation.length > 1 ? turns : 'each',
+    rotation,
+    times,
+    remind: input.remind ?? existing?.remind ?? false,
+    archived: input.archived ?? existing?.archived ?? false,
+  });
+}
+
+function choreView(snapshot: AgentSnapshot, chore: Chore) {
+  const { id, title, emoji, schedule, times, turns, rotation } = chore;
+  const due =
+    schedule.kind === 'free' ? freeDueDate(chore, snapshot.household.completions.values()) : null;
+  return {
+    id,
+    title,
+    emoji,
+    schedule,
+    times,
+    turns,
+    rotation: rotation.map((memberId) => memberName(snapshot, memberId)),
+    due: due ? { date: due, key: keyOf(id, due) } : null,
+  };
+}
 
 function occurrenceKey(raw: string): OccurrenceKey {
   const key = occurrenceKeySchema.safeParse(raw);
@@ -110,25 +198,48 @@ export const mcpTools = {
       data: {
         chores: snapshot.household.chores
           .filter(({ archived }) => !archived)
-          .map((chore) => {
-            const { id, title, emoji, schedule, times, turns, rotation } = chore;
-            const due =
-              schedule.kind === 'free'
-                ? freeDueDate(chore, snapshot.household.completions.values())
-                : undefined;
-            return {
-              id,
-              title,
-              emoji,
-              schedule,
-              times,
-              turns,
-              rotation: rotation.map((memberId) => memberName(snapshot, memberId)),
-              due: due ? { date: due, key: keyOf(id, due) } : null,
-            };
-          }),
+          .map((chore) => choreView(snapshot, chore)),
       },
     }),
+  ),
+  create_chore: tool(
+    `Create a chore. ${scheduleHelp} Omit rotation to rotate with everyone, use member IDs from get_household in turn order, or pass [] for anyone.`,
+    createChoreInput,
+    false,
+    ({ snapshot, now }, input) => {
+      const chore = buildChore(
+        undefined,
+        { ...input, id: crypto.randomUUID() },
+        dayIn(now, snapshot.timeZone),
+        snapshot.household.members,
+      );
+      return {
+        data: { chore: choreView(snapshot, chore) },
+        writes: [{ c: 'chores', k: chore.id, v: chore }],
+      };
+    },
+  ),
+  update_chore: tool(
+    `Edit or archive a chore by ID from list_chores. Omitted fields keep their values. A new schedule replaces the whole schedule. ${scheduleHelp} Use member IDs from get_household in turn order or [] for anyone.`,
+    updateChoreInput,
+    false,
+    ({ snapshot, now }, input) => {
+      const existing = snapshot.household.chores.find((chore) => chore.id === input.id);
+      if (!existing) throw new ToolError('Unknown chore.');
+      const chore = buildChore(
+        existing,
+        {
+          ...input,
+          title: input.title ?? existing.title,
+          schedule: input.schedule ?? existing.schedule,
+        },
+        dayIn(now, snapshot.timeZone),
+        snapshot.household.members,
+      );
+      const data = { chore: choreView(snapshot, chore) };
+      if (JSON.stringify(chore) === JSON.stringify(existing)) return { data };
+      return { data, writes: [{ c: 'chores', k: chore.id, v: chore }] };
+    },
   ),
   complete_chore: tool(
     'Mark a chore occurrence done as you, or untick it with done=false.',

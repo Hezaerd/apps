@@ -53,7 +53,7 @@ export const clockSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 export type Clock = z.infer<typeof clockSchema>;
 
 const every = z.int().min(1).max(12);
-const scheduleSchema = z.discriminatedUnion('kind', [
+export const scheduleSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('days'),
     days: z

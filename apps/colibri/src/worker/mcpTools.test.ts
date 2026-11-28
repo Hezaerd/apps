@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { DEFAULT_EMOJI } from '../shared/emoji.ts';
 import { byKey } from '../shared/plan.ts';
 import {
   choreSchema,
@@ -9,7 +10,7 @@ import {
   overrideSchema,
 } from '../shared/records.ts';
 import type { Grocery } from '../shared/records.ts';
-import { mcpTools } from './mcpTools.ts';
+import { mcpTools, ToolError } from './mcpTools.ts';
 
 const me = memberIdSchema.parse('moi');
 const other = memberIdSchema.parse('laura');
@@ -116,6 +117,100 @@ test('household and day use the household zone, swaps and completion authors', (
       due: null,
     },
   ]);
+});
+
+test('create_chore saves a weekly chore without fixed days and rotates everyone by default', () => {
+  const { data, writes } = mcpTools.create_chore.run(ctx, {
+    title: 'Nettoyage des sols',
+    schedule: { kind: 'free', every: 1 },
+  });
+  const created = choreSchema.parse(writes?.[0]?.v);
+  assert.match(created.id, /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/);
+  assert.deepEqual(writes, [{ c: 'chores', k: created.id, v: created }]);
+  assert.deepEqual(created, {
+    id: created.id,
+    title: 'Nettoyage des sols',
+    emoji: DEFAULT_EMOJI,
+    schedule: { kind: 'free', every: 1 },
+    start: '2026-11-17',
+    rotation: [me, other],
+    times: [null],
+    turns: 'each',
+    remind: false,
+    archived: false,
+  });
+  assert.deepEqual(data.chore, {
+    id: created.id,
+    title: created.title,
+    emoji: DEFAULT_EMOJI,
+    schedule: created.schedule,
+    rotation: ['Moi', 'Laura'],
+    times: [null],
+    turns: 'each',
+    due: { date: '2026-11-17', key: `${created.id}:2026-11-17` },
+  });
+});
+
+test('create_chore rejects unknown or duplicate rotation IDs and multiple times on a free schedule', () => {
+  const input = { title: 'Nettoyage des sols', schedule: { kind: 'free', every: 1 } };
+  assert.throws(() => mcpTools.create_chore.run(ctx, { ...input, rotation: ['unknown'] }), {
+    constructor: ToolError,
+    message: /unknown/,
+  });
+  assert.throws(() => mcpTools.create_chore.run(ctx, { ...input, rotation: [me, me] }), {
+    constructor: ToolError,
+    message: /Duplicate rotation member/,
+  });
+  assert.throws(() => mcpTools.create_chore.run(ctx, { ...input, times: ['08:00', '19:00'] }), {
+    constructor: ToolError,
+    message: /^times: /,
+  });
+});
+
+test('update_chore trims a new title and preserves omitted fields', () => {
+  const { data, writes } = mcpTools.update_chore.run(ctx, {
+    id: chore.id,
+    title: '  Dresser la table  ',
+  });
+  assert.deepEqual(writes, [
+    { c: 'chores', k: chore.id, v: { ...chore, title: 'Dresser la table' } },
+  ]);
+  assert.equal((data.chore as { title: string }).title, 'Dresser la table');
+});
+
+test('update_chore moves the start of a new two-week schedule to the next fixed day', () => {
+  const schedule = { kind: 'days', days: [5], every: 2 };
+  assert.deepEqual(mcpTools.update_chore.run(ctx, { id: chore.id, schedule }).writes, [
+    { c: 'chores', k: chore.id, v: { ...chore, schedule, start: '2026-11-20' } },
+  ]);
+});
+
+test('update_chore keeps the first saved time when switching to a free schedule', () => {
+  const schedule = { kind: 'free', every: 1 };
+  assert.deepEqual(mcpTools.update_chore.run(ctx, { id: chore.id, schedule }).writes, [
+    { c: 'chores', k: chore.id, v: { ...chore, schedule, times: ['08:00'], turns: 'each' } },
+  ]);
+});
+
+test('update_chore archives and restores chores', () => {
+  assert.deepEqual(mcpTools.update_chore.run(ctx, { id: chore.id, archived: true }).writes, [
+    { c: 'chores', k: chore.id, v: { ...chore, archived: true } },
+  ]);
+  assert.deepEqual(mcpTools.update_chore.run(ctx, { id: 'archive', archived: false }).writes, [
+    { c: 'chores', k: 'archive', v: { ...chore, id: 'archive' } },
+  ]);
+});
+
+test('update_chore skips unchanged writes and rejects unknown chores', () => {
+  assert.equal(mcpTools.update_chore.run(ctx, { id: chore.id }).writes, undefined);
+  assert.equal(
+    mcpTools.update_chore.run(ctx, { id: chore.id, schedule: chore.schedule }).writes,
+    undefined,
+  );
+  assert.throws(() => mcpTools.update_chore.run(ctx, { id: 'unknown' }), {
+    constructor: ToolError,
+    message: 'Unknown chore.',
+  });
 });
 
 test('completion writes act as the member and verify the occurrence key', () => {
