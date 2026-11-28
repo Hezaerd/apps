@@ -57,3 +57,30 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+
+  store:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && vars.STORE_PUBLISH == 'true'
+    runs-on: windows-latest
+    environment: microsoft-store
+    env:
+      STORE_PRODUCT_ID: 9PGSC4JFQMQS
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aperture-windows
+          path: dist/
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+      - name: Sign in to Partner Center
+        env:
+          TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+        run: msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
+      - name: Submit the package for certification
+        run: |
+          $package = Get-Item -Path 'dist/*.msix'
+          if (@($package).Count -ne 1) { throw "Expected one MSIX in dist, found $(@($package).Count)." }
+          msstore publish $package.FullName -id $env:STORE_PRODUCT_ID
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

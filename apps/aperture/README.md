@@ -92,7 +92,9 @@ git tag v<version>
 git push origin v<version>
 ```
 
-GitHub Actions publishes the portable exe and an unsigned `aperture-<version>-x64.msix` to the release. Upload the MSIX to Partner Center for **Aperture Screenshot**. The Microsoft Store signs the package.
+GitHub Actions publishes the portable exe and an unsigned `aperture-<version>-x64.msix` to the release. The Microsoft Store signs the package.
+
+The first Store submission is manual. Upload the MSIX to Partner Center for **Aperture Screenshot**. After that submission is published, the `store` job can submit each tagged build for certification. It runs when the repository variable `STORE_PUBLISH` is `true` and needs the secrets `PARTNER_CENTER_TENANT_ID`, `PARTNER_CENTER_SELLER_ID`, `PARTNER_CENTER_CLIENT_ID`, and `PARTNER_CENTER_CLIENT_SECRET`. They come from a Microsoft Entra application that has the Manager role in Partner Center.
 
 To build the MSIX locally, install the Windows SDK with the packaging tools and use the x64 MSVC Rust toolchain. Run these commands from the repository root.
 
