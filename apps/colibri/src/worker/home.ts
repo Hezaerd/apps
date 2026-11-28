@@ -48,6 +48,13 @@ export type PushDevice = Pick<typeof devices.$inferSelect, 'endpoint' | 'p256dh'
 
 export type NudgeResult = { ok: true; nudge: Nudge } | ({ ok: false } & NudgeRefusal);
 
+export interface AgentSnapshot {
+  household: ReminderHousehold;
+  groceries: Grocery[];
+  claims: Claim[];
+  timeZone: string;
+}
+
 const ALARM_CHANGES = new Set<string>([
   'members',
   'chores',
@@ -272,6 +279,43 @@ export class Home extends DurableObject<Env> {
   }
 
   private acceptPush(sender: WebSocket, memberId: MemberId, id: number, incoming: SyncRow[]): void {
+    const { accepted, refused, newer } = this.writeRows(memberId, incoming, sender);
+    const first = accepted[0];
+    const last = accepted.at(-1);
+    this.send(sender, {
+      t: 'ack',
+      id,
+      range: first && last ? { from: first.s, to: last.s } : null,
+      newer: [...refused, ...newer],
+    });
+  }
+
+  writeAs(
+    memberId: MemberId,
+    writes: Omit<SyncRow, 'u'>[],
+  ): {
+    accepted: ServerRow[];
+    refused: ServerRow[];
+  } {
+    const now = Date.now();
+    const incoming = writes.map((row) => ({
+      ...row,
+      u: Math.max(now, (this.storedRow(row.c, row.k)?.u ?? 0) + 1),
+    }));
+    const { accepted, refused } = this.writeRows(memberId, incoming, null);
+    return { accepted, refused };
+  }
+
+  snapshot(): AgentSnapshot {
+    return {
+      household: this.household(),
+      groceries: this.live<Grocery>('groceries'),
+      claims: this.live<Claim>('claims'),
+      timeZone: this.timeZone(),
+    };
+  }
+
+  private writeRows(memberId: MemberId, incoming: SyncRow[], sender: WebSocket | null) {
     const allowed: SyncRow[] = [];
     const refused: ServerRow[] = [];
     for (const row of incoming) {
@@ -315,14 +359,7 @@ export class Home extends DurableObject<Env> {
       this.ctx.waitUntil(this.deliverPushes(NOTIFIERS.flatMap((notify) => notify(change))));
     }
 
-    const first = accepted[0];
-    const last = accepted.at(-1);
-    this.send(sender, {
-      t: 'ack',
-      id,
-      range: first && last ? { from: first.s, to: last.s } : null,
-      newer: [...refused, ...newer],
-    });
+    return { accepted, refused, newer };
   }
 
   private async deliverPushes(deliveries: readonly Delivery[]): Promise<void> {
@@ -512,7 +549,7 @@ export class Home extends DurableObject<Env> {
   /**
    * The one write path, for device pushes and server writes alike. Last write wins by `u`;
    * every accepted row gets the next seq and goes live to every caught-up socket except
-   * `sender`, which gets an ack instead. `sender` and `by` are null for a write made on the server.
+   * `sender`, which gets an ack instead. `by` is null for writes without a member.
    */
   private commit(
     incoming: SyncRow[],
@@ -531,7 +568,7 @@ export class Home extends DurableObject<Env> {
       const now = Date.now();
       const latest = now + MAX_CLOCK_LEAD_MS;
       for (const { u: pushed, ...row } of incoming) {
-        const u = Math.min(pushed, latest);
+        const u = sender ? Math.min(pushed, latest) : pushed;
         const stored = tx
           .select(wireColumns)
           .from(rows)

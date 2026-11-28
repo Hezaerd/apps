@@ -578,6 +578,51 @@ test('a grocery digest due in quiet hours waits until 07:00 in the household zon
   ]);
 });
 
+test('agent writes beat a future device timestamp and reach caught-up sockets', async (t) => {
+  const now = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, now);
+  await h.sync(laura, [{ ...grocery(milk), u: now + minute }]);
+  h.live.length = 0;
+
+  const moved = { ...milk, status: 'cart' as const, by: leo };
+  const { accepted, refused } = h.home.writeAs(leo, [grocery(moved)]);
+  assert.deepEqual(refused, []);
+  assert.equal(accepted[0]?.u, now + minute + 1);
+  assert.deepEqual(h.home.snapshot().groceries, [moved]);
+  assert.deepEqual(h.live, [{ t: 'rows', rows: accepted, cursor: accepted[0]?.s, more: false }]);
+  await h.settle();
+});
+
+test('agent writes refuse a forged completion author', async (t) => {
+  const now = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, now);
+  h.live.length = 0;
+  const { accepted, refused } = h.home.writeAs(jules, [
+    { c: 'completions', k: today, v: { key: today, by: laura, at: now } },
+  ]);
+  assert.deepEqual(accepted, []);
+  assert.deepEqual(refused, [{ c: 'completions', k: today, v: null, u: now, s: 0 }]);
+  assert.deepEqual(h.live, []);
+});
+
+test('an agent completion notifies the assignee once', async (t) => {
+  const now = Date.parse('2026-11-16T22:00:00Z');
+  const h = await household(t, now);
+  await h.sync(jules, [{ c: 'overrides', k: today, v: { key: today, assignee: leo, by: jules } }]);
+  await h.subscribe(leo, 'https://push.test/leo-phone');
+  await h.subscribe(jules, 'https://push.test/jules-phone');
+  const write = { c: 'completions', k: today, v: { key: today, by: jules, at: now } };
+  h.home.writeAs(jules, [write]);
+  h.home.writeAs(jules, [write]);
+  await h.settle();
+  assert.deepEqual(h.received, [
+    {
+      endpoint: 'https://push.test/leo-phone',
+      payload: { ...tablePayload, body: "Jules l'a fait à ta place" },
+    },
+  ]);
+});
+
 test('the alarm sends a reminder and a digest due together before the next digest', async (t) => {
   const h = await household(t, reminderAt - 7 * minute);
   const endpoint = 'https://push.test/laura-phone';
