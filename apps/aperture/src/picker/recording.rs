@@ -49,10 +49,10 @@ impl Region {
 impl Desktop {
     pub(crate) fn update_tray_menu(&self) {
         if let Some(tray) = &self.tray {
-            tray.set_menu(crate::tray_menu(
-                matches!(self.session, Session::Recording { .. }),
-                self.startup,
-            ));
+            tray.set_menu(crate::tray_menu(matches!(
+                self.session,
+                Session::Recording { .. }
+            )));
         }
     }
 

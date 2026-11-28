@@ -16,7 +16,9 @@ To remove Aperture, uninstall it from **Settings > Apps**.
 
 Press `Print Screen` or `Ctrl+Shift+S`, or click the tray icon. Point at a window to preview it, then click or press `Space` to select it. Click the bare desktop to select the whole display, or drag to select a custom region. Press `Enter` to copy, or choose **GIF** or **Video** first to record.
 
-| Keys | Action |
+The table lists the picker defaults. Change the bindings in **Settings > Shortcuts**. The arrow keys for moving and resizing are fixed.
+
+| Default keys | Action |
 | --- | --- |
 | `S`, `G`, `V` | Switch to Screenshot, GIF, or Video |
 | `Tab`, `Shift+Tab` | Cycle modes forward or backward |
@@ -42,22 +44,24 @@ If capture, copy, save, or recording fails, Aperture shows a short notice. Press
 
 At startup, Aperture moves logs larger than 1 MiB to `aperture.old.log`, replacing the previous backup.
 
-Right-click the tray icon and choose **Open screenshots folder** to find your saved captures. Select **Start with Windows** to have Aperture launch when you sign in, or select it again to turn it off. If Windows controls startup for the Store build, the tray item opens **Settings > Apps > Startup**. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
+Right-click the tray icon and choose **Open screenshots folder** to find your saved captures. In **Settings > General**, turn on **Start with Windows** to open Aperture in the tray when you sign in. If Windows controls startup for the Store build, the switch opens **Windows Settings > Apps > Startup**. Choose **Quit** to exit Aperture. Aperture allows one instance per Windows session.
 
 Run `aperture.exe --quit` to close the Store build. For the portable build, pass `--quit` to the exe you downloaded.
 
-## Change the hotkeys
+## Change shortcuts and tools
 
-Right-click the tray icon and choose **Settings**. Aperture holds two hotkeys at once, `Print Screen` and `Ctrl+Shift+S` by default. To change one, click its box and press the new keys. Press `Escape` to cancel, or `Backspace` to remove the hotkey. The button beside each box puts its default back.
+Open **Shortcuts** in Settings. The **Capture** row sets the two keys that work anywhere, `Print Screen` and `Ctrl+Shift+S` by default. Each row has a primary and secondary binding. Click a box and press the new keys. Press `Escape` or click away to cancel. Press `Backspace` to clear the binding. The reset button restores both defaults.
 
 - Store build preferences on a clean install are at `%LOCALAPPDATA%\Packages\Hezaerd.ApertureScreenshot_s4cv0v618cbgy\LocalCache\Roaming\Aperture\prefs.json`.
 - Portable build preferences are at `%APPDATA%\Aperture\prefs.json`.
 
 Windows can reuse existing files from the portable paths when you switch to the Store build.
 
-A hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or a function key. Aperture reserves the picker shortcuts listed above.
+A capture hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Screen` or a function key. Capture hotkeys, picker shortcuts, and the fixed arrow keys each need a unique chord. Disabled tools keep their shortcuts reserved.
 
-If another app owns a hotkey, Aperture can't use it, and **Settings** shows why under that hotkey's box. To let Aperture use `Print Screen`, turn off **Use the Print screen key to open screen capture** in Windows **Settings > Accessibility > Keyboard**, then click **Use Print Screen** in Aperture's **Settings**.
+If another app owns a hotkey, Aperture can't use it, and **Settings** shows why under that hotkey's box. To let Aperture use `Print Screen`, turn off **Use the Print screen key to open screen capture** in Windows **Settings > Accessibility > Keyboard**, then record `Print Screen` again in the **Capture** row.
+
+In **Settings > Tools**, turn off GIF, Video, or individual annotation tools. The picker uses those choices the next time you start a capture. Screenshot mode is always on.
 
 ## Change recording settings
 
@@ -66,7 +70,7 @@ Right-click the tray icon and choose **Settings**. Under **Recording**, set the 
 - **GIF** supports 10, 15, or 30 fps and a limit of 30 seconds, 1 minute, or 5 minutes. The defaults are 15 fps and 1 minute.
 - **Video** supports 30 or 60 fps and a limit of 5, 15, or 60 minutes. The defaults are 30 fps and 15 minutes.
 
-**Show the cursor** applies to both formats and is on by default. Changes apply the next time you start recording.
+**Show the cursor** is on by default for each format. Set it separately for GIF and Video. Changes apply the next time you start recording.
 
 ## Build it
 

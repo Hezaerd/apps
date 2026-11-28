@@ -3,6 +3,7 @@
 mod annotate;
 mod autostart;
 mod display;
+mod features;
 mod hotkey;
 mod io;
 mod log;
@@ -17,7 +18,6 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::Command;
 use std::ptr::null;
 
-use autostart::Startup;
 use picker::{Picker, State, Surface};
 use rune::{
     App, AppSpec, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayInput, OverlayLevel,
@@ -79,48 +79,28 @@ enum TrayAction {
     Capture,
     OpenFolder,
     Settings,
-    ToggleAutostart,
     Quit,
 }
 
-#[derive(Clone, Copy)]
-enum TrayKind {
-    Action(TrayAction),
-    Check(TrayAction),
-    Separator,
-}
-
-const TRAY_MENU: &[(&str, &str, TrayKind)] = &[
-    ("capture", "Capture", TrayKind::Action(TrayAction::Capture)),
+const TRAY_MENU: &[(&str, &str, Option<TrayAction>)] = &[
+    ("capture", "Capture", Some(TrayAction::Capture)),
     (
         "open-folder",
         "Open screenshots folder",
-        TrayKind::Action(TrayAction::OpenFolder),
+        Some(TrayAction::OpenFolder),
     ),
-    (
-        "autostart",
-        "Start with Windows",
-        TrayKind::Check(TrayAction::ToggleAutostart),
-    ),
-    (
-        "settings",
-        "Settings",
-        TrayKind::Action(TrayAction::Settings),
-    ),
-    ("", "", TrayKind::Separator),
-    ("quit", "Quit", TrayKind::Action(TrayAction::Quit)),
+    ("settings", "Settings", Some(TrayAction::Settings)),
+    ("", "", None),
+    ("quit", "Quit", Some(TrayAction::Quit)),
 ];
 
-fn tray_menu(recording: bool, startup: Startup) -> Vec<TrayItem> {
+fn tray_menu(recording: bool) -> Vec<TrayItem> {
     TRAY_MENU
         .iter()
-        .map(|&(id, label, kind)| match kind {
-            TrayKind::Action(TrayAction::Capture) if recording => {
-                TrayItem::action(id, "Stop recording")
-            }
-            TrayKind::Action(_) => TrayItem::action(id, label),
-            TrayKind::Check(_) => TrayItem::check(id, label, startup.enabled()),
-            TrayKind::Separator => TrayItem::Separator,
+        .map(|&(id, label, action)| match action {
+            Some(TrayAction::Capture) if recording => TrayItem::action(id, "Stop recording"),
+            Some(_) => TrayItem::action(id, label),
+            None => TrayItem::Separator,
         })
         .collect()
 }
@@ -128,10 +108,9 @@ fn tray_menu(recording: bool, startup: Startup) -> Vec<TrayItem> {
 fn tray_action(event: TrayEvent) -> Option<TrayAction> {
     match event {
         TrayEvent::Activate { .. } => Some(TrayAction::Capture),
-        TrayEvent::Menu(id) => TRAY_MENU.iter().find_map(|&(item, _, kind)| match kind {
-            TrayKind::Action(action) | TrayKind::Check(action) if item == id => Some(action),
-            _ => None,
-        }),
+        TrayEvent::Menu(id) => TRAY_MENU
+            .iter()
+            .find_map(|&(item, _, action)| (item == id).then_some(action).flatten()),
         _ => None,
     }
 }
@@ -288,6 +267,8 @@ fn main() {
                     ("selected", |s| {
                         picker::sample(s, Some(shot::Rect::between((128, 107), (476, 296))))
                     }),
+                    #[cfg(feature = "tooling")]
+                    ("selected-reduced", picker::sample_reduced),
                     ("selected-bottom", |s| {
                         picker::sample(
                             s,
@@ -317,6 +298,7 @@ fn main() {
         .allow_unmodified_shortcuts()
         .on_quit(|state, _| state.borrow_mut().discard_recording());
         let (settings_window, _) = app.window(settings::window(state.clone()));
+        state.borrow_mut().settings_window = Some(settings_window.clone());
         for monitor in displays {
             let (Some(id), Some(NativeDisplayId::Windows(native))) =
                 (monitor.id.clone(), monitor.native_id())
@@ -409,11 +391,13 @@ fn main() {
         handle.update(move |state, tx| {
             let toggle = packaged.ok().and_then(|packaged| {
                 let app = startup.clone();
+                let settings = settings_window.clone();
                 autostart::watch(packaged, move |value| {
+                    let settings = settings.clone();
                     app.update(move |state, _| {
                         let mut desktop = state.borrow_mut();
                         desktop.startup = value;
-                        desktop.update_tray_menu();
+                        settings.update(|_, _| {});
                     });
                 })
                 .inspect_err(|error| {
@@ -425,32 +409,21 @@ fn main() {
             });
             let tooltip = {
                 let mut desktop = state.borrow_mut();
+                desktop.toggle_startup = toggle;
                 desktop.bind_saved_hotkeys();
                 desktop.tooltip()
             };
             let spec = TraySpec::new("app.aperture", "Aperture", tray_icon())
                 .tooltip(tooltip)
-                .menu(tray_menu(false, state.borrow().startup));
+                .menu(tray_menu(false));
             match Tray::new(spec, move |event| match tray_action(event) {
                 Some(TrayAction::Capture) => startup.update(hotkey::capture),
-                Some(TrayAction::OpenFolder) => startup.update(|_, tx| {
-                    let result = io::screenshots_dir()
-                        .and_then(|dir| tx.open_path(dir).map_err(std::io::Error::other));
-                    if let Err(error) = result {
-                        crate::log::log!("Aperture could not open the screenshots folder: {error}");
-                    }
-                }),
-                Some(TrayAction::Settings) => {
-                    settings_window.update(settings::Settings::sync);
-                    settings_window.open();
+                Some(TrayAction::OpenFolder) => {
+                    startup.update(|_, tx| io::open_screenshots_folder(tx))
                 }
-                Some(TrayAction::ToggleAutostart) => {
-                    if toggle
-                        .as_ref()
-                        .is_none_or(|toggle| toggle.send(()).is_err())
-                    {
-                        crate::log::log!("Aperture Start with Windows is unavailable");
-                    }
+                Some(TrayAction::Settings) => {
+                    settings_window.update(settings::Settings::open);
+                    settings_window.open();
                 }
                 Some(TrayAction::Quit) => startup.quit(),
                 None => {}
@@ -471,7 +444,24 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::Launch;
+    use super::{Launch, TrayEvent, TrayItem, tray_action, tray_menu};
+
+    #[test]
+    fn tray_menu_offers_capture_or_stop_and_leaves_startup_in_settings() {
+        for (recording, label) in [(false, "Capture"), (true, "Stop recording")] {
+            assert_eq!(
+                tray_menu(recording),
+                [
+                    TrayItem::action("capture", label),
+                    TrayItem::action("open-folder", "Open screenshots folder"),
+                    TrayItem::action("settings", "Settings"),
+                    TrayItem::Separator,
+                    TrayItem::action("quit", "Quit"),
+                ]
+            );
+        }
+        assert!(tray_action(TrayEvent::Menu("autostart".into())).is_none());
+    }
 
     #[test]
     fn parses_launch_and_leaves_rune_flags_for_rune() {

@@ -35,8 +35,6 @@ const MIN_DELAY: i128 = 2;
 const MAX_DELAY: i128 = u16::MAX as i128;
 const TRANSPARENT: u8 = 0;
 
-const CURSOR_KEY: &str = "gif_show_cursor";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Gif,
@@ -69,6 +67,13 @@ impl Format {
                 values: &[30, 60],
                 default: 30,
             },
+        }
+    }
+
+    pub fn cursor_key(self) -> &'static str {
+        match self {
+            Self::Gif => "gif_show_cursor",
+            Self::Mp4 => "video_show_cursor",
         }
     }
 
@@ -109,16 +114,8 @@ impl Options {
         Self {
             fps,
             limit: Duration::from_secs(seconds),
-            cursor: Self::cursor(prefs),
+            cursor: prefs.get(format.cursor_key()).unwrap_or(true),
         }
-    }
-
-    pub fn cursor(prefs: &Prefs) -> bool {
-        prefs.get(CURSOR_KEY).unwrap_or(true)
-    }
-
-    pub fn toggle_cursor(prefs: &mut Prefs) -> Result<(), rune::prefs::PrefsError> {
-        prefs.set(CURSOR_KEY, &!Self::cursor(prefs))
     }
 }
 
@@ -933,7 +930,7 @@ mod tests {
     }
 
     #[test]
-    fn options_load_independent_format_settings_and_the_legacy_cursor() {
+    fn options_load_independent_format_settings() {
         let mut prefs = Prefs::memory();
         let gif = Options::load(&prefs, Format::Gif);
         let video = Options::load(&prefs, Format::Mp4);
@@ -954,8 +951,12 @@ mod tests {
         assert_eq!((gif.fps, gif.limit.as_secs(), gif.cursor), (10, 300, false));
         assert_eq!(
             (video.fps, video.limit.as_secs(), video.cursor),
-            (60, 3600, false)
+            (60, 3600, true)
         );
+        prefs.set("gif_show_cursor", &true).unwrap();
+        prefs.set("video_show_cursor", &false).unwrap();
+        assert!(Options::load(&prefs, Format::Gif).cursor);
+        assert!(!Options::load(&prefs, Format::Mp4).cursor);
     }
 
     #[test]

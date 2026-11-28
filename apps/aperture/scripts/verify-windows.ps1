@@ -415,13 +415,9 @@ function Click-Tray([switch]$Right) {
     Click-At ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2)) -Right:$Right
 }
 
-function Select-TrayMenu([int]$Item, [bool]$AutostartChecked) {
+function Select-TrayMenu([int]$Item) {
     Click-Tray -Right
     Wait-For 'the Aperture context menu' { $null -ne [ApertureTest]::TrayMenuItem($process.Id, 2) }
-    $checked = [ApertureTest]::TrayMenuItem($process.Id, 2).Checked
-    if ($checked -ne $AutostartChecked) {
-        throw "Start with Windows check mark was $checked. Expected $AutostartChecked."
-    }
     $rect = [ApertureTest]::TrayMenuItem($process.Id, $Item)
     if (!$rect) { throw "The Aperture context menu did not have an item at position $Item." }
     Click-At ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2))
@@ -439,7 +435,7 @@ function Find-SettingsWindow {
 }
 
 function Open-Settings {
-    Select-TrayMenu 3 -AutostartChecked $false
+    Select-TrayMenu 2
     Wait-For 'the Settings window' { $null -ne (Find-SettingsWindow) }
 }
 
@@ -456,6 +452,10 @@ function Find-SettingsControl([string]$Name) {
         $null -ne $script:control
     }
     $script:control
+}
+
+function Startup-Checked {
+    (Find-SettingsControl 'Start with Windows').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq [Windows.Automation.ToggleState]::On
 }
 
 function Click-Element($Element) {
@@ -1316,20 +1316,25 @@ try {
     Assert-Hidden
     Write-Output 'Primary tray click: full-screen overlays appeared and Escape hid them'
 
-    Start-Picker { Select-TrayMenu 0 -AutostartChecked $false }
+    Start-Picker { Select-TrayMenu 0 }
     [ApertureTest]::Chord(@(0x1B))
     Assert-Hidden
     Write-Output 'Tray Capture: full-screen overlays appeared and Escape hid them'
 
-    Select-TrayMenu 2 -AutostartChecked $false
+    Open-Settings
+    if (Startup-Checked) { throw 'Start with Windows was on for a stale executable path.' }
+    Click-Element (Find-SettingsControl 'Start with Windows')
     $expectedCommand = '"' + $binary + '"'
     Wait-For 'the quoted Aperture Run value and cleared startup approval' {
         $runKey.GetValue('Aperture') -ceq $expectedCommand -and
             $runKey.GetValueKind('Aperture') -eq [Microsoft.Win32.RegistryValueKind]::String -and
             (!$approvalKey -or $approvalKey.GetValueNames() -notcontains 'Aperture')
     }
-    Select-TrayMenu 2 -AutostartChecked $true
+    Wait-For 'Start with Windows to show on' { Startup-Checked }
+    Click-Element (Find-SettingsControl 'Start with Windows')
     Wait-For 'removal of the Aperture Run value' { $runKey.GetValueNames() -notcontains 'Aperture' }
+    Wait-For 'Start with Windows to show off' { !(Startup-Checked) }
+    Close-Settings
     Write-Output 'Start with Windows: a stale path showed unchecked, toggling on wrote the quoted exe path, and toggling off deleted the value'
 
     $pictures = [Environment]::GetFolderPath([Environment+SpecialFolder]::MyPictures, [Environment+SpecialFolderOption]::DoNotVerify)
@@ -1337,7 +1342,7 @@ try {
     $shell = New-Object -ComObject Shell.Application
     $existingWindows = @($shell.Windows() | ForEach-Object { $_.HWND })
     $folderRequested = $true
-    Select-TrayMenu 1 -AutostartChecked $false
+    Select-TrayMenu 1
     Wait-For 'a new Explorer window on the screenshots folder' { $null -ne (Find-ScreenshotsWindow) }
     (Find-ScreenshotsWindow).Quit()
     Wait-For 'the screenshots Explorer window to close' { $null -eq (Find-ScreenshotsWindow) }
@@ -1345,7 +1350,8 @@ try {
     Write-Output 'Open screenshots folder: Explorer opened on the folder and the test closed the window'
 
     Open-Settings
-    Click-Element (Find-SettingsControl 'Second hotkey')
+    Click-Element (Find-SettingsControl 'Shortcuts')
+    Click-Element (Find-SettingsControl 'Capture secondary shortcut')
     Start-Sleep -Milliseconds 200
     [ApertureTest]::Chord(@(0x11, 0x12, 0x47))
     Wait-For 'the Ctrl+Alt+G rebind' { (Last-Hotkeys) -match '^(Print Screen, )?Ctrl\+Alt\+G$' }
@@ -1360,15 +1366,17 @@ try {
     [ApertureTest]::Chord(@(0x1B))
     Assert-Hidden
     Open-Settings
-    Click-Element (Find-SettingsControl 'Use Ctrl+Shift+S')
+    Click-Element (Find-SettingsControl 'Shortcuts')
+    Click-Element (Find-SettingsControl 'Reset Capture')
     Wait-For 'the Ctrl+Shift+S restore' { (Last-Hotkeys) -eq $hotkeyText }
+    Click-Element (Find-SettingsControl 'Recording')
     Click-Element (Find-SettingsControl 'GIF stop after 5 minutes')
     Wait-For 'the 5 minute GIF limit to be saved' {
         $saved = Get-Content -Raw -LiteralPath $prefsFile | ConvertFrom-Json
         $saved.gif_limit_seconds -eq 300
     }
     Close-Settings
-    Write-Output 'Settings: recording Ctrl+Alt+G replaced Ctrl+Shift+S, saved it, and opened the picker; Use Ctrl+Shift+S restored it'
+    Write-Output 'Settings: recording Ctrl+Alt+G replaced Ctrl+Shift+S, saved it, and opened the picker; Reset Capture restored it'
     Write-Output 'Settings: Stop after saved the 5 minute GIF limit'
 
     Check-Copy 'Enter' { [ApertureTest]::Chord(@(0x0D)) } -CheckNotice
@@ -1451,7 +1459,7 @@ try {
     Click-Toolbar GIF
     Click-Toolbar Record
     Wait-For 'the GIF part file before Quit' { (& $parts).Count -eq $existing + 1 }
-    Select-TrayMenu 5 -AutostartChecked $false
+    Select-TrayMenu 4
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Aperture successfully.' }
     if ((& $parts).Count -ne $existing) { throw 'Quit during a recording left a GIF part file.' }
     Write-Output 'Tray Quit during a recording: Aperture exited successfully and no part file remained'

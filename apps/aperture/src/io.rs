@@ -29,7 +29,7 @@ pub fn capture() -> Result<Vec<Frame>, Box<dyn Error>> {
         .collect()
 }
 
-pub fn screenshots_dir() -> io::Result<PathBuf> {
+pub fn screenshots_path() -> io::Result<PathBuf> {
     let mut path = null_mut();
     let status = unsafe {
         SHGetKnownFolderPath(
@@ -49,9 +49,20 @@ pub fn screenshots_dir() -> io::Result<PathBuf> {
         Ok(std::ffi::OsString::from_wide(wide))
     };
     unsafe { CoTaskMemFree(path.cast()) };
-    let dir = PathBuf::from(pictures?).join("Aperture");
+    Ok(PathBuf::from(pictures?).join("Aperture"))
+}
+
+pub fn screenshots_dir() -> io::Result<PathBuf> {
+    let dir = screenshots_path()?;
     fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+pub fn open_screenshots_folder(tx: &mut rune::Tx) {
+    let result = screenshots_dir().and_then(|dir| tx.open_path(dir).map_err(io::Error::other));
+    if let Err(error) = result {
+        crate::log::log!("Aperture could not open the screenshots folder: {error}");
+    }
 }
 
 pub(crate) fn local_time() -> SYSTEMTIME {

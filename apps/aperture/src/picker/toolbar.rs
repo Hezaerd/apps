@@ -1,7 +1,11 @@
 use rune::{Color, Cursor, El, Icon, el, icon, row};
+use rune_kit::Kit;
 
+use super::keys::Keymap;
 use super::{Command, Mode, Picker, swatch_color};
 use crate::annotate::{Swatch, Tool};
+use crate::features::{Feature, Features};
+use crate::hotkey;
 
 static SCREENSHOT: Icon = Icon {
     name: "aperture-screenshot",
@@ -82,54 +86,77 @@ static RECORD: Icon = Icon {
 };
 
 #[derive(Clone, Copy)]
-struct Button {
-    label: &'static str,
-    tip: &'static str,
-    command: Command,
+pub(crate) struct Button {
+    pub label: &'static str,
+    pub command: Command,
     icon: Option<&'static Icon>,
 }
 
 impl Button {
-    const fn icon(
-        label: &'static str,
-        tip: &'static str,
-        command: Command,
-        icon: &'static Icon,
-    ) -> Self {
+    const fn icon(label: &'static str, command: Command, icon: &'static Icon) -> Self {
         Self {
             label,
-            tip,
             command,
             icon: Some(icon),
         }
     }
 
-    fn view(self, scale: f32, swatch: Swatch, checked: Option<bool>) -> El {
-        let contents = match self.icon {
+    fn tip(self, keymap: &Keymap) -> String {
+        let binding = match self.command {
+            Command::Close => Command::Escape,
+            command => command,
+        };
+        match keymap.preferred(binding) {
+            Some(chord) => format!("{} ({})", self.label, hotkey::label(chord)),
+            None => self.label.into(),
+        }
+    }
+
+    pub fn glyph(self, scale: f32, swatch: Swatch) -> El {
+        match self.icon {
             Some(glyph) => icon(glyph, 16.0 * scale),
             None => el()
                 .size(13.0 * scale, 13.0 * scale)
                 .radius(3.0 * scale)
                 .fill(swatch_color(swatch)),
-        };
-        let command = self.command;
+        }
+        .a11y_hidden()
+    }
+
+    fn view(
+        self,
+        scale: f32,
+        swatch: Swatch,
+        checked: Option<bool>,
+        style: Presentation<'_>,
+    ) -> El {
         let mut button = el()
             .key(self.label)
             .size(BUTTON_SIZE * scale, BUTTON_SIZE * scale)
             .center()
             .radius(4.0 * scale)
-            .cursor(Cursor::Pointer)
-            .hover(Color::WHITE.alpha(0.17))
-            .press(Color::WHITE.alpha(0.28))
-            .label_static(self.label)
-            .help(self.tip)
-            .focusable(true)
-            .on_press(move |picker: &mut Picker| picker.command(command))
-            .child(contents.a11y_hidden());
-        if let Some(checked) = checked {
-            button = button.checked(checked);
-            if checked {
-                button = button.fill(Color::WHITE.alpha(0.28));
+            .child(self.glyph(scale, swatch).color(match style {
+                Presentation::Preview(k) => k.c.text_base,
+                Presentation::Picker(_) => Color::WHITE,
+            }));
+        if checked == Some(true) {
+            button = button.fill(match style {
+                Presentation::Preview(k) => k.c.layer_03,
+                Presentation::Picker(_) => Color::WHITE.alpha(0.28),
+            });
+        }
+        if let Presentation::Picker(keymap) = style {
+            let command = self.command;
+            button = button
+                .cursor(Cursor::Pointer)
+                .hover(Color::WHITE.alpha(0.17))
+                .press(Color::WHITE.alpha(0.28))
+                .label_static(self.label)
+                .help(self.tip(keymap))
+                .focusable(true)
+                .on_press(move |picker: &mut Picker| picker.command(command));
+            if let Some(checked) = checked {
+                button = button.checked(checked);
             }
         }
         button
@@ -141,53 +168,90 @@ const MODES: [(Mode, Button); 3] = [
         Mode::Screenshot,
         Button::icon(
             "Screenshot",
-            "Screenshot (S)",
             Command::SetMode(Mode::Screenshot),
             &SCREENSHOT,
         ),
     ),
     (
         Mode::Gif,
-        Button::icon("GIF", "GIF (G)", Command::SetMode(Mode::Gif), &GIF),
+        Button::icon("GIF", Command::SetMode(Mode::Gif), &GIF),
     ),
     (
         Mode::Video,
-        Button::icon("Video", "Video (V)", Command::SetMode(Mode::Video), &VIDEO),
+        Button::icon("Video", Command::SetMode(Mode::Video), &VIDEO),
     ),
 ];
 const SCREENSHOT_BUTTONS: &[Button] = &[
-    Button::icon("Pen", "Pen (P)", Command::Tool(Tool::Pen), &PEN),
-    Button::icon("Line", "Line (L)", Command::Tool(Tool::Line), &LINE),
-    Button::icon("Arrow", "Arrow (A)", Command::Tool(Tool::Arrow), &ARROW),
-    Button::icon("Box", "Box (B)", Command::Tool(Tool::Box), &BOX),
-    Button::icon("Redact", "Redact (X)", Command::Tool(Tool::Redact), &REDACT),
+    Button::icon("Pen", Command::Tool(Tool::Pen), &PEN),
+    Button::icon("Line", Command::Tool(Tool::Line), &LINE),
+    Button::icon("Arrow", Command::Tool(Tool::Arrow), &ARROW),
+    Button::icon("Box", Command::Tool(Tool::Box), &BOX),
+    Button::icon("Redact", Command::Tool(Tool::Redact), &REDACT),
     Button {
         label: "Color",
-        tip: "Color (1-5)",
         command: Command::CycleColor,
         icon: None,
     },
-    Button::icon("Undo", "Undo (Ctrl+Z)", Command::Undo, &UNDO),
-    Button::icon("Copy", "Copy (Enter)", Command::Copy, &COPY),
-    Button::icon("Save", "Save (Ctrl+S)", Command::Save, &SAVE),
+    Button::icon("Undo", Command::Undo, &UNDO),
+    Button::icon("Copy", Command::Copy, &COPY),
+    Button::icon("Save", Command::Save, &SAVE),
 ];
-const RECORDING_BUTTONS: &[Button] = &[Button::icon(
-    "Record",
-    "Record (Enter)",
-    Command::Primary,
-    &RECORD,
-)];
-const CLOSE_BUTTON: Button = Button::icon("Close", "Close (Esc)", Command::Close, &CLOSE);
+const RECORDING_BUTTONS: &[Button] = &[Button::icon("Record", Command::Primary, &RECORD)];
+const CLOSE_BUTTON: Button = Button::icon("Close", Command::Close, &CLOSE);
 const BUTTON_SIZE: f32 = 30.0;
 const PADDING: f32 = 4.0;
 const GAP: f32 = 8.0;
 const HEIGHT: f32 = BUTTON_SIZE + 2.0 * PADDING;
 
-fn buttons(mode: Mode) -> &'static [Button] {
-    match mode {
+#[derive(Clone, Copy)]
+enum Presentation<'a> {
+    Picker(&'a Keymap),
+    Preview(&'a Kit),
+}
+
+pub(crate) fn mode_controls() -> impl Iterator<Item = Button> {
+    MODES.into_iter().map(|(_, button)| button)
+}
+
+pub(crate) fn annotation_controls() -> impl Iterator<Item = Button> {
+    SCREENSHOT_BUTTONS
+        .iter()
+        .copied()
+        .filter(|button| matches!(button.command, Command::Tool(_)))
+}
+
+pub(crate) fn preview(features: Features, k: &Kit) -> El {
+    toolbar_row(1.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_base)
+        .a11y_hidden()
+        .children(contents(
+            Mode::Screenshot,
+            features,
+            None,
+            Swatch::Red,
+            1.0,
+            Presentation::Preview(k),
+        ))
+}
+
+fn mode_buttons(features: Features) -> impl Iterator<Item = (Mode, Button)> {
+    MODES.into_iter().filter(move |(_, button)| {
+        (features.enabled(Feature::Gif) || features.enabled(Feature::Video))
+            && features.allows(button.command.feature())
+    })
+}
+
+fn buttons(mode: Mode, features: Features) -> impl Iterator<Item = Button> {
+    let items = match mode {
         Mode::Screenshot => SCREENSHOT_BUTTONS,
         Mode::Gif | Mode::Video => RECORDING_BUTTONS,
-    }
+    };
+    items.iter().copied().filter(move |button| {
+        features.allows(button.command.feature())
+            && (!matches!(button.command, Command::CycleColor | Command::Undo)
+                || features.has_annotations())
+    })
 }
 
 pub(super) fn toolbar_origin(
@@ -219,11 +283,18 @@ pub(super) struct Toolbar {
     width: f32,
     scale: f32,
     mode: Mode,
+    features: Features,
 }
 
 impl Toolbar {
-    pub(super) fn new(selection: [f32; 4], screen: (f32, f32), mode: Mode) -> Self {
-        let width = BUTTON_SIZE * (MODES.len() + buttons(mode).len() + 1) as f32 + 2.0 * PADDING;
+    pub(super) fn new(
+        selection: [f32; 4],
+        screen: (f32, f32),
+        mode: Mode,
+        features: Features,
+    ) -> Self {
+        let count = mode_buttons(features).count() + buttons(mode, features).count() + 1;
+        let width = BUTTON_SIZE * count as f32 + 2.0 * PADDING;
         let scale = (screen.0 / width).min(screen.1 / HEIGHT).min(1.0);
         let (x, y) = toolbar_origin(selection, (width * scale, HEIGHT * scale), screen);
         Self {
@@ -232,6 +303,7 @@ impl Toolbar {
             width,
             scale,
             mode,
+            features,
         }
     }
 
@@ -247,38 +319,69 @@ impl Toolbar {
         }
     }
 
-    pub(super) fn view(self, active: Option<Tool>, swatch: Swatch) -> El {
+    pub(super) fn view(self, active: Option<Tool>, swatch: Swatch, keymap: &Keymap) -> El {
         let scale = self.scale;
-        let modes = row()
-            .key("modes")
-            .role("radiogroup")
-            .label_static("Capture mode")
-            .radius(4.0 * scale)
-            .fill(Color::WHITE.alpha(0.08))
-            .children(MODES.map(|(mode, button)| {
-                button
-                    .view(scale, swatch, Some(mode == self.mode))
-                    .role("radio")
-            }));
-        row()
-            .key("toolbar")
+        toolbar_row(scale)
             .absolute(self.x, self.y)
             .size(self.width * scale, HEIGHT * scale)
-            .padding(PADDING * scale)
-            .radius(7.0 * scale)
             .fill(Color::BLACK.alpha(0.92))
             .cursor(Cursor::Default)
             .no_window_drag()
-            .child(modes)
-            .children(buttons(self.mode).iter().map(|button| {
-                let checked = match button.command {
-                    Command::Tool(tool) => Some(active == Some(tool)),
-                    _ => None,
-                };
-                button.view(scale, swatch, checked)
-            }))
-            .child(CLOSE_BUTTON.view(scale, swatch, None))
+            .children(contents(
+                self.mode,
+                self.features,
+                active,
+                swatch,
+                scale,
+                Presentation::Picker(keymap),
+            ))
     }
+}
+
+fn toolbar_row(scale: f32) -> El {
+    row()
+        .key("toolbar")
+        .padding(PADDING * scale)
+        .radius(7.0 * scale)
+}
+
+fn contents(
+    mode: Mode,
+    features: Features,
+    active: Option<Tool>,
+    swatch: Swatch,
+    scale: f32,
+    style: Presentation<'_>,
+) -> Vec<El> {
+    let mut items = Vec::new();
+    if mode_buttons(features).next().is_some() {
+        let mut modes = row().key("modes").radius(4.0 * scale).fill(match style {
+            Presentation::Picker(_) => Color::WHITE.alpha(0.08),
+            Presentation::Preview(k) => k.c.layer_02,
+        });
+        if matches!(style, Presentation::Picker(_)) {
+            modes = modes.role("radiogroup").label_static("Capture mode");
+        }
+        items.push(
+            modes.children(mode_buttons(features).map(|(choice, button)| {
+                let item = button.view(scale, swatch, Some(choice == mode), style);
+                if matches!(style, Presentation::Picker(_)) {
+                    item.role("radio")
+                } else {
+                    item
+                }
+            })),
+        );
+    }
+    items.extend(buttons(mode, features).map(|button| {
+        let checked = match button.command {
+            Command::Tool(tool) => Some(active == Some(tool)),
+            _ => None,
+        };
+        button.view(scale, swatch, checked, style)
+    }));
+    items.push(CLOSE_BUTTON.view(scale, swatch, None, style));
+    items
 }
 
 #[cfg(test)]
@@ -287,6 +390,62 @@ mod tests {
 
     const SCREEN: (f32, f32) = (300.0, 200.0);
     const BAR: (f32, f32) = (98.0, 38.0);
+
+    #[test]
+    fn toolbar_only_sizes_for_visible_buttons() {
+        for (off, width, labels) in [
+            (
+                &[][..],
+                398.0,
+                "Screenshot GIF Video Pen Line Arrow Box Redact Color Undo Copy Save Close",
+            ),
+            (
+                &["redact"][..],
+                368.0,
+                "Screenshot GIF Video Pen Line Arrow Box Color Undo Copy Save Close",
+            ),
+            (
+                &["gif", "video"][..],
+                308.0,
+                "Pen Line Arrow Box Redact Color Undo Copy Save Close",
+            ),
+            (
+                &["pen", "line", "arrow", "box", "redact"][..],
+                188.0,
+                "Screenshot GIF Video Copy Save Close",
+            ),
+        ] {
+            let mut prefs = rune::prefs::Prefs::memory();
+            for feature in off {
+                prefs.set(&format!("feature_{feature}"), &false).unwrap();
+            }
+            let features = Features::load(&prefs);
+            let bar = Toolbar::new([0.0; 4], (600.0, 400.0), Mode::Screenshot, features);
+            assert_eq!(bar.width, width);
+            let labels_seen: Vec<_> = mode_buttons(features)
+                .map(|(_, button)| button)
+                .chain(buttons(Mode::Screenshot, features))
+                .chain([CLOSE_BUTTON])
+                .map(|button| button.label)
+                .collect();
+            assert_eq!(labels_seen.join(" "), labels);
+        }
+    }
+
+    #[test]
+    fn toolbar_tip_uses_the_first_available_binding() {
+        let pen = annotation_controls().next().unwrap();
+        let mut prefs = rune::prefs::Prefs::memory();
+        for (slots, tip) in [
+            (["p", "q"], "Pen (P)"),
+            (["q", ""], "Pen (Q)"),
+            (["", "q"], "Pen (Q)"),
+            (["", ""], "Pen"),
+        ] {
+            prefs.set("shortcut_pen", &slots).unwrap();
+            assert_eq!(pen.tip(&Keymap::load(&prefs)), tip);
+        }
+    }
 
     #[test]
     fn positions_toolbar_below_above_then_inside() {
@@ -313,14 +472,24 @@ mod tests {
 
     #[test]
     fn moves_size_label_clear_of_the_toolbar() {
-        let toolbar = Toolbar::new([220.0, 50.0, 280.0, 200.0], SCREEN, Mode::Screenshot);
+        let toolbar = Toolbar::new(
+            [220.0, 50.0, 280.0, 200.0],
+            SCREEN,
+            Mode::Screenshot,
+            Features::default(),
+        );
         assert_eq!(toolbar.label_y([184.0, 20.0, 116.0, 24.0], SCREEN.1), 46.0);
         assert_eq!(toolbar.label_y([20.0, 46.0, 116.0, 24.0], SCREEN.1), 46.0);
     }
 
     #[test]
     fn wide_toolbar_fits_beside_a_small_selection_on_a_narrow_display() {
-        let toolbar = Toolbar::new([4.0, 20.0, 32.0, 62.0], (200.0, 140.0), Mode::Screenshot);
+        let toolbar = Toolbar::new(
+            [4.0, 20.0, 32.0, 62.0],
+            (200.0, 140.0),
+            Mode::Screenshot,
+            Features::default(),
+        );
         assert_eq!(toolbar.x, 0.0);
         assert_eq!(toolbar.y, 70.0);
         assert!((toolbar.x + toolbar.width * toolbar.scale - 200.0).abs() < 0.001);

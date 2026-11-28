@@ -69,7 +69,7 @@ pub(crate) fn write(args: fmt::Arguments<'_>) {
     }
 }
 
-fn log_dir() -> Option<PathBuf> {
+pub(crate) fn log_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Aperture"))
 }
 
