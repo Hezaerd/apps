@@ -3,8 +3,8 @@ use std::rc::Rc;
 use rune::prefs::Prefs;
 use rune::{El, Icon, Mods, PhysicalKeyCode, Shortcut, ShortcutError, col, el, row, text};
 use rune_kit::{
-    ControlSize, IconButton, IconButtonVariant, Kit, ShortcutRecorder, ShortcutRecorderState,
-    shortcut_error_message,
+    ControlSize, IconButton, IconButtonVariant, KeybindMetrics, Kit, ShortcutRecorder,
+    ShortcutRecorderState, shortcut_error_message,
 };
 
 use super::{Settings, caption, divider, heading};
@@ -16,7 +16,7 @@ use crate::picker::keys::{ACTIONS, Command, Conflict, Group, Keymap};
 pub(super) const PRINT_SCREEN_HELP: &str = "Windows uses Print Screen for its own capture tool. Turn off     Use the Print screen key to open screen capture in Settings > Accessibility > Keyboard.";
 pub(super) const NO_HOTKEY: &str = "No hotkey is set. Click the Aperture tray icon to capture.";
 
-const SLOT_WIDTH: f32 = 140.0;
+const SLOT_WIDTH: f32 = 168.0;
 const RESET_WIDTH: f32 = 28.0;
 const GAP: f32 = 10.0;
 
@@ -32,7 +32,7 @@ enum BindingRow {
     Picker(usize),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
     Global(usize),
     Picker(usize, usize),
@@ -83,6 +83,7 @@ pub(super) struct Shortcuts {
     picker: [[ShortcutRecorderState; 2]; ACTIONS.len()],
     global_notices: [Option<String>; 2],
     reset_notice: Option<(BindingRow, String)>,
+    capture_conflict: Option<Target>,
 }
 
 impl Shortcuts {
@@ -99,6 +100,13 @@ impl Shortcuts {
         };
         shortcuts.sync_capture(desktop, &keymap);
         shortcuts
+    }
+
+    #[cfg(feature = "tooling")]
+    pub(super) fn sample_capture(&mut self) {
+        self.capture = BindingRow::Capture
+            .defaults()
+            .map(ShortcutRecorderState::new);
     }
 
     fn sync_capture(&mut self, desktop: &Desktop, keymap: &Keymap) {
@@ -124,6 +132,29 @@ impl Shortcuts {
         }
     }
 
+    pub(super) fn refuse_capture_hotkey(&mut self, chord: &Shortcut) -> bool {
+        for row in
+            std::iter::once(BindingRow::Capture).chain((0..ACTIONS.len()).map(BindingRow::Picker))
+        {
+            for (slot, recorder) in self.pair(row).iter().enumerate() {
+                if recorder.is_recording() {
+                    let target = row.target(slot);
+                    if matches!(target, Target::Global(_)) && recorder.shortcut() == Some(chord) {
+                        self.recorder_mut(target).cancel();
+                    } else {
+                        self.capture_conflict = Some(target);
+                    }
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(super) fn clear_capture_conflict(&mut self) {
+        self.capture_conflict = None;
+    }
+
     fn pair(&self, binding: BindingRow) -> &[ShortcutRecorderState; 2] {
         match binding {
             BindingRow::Capture => &self.capture,
@@ -147,6 +178,7 @@ impl Settings {
     ) -> Result<(), ShortcutError> {
         let mut prefs = self.prefs();
         self.shortcuts.reset_notice = None;
+        self.shortcuts.clear_capture_conflict();
         match target {
             Target::Global(slot) => {
                 self.desktop.borrow_mut().rebind(&mut prefs, slot, next)?;
@@ -196,16 +228,16 @@ impl Settings {
 }
 
 fn message(error: &ShortcutError, chord: Option<&Shortcut>, owner: Option<&'static str>) -> String {
-    if *error == ShortcutError::Conflict {
-        if let Some(owner) = owner {
-            return Conflict(owner).to_string();
-        }
-        if chord.is_some_and(|chord| {
+    if let Some(owner) = owner {
+        return Conflict(owner).to_string();
+    }
+    if *error == ShortcutError::Conflict
+        && chord.is_some_and(|chord| {
             chord.physical_key() == PhysicalKeyCode::PrintScreen
                 && chord.modifiers() == Mods::default()
-        }) {
-            return PRINT_SCREEN_HELP.into();
-        }
+        })
+    {
+        return PRINT_SCREEN_HELP.into();
     }
     shortcut_error_message(error, chord)
 }
@@ -269,7 +301,34 @@ fn binding_row(
         if matches!(target, Target::Picker(..)) {
             recorder = recorder.allow_unmodified();
         }
-        item = item.child(recorder.build(k).opacity(if disabled { 0.5 } else { 1.0 }));
+        let compact;
+        let recorder_kit = if state.keycaps().len() >= 4 {
+            compact = compact_keycaps(k);
+            &compact
+        } else {
+            k
+        };
+        let mut cell =
+            col()
+                .w(SLOT_WIDTH)
+                .gap(4.0)
+                .child(
+                    recorder
+                        .build(recorder_kit)
+                        .opacity(if disabled { 0.5 } else { 1.0 }),
+                );
+        if settings.shortcuts.capture_conflict == Some(target)
+            && state.is_recording()
+            && state.error().is_none()
+        {
+            cell = cell.child(
+                text(Conflict(hotkey::CAPTURE_NAME).to_string())
+                    .role("alert")
+                    .font(k.ty.small_medium)
+                    .color(k.c.danger.fg),
+            );
+        }
+        item = item.child(cell);
     }
     let reset = IconButton::new(&RESET)
         .variant(IconButtonVariant::GhostMuted)
@@ -302,6 +361,16 @@ fn binding_row(
     result
 }
 
+fn compact_keycaps(k: &Kit) -> Kit {
+    let mut kit = k.clone();
+    kit.ty.small_medium.size = 9.5;
+    kit.metrics.keybind = Some(KeybindMetrics {
+        padding_x: 1.0,
+        ..KeybindMetrics::kit(k)
+    });
+    kit
+}
+
 fn columns(k: &Kit) -> El {
     row()
         .w_full()
@@ -321,7 +390,11 @@ pub(super) fn view(settings: &Settings, k: &Kit) -> El {
         .child(caption(k, "Works while Aperture runs in the tray. Needs Ctrl, Alt or Win, unless it is Print Screen or a function key.").wrap().w_full().pb(8.0))
         .child(columns(k))
         .child(binding_row(settings, BindingRow::Capture, &keymap, features, k));
-    if (0..SLOTS.len()).all(|slot| settings.desktop.borrow().binding(slot).held().is_none()) {
+    let no_hotkey =
+        (0..SLOTS.len()).all(|slot| settings.desktop.borrow().binding(slot).held().is_none());
+    #[cfg(feature = "tooling")]
+    let no_hotkey = no_hotkey && !settings.snapshot;
+    if no_hotkey {
         capture = capture.child(caption(k, NO_HOTKEY));
     }
     let mut content = col().w_full().gap(14.0).child(capture);

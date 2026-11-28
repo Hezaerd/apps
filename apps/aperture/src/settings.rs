@@ -44,6 +44,8 @@ pub struct Settings {
     desktop: State,
     tab: Tab,
     shortcuts: shortcuts::Shortcuts,
+    #[cfg(feature = "tooling")]
+    snapshot: bool,
     #[cfg(test)]
     prefs_path: std::path::PathBuf,
 }
@@ -54,7 +56,15 @@ impl Settings {
         self.shortcuts = shortcuts::Shortcuts::load(&self.desktop.borrow(), &self.prefs());
     }
 
+    pub(crate) fn refuse_capture_hotkey(&mut self, chord: &rune::Shortcut) -> bool {
+        self.tab == Tab::Shortcuts && self.shortcuts.refuse_capture_hotkey(chord)
+    }
+
     fn prefs(&self) -> Prefs {
+        #[cfg(feature = "tooling")]
+        if self.snapshot {
+            return Prefs::memory();
+        }
         #[cfg(not(test))]
         return Prefs::open(PREFS);
         #[cfg(test)]
@@ -71,6 +81,15 @@ impl Settings {
     }
 }
 
+#[cfg(feature = "tooling")]
+fn sample(settings: &mut Settings, tab: Tab) {
+    settings.snapshot = true;
+    settings.desktop.borrow_mut().startup = Startup::On;
+    settings.shortcuts = shortcuts::Shortcuts::load(&settings.desktop.borrow(), &Prefs::memory());
+    settings.shortcuts.sample_capture();
+    settings.tab = tab;
+}
+
 pub fn window(desktop: State) -> WindowSpec<Settings> {
     let spec = AppSpec::new(
         "Aperture Settings",
@@ -78,6 +97,16 @@ pub fn window(desktop: State) -> WindowSpec<Settings> {
         Settings::default,
         view,
     );
+    #[cfg(feature = "tooling")]
+    let spec = AppSpec {
+        scenes: &[
+            ("general", |settings| sample(settings, Tab::General)),
+            ("shortcuts", |settings| sample(settings, Tab::Shortcuts)),
+            ("tools", |settings| sample(settings, Tab::Tools)),
+            ("recording", |settings| sample(settings, Tab::Recording)),
+        ],
+        ..spec
+    };
     let app = App::new(spec)
         .windowless()
         .cpu_first(CpuFirst::Only)
@@ -141,10 +170,10 @@ fn general(settings: &Settings, k: &Kit) -> El {
     };
     let switch = Switch::new(startup.enabled())
         .label(STARTUP)
-        .description(startup_caption)
         .hide_label()
         .on_toggle(|settings: &mut Settings| settings.desktop.borrow().request_startup_toggle())
-        .build(k);
+        .build(k)
+        .description(startup_caption);
     let path = crate::io::screenshots_path();
     let folder_label = path
         .as_ref()
@@ -186,7 +215,7 @@ fn general(settings: &Settings, k: &Kit) -> El {
                                     .color(k.c.text_base)
                                     .a11y_hidden(),
                             )
-                            .child(caption(k, startup_caption)),
+                            .child(caption(k, startup_caption).a11y_hidden()),
                     )
                     .child(switch),
             ),
@@ -370,7 +399,10 @@ fn tabs(selected: Tab, k: &Kit) -> El {
                         .focusable(true)
                         .focus_selected(selected)
                         .cursor(Cursor::Pointer)
-                        .on_press(move |s: &mut Settings| s.tab = tab)
+                        .on_press(move |s: &mut Settings| {
+                            s.shortcuts.clear_capture_conflict();
+                            s.tab = tab;
+                        })
                         .child(
                             text(tab.label())
                                 .font(k.ty.ui_medium)
@@ -387,6 +419,42 @@ fn tabs(selected: Tab, k: &Kit) -> El {
                 })),
         )
         .child(divider(k))
+}
+
+fn toolbar_preview(features: Features, k: &Kit) -> El {
+    const TILE: f32 = 10.0;
+    const PREVIEW_HEIGHT: f32 = 66.0;
+    let mut checks = rune::Path::new();
+    for y in 0..(PREVIEW_HEIGHT / TILE).ceil() as usize {
+        for x in (y % 2..((WIDTH - 48.0) / TILE).ceil() as usize).step_by(2) {
+            let left = x as f32 * TILE;
+            let top = y as f32 * TILE;
+            checks = checks.polygon([
+                [left, top],
+                [left + TILE, top],
+                [left + TILE, top + TILE],
+                [left, top + TILE],
+            ]);
+        }
+    }
+    let checkerboard = rune::Shape::new()
+        .fill_path(&checks, k.c.layer_01)
+        .view_box(WIDTH - 48.0, PREVIEW_HEIGHT);
+    row()
+        .w_full()
+        .h(PREVIEW_HEIGHT)
+        .center()
+        .fill(k.c.bg_base)
+        .border(1.0, k.c.border_base)
+        .clip_rounded(k.radius.md)
+        .child(
+            rune::canvas(checkerboard)
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .a11y_hidden(),
+        )
+        .child(toolbar::preview(features, k))
 }
 
 fn tools(settings: &Settings, k: &Kit) -> El {
@@ -413,7 +481,7 @@ fn tools(settings: &Settings, k: &Kit) -> El {
                 _ => None,
             };
             if let Some(note) = note {
-                label = label.child(caption(k, note));
+                label = label.child(caption(k, note).a11y_hidden());
             }
             let mut switch = Switch::new(enabled)
                 .label(button.label)
@@ -424,6 +492,7 @@ fn tools(settings: &Settings, k: &Kit) -> El {
                     s.save(|prefs| features.set(prefs, feature, !enabled).map(|_| ()));
                 });
             }
+            let mut switch = switch.build(k);
             if let Some(note) = note {
                 switch = switch.description(note);
             }
@@ -448,7 +517,7 @@ fn tools(settings: &Settings, k: &Kit) -> El {
             if let Some(binding) = keymap.preferred(button.command) {
                 item = item.child(Keybind::new(&binding.keycaps()).build(k));
             }
-            section = section.child(item.child(switch.build(k)));
+            section = section.child(item.child(switch));
         }
         section
     };
@@ -460,16 +529,7 @@ fn tools(settings: &Settings, k: &Kit) -> El {
                 .w_full()
                 .gap(6.0)
                 .child(row().w_full().center().child(caption(k, "Your toolbar")))
-                .child(
-                    row()
-                        .w_full()
-                        .center()
-                        .py(14.0)
-                        .radius(k.radius.md)
-                        .fill(k.c.bg_base)
-                        .border(1.0, k.c.border_base)
-                        .child(toolbar::preview(features, k)),
-                ),
+                .child(toolbar_preview(features, k)),
         )
         .child(section("Capture modes", toolbar::mode_controls().collect()))
         .child(section(
@@ -732,6 +792,86 @@ mod tests {
         click(&mut rt, "Shortcuts");
         rt.frame(0.2);
         assert!(shows(&rt, shortcuts::PRINT_SCREEN_HELP));
+    }
+
+    #[test]
+    fn settings_handles_a_global_hotkey_while_recording_a_picker_binding() {
+        let dir = tempdir().unwrap();
+        let mut rt = runtime(&dir);
+        click(&mut rt, "Shortcuts");
+        click(&mut rt, "Pen primary shortcut");
+        rt.update(|s, _| assert!(s.refuse_capture_hotkey(&SLOTS[1].default())));
+        rt.frame(0.2);
+        assert!(shows(&rt, "Used by Capture."));
+        press_key(&mut rt, PhysicalKeyCode::KeyQ, Mods::default());
+        let prefs = Prefs::at(prefs_path(&dir));
+        assert_eq!(
+            prefs.get::<[String; 2]>("shortcut_pen"),
+            Some(["q".into(), "".into()])
+        );
+        rt.update(|s, _| assert!(!s.refuse_capture_hotkey(&SLOTS[1].default())));
+    }
+
+    #[test]
+    fn shortcut_rows_scroll_and_disabled_tools_keep_their_bindings() {
+        let dir = tempdir().unwrap();
+        Prefs::at(prefs_path(&dir))
+            .set("feature_redact", &false)
+            .unwrap();
+        let mut rt = runtime(&dir);
+        click(&mut rt, "Shortcuts");
+        rt.update(|_, tx| tx.scroll_into_view("redact-0"));
+        rt.frame(0.2);
+        assert!(shows(&rt, "Off in Tools"));
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Redact primary shortcut")
+                    && node.is_disabled())
+        );
+        rt.update(|_, tx| tx.scroll_to_bottom_instant("shortcuts-scroll"));
+        rt.frame(0.2);
+        assert!(shows(&rt, "Copy, or start recording"));
+        assert!(shows(&rt, "Drop the tool, or close"));
+        let (_, y) = rt.find("escape-0").unwrap();
+        assert!((0.0..HEIGHT).contains(&y));
+        record(&mut rt, "escape-0", PhysicalKeyCode::F4, Mods::default());
+        assert_eq!(
+            Prefs::at(prefs_path(&dir)).get::<[String; 2]>("shortcut_escape"),
+            Some(["f4".into(), "".into()])
+        );
+    }
+
+    #[test]
+    fn long_shortcut_keycaps_fit_in_the_recorder() {
+        let dir = tempdir().unwrap();
+        let chord: rune::Shortcut = "ctrl+alt+shift+super+printscreen".parse().unwrap();
+        Prefs::at(prefs_path(&dir))
+            .set("shortcut_pen", &[chord.to_string(), String::new()])
+            .unwrap();
+        let mut rt = runtime(&dir);
+        click(&mut rt, "Shortcuts");
+        let elements = rt.elements();
+        let cell = elements
+            .iter()
+            .find(|element| element.label.as_deref() == Some("Pen primary shortcut"))
+            .unwrap();
+        let [left, top, width, height] = cell.rect;
+        for cap in chord.keycaps() {
+            assert!(
+                elements.iter().any(|element| {
+                    let [x, y, w, h] = element.rect;
+                    element.text.as_deref() == Some(&cap)
+                        && !element.text_cut
+                        && x >= left
+                        && x + w <= left + width
+                        && y >= top
+                        && y + h <= top + height
+                }),
+                "{cap} overflows the recorder"
+            );
+        }
     }
 
     #[test]

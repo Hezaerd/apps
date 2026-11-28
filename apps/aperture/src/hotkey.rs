@@ -251,7 +251,30 @@ impl Desktop {
         }
         shortcut.require_modifier()?;
         let app = self.app.as_ref().ok_or(ShortcutError::NotRunning)?;
-        app.register_shortcut(shortcut.clone(), capture)
+        let chord = shortcut.clone();
+        app.register_shortcut(shortcut.clone(), move |state, tx| {
+            let desktop = state.borrow();
+            let Some(settings) = desktop
+                .settings_window
+                .as_ref()
+                .filter(|settings| settings.is_visible())
+            else {
+                drop(desktop);
+                capture(state, tx);
+                return;
+            };
+            let app = desktop.app.clone();
+            let chord = chord.clone();
+            settings.update_if(move |settings, _| {
+                if settings.refuse_capture_hotkey(&chord) {
+                    return true;
+                }
+                if let Some(app) = app {
+                    app.update(capture);
+                }
+                false
+            });
+        })
     }
 }
 

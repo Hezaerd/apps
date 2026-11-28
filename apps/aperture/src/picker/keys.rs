@@ -306,7 +306,7 @@ impl Keymap {
                     None => default,
                 }
                 .filter(|chord| {
-                    !globals.contains(&Some(chord.clone()))
+                    !globals.iter().flatten().any(|key| key == chord)
                         && !nudge.iter().any(|(key, _)| key == chord)
                         && !bindings
                             .iter()

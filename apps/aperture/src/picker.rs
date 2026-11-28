@@ -67,6 +67,7 @@ pub struct Desktop {
     pub(crate) startup: crate::autostart::Startup,
     pub(crate) toggle_startup: Option<std::sync::mpsc::Sender<()>>,
     pub app: Option<rune::AppHandle<State>>,
+    pub(crate) settings_window: Option<rune::AppHandle<crate::settings::Settings>>,
     pub hotkeys: [crate::hotkey::Binding; 2],
 }
 
@@ -632,6 +633,20 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
             rect,
         }),
     };
+}
+
+#[cfg(feature = "tooling")]
+pub fn sample_reduced(picker: &mut Picker) {
+    sample(picker, Some(Rect::between((128, 107), (476, 296))));
+    if let Session::Picking { config, .. } = &mut picker.desktop.borrow_mut().session {
+        let mut prefs = rune::prefs::Prefs::memory();
+        for feature in [Feature::Gif, Feature::Video, Feature::Redact] {
+            config.features = config
+                .features
+                .set(&mut prefs, feature, false)
+                .expect("in-memory preferences");
+        }
+    }
 }
 
 pub fn sample_annotated(picker: &mut Picker) {

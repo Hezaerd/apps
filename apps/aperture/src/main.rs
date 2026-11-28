@@ -267,6 +267,8 @@ fn main() {
                     ("selected", |s| {
                         picker::sample(s, Some(shot::Rect::between((128, 107), (476, 296))))
                     }),
+                    #[cfg(feature = "tooling")]
+                    ("selected-reduced", picker::sample_reduced),
                     ("selected-bottom", |s| {
                         picker::sample(
                             s,
@@ -296,6 +298,7 @@ fn main() {
         .allow_unmodified_shortcuts()
         .on_quit(|state, _| state.borrow_mut().discard_recording());
         let (settings_window, _) = app.window(settings::window(state.clone()));
+        state.borrow_mut().settings_window = Some(settings_window.clone());
         for monitor in displays {
             let (Some(id), Some(NativeDisplayId::Windows(native))) =
                 (monitor.id.clone(), monitor.native_id())
