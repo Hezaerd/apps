@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { byKey } from '../shared/plan.ts';
+import {
+  choreSchema,
+  completionSchema,
+  memberIdSchema,
+  overrideSchema,
+} from '../shared/records.ts';
+import type { Grocery } from '../shared/records.ts';
+import { mcpTools } from './mcpTools.ts';
+
+const me = memberIdSchema.parse('moi');
+const other = memberIdSchema.parse('laura');
+const chore = choreSchema.parse({
+  id: 'table',
+  title: 'Mettre la table',
+  emoji: '🍴',
+  days: [0, 1, 2, 3, 4, 5, 6],
+  start: '2026-11-16',
+  times: ['08:00', '19:00'],
+  turns: 'week',
+  rotation: [other, me],
+  remind: true,
+  archived: false,
+});
+const milk: Grocery = {
+  id: 'lait',
+  name: 'Lait',
+  aisle: 'boissons',
+  status: 'stocked',
+  qty: '1 L',
+  by: other,
+};
+const bread: Grocery = {
+  id: 'pain',
+  name: 'Pain',
+  aisle: 'boulangerie',
+  status: 'needed',
+  qty: '2',
+  by: other,
+};
+const ctx = {
+  me,
+  householdName: 'La maison',
+  now: Date.parse('2026-11-18T01:00:00Z'),
+  snapshot: {
+    timeZone: 'America/Puerto_Rico',
+    groceries: [milk, bread],
+    claims: [],
+    household: {
+      members: [
+        { id: me, name: 'Moi', color: 'menthe' },
+        { id: other, name: 'Laura', color: 'rose' },
+      ] as const,
+      chores: [chore, { ...chore, id: 'archive', archived: true }],
+      overrides: byKey([
+        overrideSchema.parse({ key: 'table:2026-11-17:1', assignee: me, by: other }),
+      ]),
+      completions: byKey([completionSchema.parse({ key: 'table:2026-11-17:1', by: other, at: 1 })]),
+    },
+  },
+};
+
+test('household and day use the household zone, swaps and completion authors', () => {
+  assert.deepEqual(mcpTools.get_household.run(ctx, {}).data, {
+    name: 'La maison',
+    timeZone: 'America/Puerto_Rico',
+    today: '2026-11-17',
+    members: [
+      { id: me, name: 'Moi', isMe: true },
+      { id: other, name: 'Laura', isMe: false },
+    ],
+  });
+  assert.deepEqual(mcpTools.get_day.run(ctx, {}).data, {
+    date: '2026-11-17',
+    occurrences: [
+      {
+        key: 'table:2026-11-17',
+        title: chore.title,
+        emoji: chore.emoji,
+        time: '08:00',
+        assignee: 'Laura',
+        isMine: false,
+        done: false,
+        doneBy: null,
+        state: 'open',
+      },
+      {
+        key: 'table:2026-11-17:1',
+        title: chore.title,
+        emoji: chore.emoji,
+        time: '19:00',
+        assignee: 'Moi',
+        isMine: true,
+        done: true,
+        doneBy: 'Laura',
+        state: 'done',
+      },
+    ],
+  });
+  const past = mcpTools.get_day.run(ctx, { date: '2026-11-16' }).data.occurrences as {
+    state: string;
+  }[];
+  assert.ok(past.every(({ state }) => state === 'late'));
+  assert.deepEqual(mcpTools.list_chores.run(ctx, {}).data.chores, [
+    {
+      id: chore.id,
+      title: chore.title,
+      emoji: chore.emoji,
+      days: chore.days,
+      times: chore.times,
+      turns: chore.turns,
+      rotation: ['Laura', 'Moi'],
+    },
+  ]);
+});
+
+test('completion writes act as the member and verify the occurrence key', () => {
+  const key = 'table:2026-11-17:1';
+  assert.deepEqual(mcpTools.complete_chore.run(ctx, { key }).writes, [
+    { c: 'completions', k: key, v: { key, by: me, at: ctx.now } },
+  ]);
+  assert.deepEqual(mcpTools.complete_chore.run(ctx, { key, done: false }).writes, [
+    { c: 'completions', k: key, v: null },
+  ]);
+  assert.throws(
+    () => mcpTools.complete_chore.run(ctx, { key: 'table:2026-11-17:2' }),
+    /Unknown chore/,
+  );
+  assert.equal(mcpTools.nudge.run(ctx, { key }).nudge, key);
+});
+
+test('groceries deduplicate normalized ids, remember aisles and keep needed quantities', () => {
+  assert.deepEqual(mcpTools.list_groceries.run(ctx, {}).data.items, [bread]);
+  assert.deepEqual(mcpTools.list_groceries.run(ctx, { include_stocked: true }).data.items, [
+    milk,
+    bread,
+  ]);
+  const items = [{ name: ' Páin ' }, { name: 'Lait', qty: ' 2 L ' }, { name: 'Pomme' }];
+  const { data, writes } = mcpTools.add_groceries.run(ctx, { items });
+  const newMilk = { ...milk, qty: '2 L', status: 'needed', by: me };
+  const apple = {
+    id: 'pomme',
+    name: 'Pomme',
+    aisle: 'fruits-legumes',
+    qty: undefined,
+    status: 'needed',
+    by: me,
+  };
+  assert.deepEqual(data.items, [bread, newMilk, apple]);
+  assert.deepEqual(writes, [
+    { c: 'groceries', k: milk.id, v: newMilk },
+    { c: 'groceries', k: apple.id, v: apple },
+  ]);
+  assert.deepEqual(mcpTools.update_grocery.run(ctx, { id: bread.id, status: 'cart' }).writes, [
+    { c: 'groceries', k: bread.id, v: { ...bread, status: 'cart', by: me } },
+  ]);
+});

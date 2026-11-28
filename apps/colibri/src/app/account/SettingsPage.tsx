@@ -8,6 +8,8 @@ import type { Member } from '../../shared/records.ts';
 import type { HomeData } from '../data/db.ts';
 import { useSyncStatus } from '../sync/status.ts';
 import { toneOf } from '../ui/bits.tsx';
+import { AgentsSection } from './AgentsSection.tsx';
+import { ErrorLine, explain, useAttempt } from './actions.tsx';
 import {
   invite,
   inviteLink,
@@ -19,52 +21,8 @@ import {
 } from './household.ts';
 import type { HouseholdInfo, Invite } from './household.ts';
 import { NotificationsRow } from './NotificationsRow.tsx';
-import { AccountError, register, signIn, signOut, useAccount } from './session.ts';
+import { register, signIn, signOut, useAccount } from './session.ts';
 import type { SignUp } from './session.ts';
-
-const ERRORS: Record<string, string> = {
-  wrong_code: "Ce code n'est pas le bon, ou il a expiré.",
-  household_full: 'Cette maison est déjà complète.',
-  unknown_passkey: "Cette clé d'accès n'est pas reconnue.",
-  owner_only: 'Seule la personne qui a créé la maison peut faire ça.',
-  slow_down: 'Trop d’essais. Réessaie dans une minute.',
-};
-
-function explain(error: unknown): string {
-  if (error instanceof AccountError && Object.hasOwn(ERRORS, error.code)) {
-    return ERRORS[error.code]!;
-  }
-  // Closing the passkey sheet is not an error worth a message.
-  if (error instanceof Error && error.name === 'NotAllowedError') return '';
-  return "Ça n'a pas marché. Réessaie dans un instant.";
-}
-
-/** Runs one action at a time and keeps the message of its failure. */
-function useAttempt() {
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function attempt(action: () => Promise<void>) {
-    setBusy(true);
-    setError('');
-    try {
-      await action();
-    } catch (failure) {
-      setError(explain(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { error, busy, attempt };
-}
-
-function ErrorLine({ error }: { error: string }) {
-  if (!error) return null;
-  return (
-    <p className="error" role="alert">
-      {error}
-    </p>
-  );
-}
 
 /** Named for the hue each stored key shows, which no longer matches every key's own name. */
 const COLOR_NAMES: Record<Member['color'], string> = {
@@ -236,6 +194,7 @@ function SignedIn({ userId, data }: { userId: string; data: HomeData }) {
           </li>
         </ul>
       </section>
+      <AgentsSection />
       <div className="actions">
         <button type="button" className="text-button quiet" onClick={() => void signOut()}>
           Se déconnecter

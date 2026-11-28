@@ -6,7 +6,15 @@ import { z } from 'zod';
 import { memberIdSchema } from '../shared/records.ts';
 import type { Homes, SignedInUser } from './auth.ts';
 import { HttpError, answering, newCode, normalizeCode, readJson } from './http.ts';
-import { credentials, households, invites, sessions, users } from './schema.ts';
+import {
+  agentGrants,
+  credentials,
+  households,
+  invites,
+  oauthCodes,
+  sessions,
+  users,
+} from './schema.ts';
 
 /** Members one household can hold. */
 export const HOUSEHOLD_SIZE = 6;
@@ -144,6 +152,8 @@ export async function handleHousehold(
         await db.batch([
           db.delete(sessions).where(eq(sessions.userId, memberId)),
           db.delete(credentials).where(eq(credentials.userId, memberId)),
+          db.delete(agentGrants).where(eq(agentGrants.userId, memberId)),
+          db.delete(oauthCodes).where(eq(oauthCodes.userId, memberId)),
           db.delete(users).where(eq(users.id, memberId)),
         ]);
         return Response.json({ ok: true });

@@ -839,6 +839,10 @@ section + section {
   -webkit-user-select: all;
 }
 
+.agent-value {
+  overflow-wrap: anywhere;
+}
+
 .sheet-backdrop {
   position: fixed;
   z-index: 20;

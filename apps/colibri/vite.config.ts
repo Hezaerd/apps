@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  server: { cors: { preflightContinue: true } },
   plugins: [
     tanstackRouter({
       target: 'react',
@@ -34,7 +35,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,woff2,png,svg}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/(?:api|oauth|\.well-known)\//, /^\/(?:autoriser|mcp)\/?$/],
         importScripts: ['/push-sw.js'],
       },
     }),

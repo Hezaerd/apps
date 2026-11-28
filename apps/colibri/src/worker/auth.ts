@@ -102,7 +102,7 @@ export async function currentUser(request: Request, env: Env): Promise<SignedInU
   return { userId: memberIdSchema.parse(row.userId), householdId: row.householdId };
 }
 
-async function withinLimit(request: Request, env: Env): Promise<boolean> {
+export async function withinLimit(request: Request, env: Env): Promise<boolean> {
   const key = request.headers.get('CF-Connecting-IP') ?? 'local';
   return (await env.AUTH_LIMIT.limit({ key })).success;
 }
