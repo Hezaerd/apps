@@ -67,3 +67,48 @@ export const challenges = sqliteTable('challenges', {
   timeZone: text('time_zone'),
   expiresAt: integer('expires_at').notNull(),
 });
+
+export const oauthClients = sqliteTable('oauth_clients', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  redirectUris: text('redirect_uris', { mode: 'json' }).$type<string[]>().notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const oauthCodes = sqliteTable(
+  'oauth_codes',
+  {
+    codeHash: text('code_hash').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.id),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    redirectUri: text('redirect_uri').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [
+    index('oauth_codes_user_idx').on(table.userId),
+    index('oauth_codes_expiry_idx').on(table.expiresAt),
+  ],
+);
+
+export const agentGrants = sqliteTable(
+  'agent_grants',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    clientId: text('client_id').references(() => oauthClients.id),
+    name: text('name').notNull(),
+    accessHash: text('access_hash').notNull().unique(),
+    accessExpiresAt: integer('access_expires_at').notNull(),
+    refreshHash: text('refresh_hash').unique(),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at'),
+  },
+  (table) => [index('agent_grants_user_idx').on(table.userId)],
+);
