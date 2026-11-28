@@ -635,6 +635,7 @@ struct Mp4Stream {
     encoder: VideoEncoder,
     path: PathBuf,
     fps: u32,
+    row_bytes: usize,
     next_frame: u64,
     last_frame: Option<Vec<u8>>,
     next_size_update: Duration,
@@ -663,13 +664,23 @@ impl Mp4Stream {
             encoder,
             path,
             fps,
+            row_bytes: width as usize * 4,
             next_frame: 0,
             last_frame: None,
             next_size_update: Duration::ZERO,
         })
     }
 
-    fn push(&mut self, at: Duration, bgra: Vec<u8>, bytes: &AtomicU64) -> io::Result<()> {
+    fn push(&mut self, at: Duration, mut bgra: Vec<u8>, bytes: &AtomicU64) -> io::Result<()> {
+        let midpoint = bgra.len() / 2;
+        let (top, bottom) = bgra.split_at_mut(midpoint);
+        for (top_row, bottom_row) in top
+            .chunks_exact_mut(self.row_bytes)
+            .zip(bottom.rchunks_exact_mut(self.row_bytes))
+        {
+            top_row.swap_with_slice(bottom_row);
+        }
+
         if self.last_frame.is_none() {
             self.last_frame = Some(bgra);
             return self.repeat(at.max(Duration::from_nanos(1)), bytes);
@@ -843,6 +854,46 @@ fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "uses the Windows video encoder and ffmpeg"]
+    fn mp4_preserves_frame_orientation() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("orientation.mp4");
+        let width = 216;
+        let height = 138;
+        let rect = EvenRect::round_down(Rect::between((0, 0), (width, height)))?;
+        let bytes = AtomicU64::new(0);
+        let mut stream = Mp4Stream::new(rect, 30, File::create(&path)?)?;
+        let half_pixels = (width * height / 2) as usize;
+        let mut bgra = [0, 0, 255, 255].repeat(half_pixels);
+        bgra.extend([255, 0, 0, 255].repeat(half_pixels));
+        stream.push(Duration::ZERO, bgra, &bytes)?;
+        stream.finish(Duration::from_millis(100), &bytes)?;
+
+        let decoded = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&path)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()?;
+        assert!(
+            decoded.status.success(),
+            "{}",
+            String::from_utf8_lossy(&decoded.stderr)
+        );
+        assert_eq!(decoded.stdout.len(), (width * height * 3) as usize);
+        let pixel = |row| {
+            let offset = ((row * width + width / 2) * 3) as usize;
+            &decoded.stdout[offset..offset + 3]
+        };
+        let top = pixel(height / 4);
+        let bottom = pixel(3 * height / 4);
+        assert!(
+            top[0] > 200 && top[2] < 50 && bottom[2] > 200 && bottom[0] < 50,
+            "expected red above blue, got top RGB {top:?} and bottom RGB {bottom:?}"
+        );
+        Ok(())
+    }
 
     #[test]
     #[ignore = "uses the Windows video encoder and ffprobe"]
