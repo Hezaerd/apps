@@ -4,7 +4,7 @@ use rune::{
     WindowOptions, WindowSpec, col, el, row, text,
 };
 use rune_kit::{
-    Button, ButtonVariant, Kit, SegmentedControl, ShortcutRecorder, ShortcutRecorderState,
+    Button, ButtonVariant, Keybind, Kit, SegmentedControl, ShortcutRecorder, ShortcutRecorderState,
     State as ControlState, Switch, shortcut_error_message,
 };
 
@@ -12,7 +12,7 @@ use crate::PREFS;
 use crate::autostart::Startup;
 use crate::features::{Feature, Features};
 use crate::hotkey::{self, Binding, SLOTS};
-use crate::picker::{State, keys::Keymap};
+use crate::picker::{State, keys::Keymap, toolbar};
 use crate::record::{Format, Options};
 
 const WIDTH: f32 = 600.0;
@@ -517,6 +517,95 @@ fn tabs(selected: Tab, k: &Kit) -> El {
         .child(divider(k))
 }
 
+fn tools(settings: &Settings, k: &Kit) -> El {
+    let prefs = settings.prefs();
+    let features = Features::load(&prefs);
+    let keymap = Keymap::load(&prefs);
+    let section = |title, controls: Vec<toolbar::Button>| {
+        let mut section = col().w_full().child(heading(k, title).pb(4.0));
+        for (index, button) in controls.into_iter().enumerate() {
+            if index > 0 {
+                section = section.child(divider(k));
+            }
+            let feature = button.command.feature();
+            let enabled = features.allows(feature);
+            let mut label = col().grow(1.0).gap(2.0).child(
+                text(button.label)
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .a11y_hidden(),
+            );
+            let note = match feature {
+                None => Some("Always on."),
+                Some(Feature::Redact) => Some("Pixelate an area."),
+                _ => None,
+            };
+            if let Some(note) = note {
+                label = label.child(caption(k, note));
+            }
+            let mut switch = Switch::new(enabled)
+                .label(button.label)
+                .hide_label()
+                .disabled(feature.is_none());
+            if let Some(feature) = feature {
+                switch = switch.on_toggle(move |s: &mut Settings| {
+                    s.save(|prefs| features.set(prefs, feature, !enabled).map(|_| ()));
+                });
+            }
+            if let Some(note) = note {
+                switch = switch.description(note);
+            }
+            let mut item = row()
+                .w_full()
+                .center_y()
+                .gap(10.0)
+                .py(7.0)
+                .child(
+                    el().size(30.0, 30.0)
+                        .center()
+                        .radius(k.radius.md)
+                        .fill(k.c.layer_01)
+                        .border(1.0, k.c.border_base)
+                        .child(
+                            button
+                                .glyph(1.0, crate::annotate::Swatch::Red)
+                                .color(k.c.text_base),
+                        ),
+                )
+                .child(label);
+            if let Some(binding) = keymap.preferred(button.command) {
+                item = item.child(Keybind::new(&binding.keycaps()).build(k));
+            }
+            section = section.child(item.child(switch.build(k)));
+        }
+        section
+    };
+    col()
+        .w_full()
+        .gap(14.0)
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(row().w_full().center().child(caption(k, "Your toolbar")))
+                .child(
+                    row()
+                        .w_full()
+                        .center()
+                        .py(14.0)
+                        .radius(k.radius.md)
+                        .fill(k.c.bg_base)
+                        .border(1.0, k.c.border_base)
+                        .child(toolbar::preview(features, k)),
+                ),
+        )
+        .child(section("Capture modes", toolbar::mode_controls().collect()))
+        .child(section(
+            "Annotation tools",
+            toolbar::annotation_controls().collect(),
+        ))
+}
+
 fn shortcuts(settings: &Settings, k: &Kit) -> El {
     let none_held = {
         let desktop = settings.desktop.borrow();
@@ -552,7 +641,7 @@ pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
     let panel = match settings.tab {
         Tab::General => general(settings, &k),
         Tab::Shortcuts => shortcuts(settings, &k),
-        Tab::Tools => col(),
+        Tab::Tools => tools(settings, &k),
         Tab::Recording => recording_settings(settings, &k),
     };
     col()
@@ -726,6 +815,36 @@ mod tests {
             click(&mut rt, "Start with Windows");
             assert_eq!(rx.try_recv(), Ok(()));
             assert_toggled(&rt, Role::Switch, "Start with Windows", expected);
+        }
+    }
+
+    #[test]
+    fn tools_write_preferences_and_disable_the_recording_controls() {
+        let dir = tempdir().unwrap();
+        let mut rt = runtime(&dir);
+        click(&mut rt, "Tools");
+        assert_toggled(&rt, Role::Switch, "Screenshot", Toggled::True);
+        assert_toggled(&rt, Role::Switch, "Redact", Toggled::True);
+        click(&mut rt, "Redact");
+        click(&mut rt, "GIF");
+        let prefs = Prefs::at(prefs_path(&dir));
+        assert_eq!(prefs.get("feature_redact"), Some(false));
+        assert_eq!(prefs.get("feature_gif"), Some(false));
+        assert_toggled(&rt, Role::Switch, "Redact", Toggled::False);
+        click(&mut rt, "Recording");
+        assert!(shows(&rt, "GIF is turned off on the Tools tab."));
+        let tree = rt.accessibility_tree();
+        for label in [
+            "Show the cursor in GIFs",
+            "10 fps",
+            "GIF stop after 30 seconds",
+        ] {
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some(label) && node.is_disabled()),
+                "{label}"
+            );
         }
     }
 

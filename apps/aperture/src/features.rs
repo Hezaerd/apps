@@ -1,4 +1,4 @@
-use rune::prefs::Prefs;
+use rune::prefs::{Prefs, PrefsError};
 
 use crate::annotate::Tool;
 use crate::picker::Mode;
@@ -69,6 +69,18 @@ impl Default for Features {
 impl Features {
     pub fn load(prefs: &Prefs) -> Self {
         Self(Feature::ALL.map(|feature| prefs.get(feature.key()).unwrap_or(true)))
+    }
+
+    pub fn set(
+        self,
+        prefs: &mut Prefs,
+        feature: Feature,
+        enabled: bool,
+    ) -> Result<Self, PrefsError> {
+        prefs.set(feature.key(), &enabled)?;
+        let mut next = self;
+        next.0[feature as usize] = enabled;
+        Ok(next)
     }
 
     pub fn enabled(self, feature: Feature) -> bool {

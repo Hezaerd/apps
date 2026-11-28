@@ -1,6 +1,6 @@
 pub(crate) mod keys;
 mod recording;
-mod toolbar;
+pub(crate) mod toolbar;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -790,7 +790,7 @@ fn mark_shape<'a>(
     shape
 }
 
-fn swatch_color(swatch: Swatch) -> Color {
+pub(crate) fn swatch_color(swatch: Swatch) -> Color {
     rgb_color(swatch.rgb())
 }
 

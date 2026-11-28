@@ -1,4 +1,5 @@
 use rune::{Color, Cursor, El, Icon, el, icon, row};
+use rune_kit::Kit;
 
 use super::keys::Keymap;
 use super::{Command, Mode, Picker, swatch_color};
@@ -85,9 +86,9 @@ static RECORD: Icon = Icon {
 };
 
 #[derive(Clone, Copy)]
-struct Button {
-    label: &'static str,
-    command: Command,
+pub(crate) struct Button {
+    pub label: &'static str,
+    pub command: Command,
     icon: Option<&'static Icon>,
 }
 
@@ -111,32 +112,51 @@ impl Button {
         }
     }
 
-    fn view(self, scale: f32, swatch: Swatch, checked: Option<bool>, keymap: &Keymap) -> El {
-        let contents = match self.icon {
+    pub fn glyph(self, scale: f32, swatch: Swatch) -> El {
+        match self.icon {
             Some(glyph) => icon(glyph, 16.0 * scale),
             None => el()
                 .size(13.0 * scale, 13.0 * scale)
                 .radius(3.0 * scale)
                 .fill(swatch_color(swatch)),
-        };
-        let command = self.command;
+        }
+        .a11y_hidden()
+    }
+
+    fn view(
+        self,
+        scale: f32,
+        swatch: Swatch,
+        checked: Option<bool>,
+        style: Presentation<'_>,
+    ) -> El {
         let mut button = el()
             .key(self.label)
             .size(BUTTON_SIZE * scale, BUTTON_SIZE * scale)
             .center()
             .radius(4.0 * scale)
-            .cursor(Cursor::Pointer)
-            .hover(Color::WHITE.alpha(0.17))
-            .press(Color::WHITE.alpha(0.28))
-            .label_static(self.label)
-            .help(self.tip(keymap))
-            .focusable(true)
-            .on_press(move |picker: &mut Picker| picker.command(command))
-            .child(contents.a11y_hidden());
-        if let Some(checked) = checked {
-            button = button.checked(checked);
-            if checked {
-                button = button.fill(Color::WHITE.alpha(0.28));
+            .child(self.glyph(scale, swatch).color(match style {
+                Presentation::Preview(k) => k.c.text_base,
+                Presentation::Picker(_) => Color::WHITE,
+            }));
+        if checked == Some(true) {
+            button = button.fill(match style {
+                Presentation::Preview(k) => k.c.layer_03,
+                Presentation::Picker(_) => Color::WHITE.alpha(0.28),
+            });
+        }
+        if let Presentation::Picker(keymap) = style {
+            let command = self.command;
+            button = button
+                .cursor(Cursor::Pointer)
+                .hover(Color::WHITE.alpha(0.17))
+                .press(Color::WHITE.alpha(0.28))
+                .label_static(self.label)
+                .help(self.tip(keymap))
+                .focusable(true)
+                .on_press(move |picker: &mut Picker| picker.command(command));
+            if let Some(checked) = checked {
+                button = button.checked(checked);
             }
         }
         button
@@ -182,6 +202,38 @@ const BUTTON_SIZE: f32 = 30.0;
 const PADDING: f32 = 4.0;
 const GAP: f32 = 8.0;
 const HEIGHT: f32 = BUTTON_SIZE + 2.0 * PADDING;
+
+#[derive(Clone, Copy)]
+enum Presentation<'a> {
+    Picker(&'a Keymap),
+    Preview(&'a Kit),
+}
+
+pub(crate) fn mode_controls() -> impl Iterator<Item = Button> {
+    MODES.into_iter().map(|(_, button)| button)
+}
+
+pub(crate) fn annotation_controls() -> impl Iterator<Item = Button> {
+    SCREENSHOT_BUTTONS
+        .iter()
+        .copied()
+        .filter(|button| matches!(button.command, Command::Tool(_)))
+}
+
+pub(crate) fn preview(features: Features, k: &Kit) -> El {
+    toolbar_row(1.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_base)
+        .a11y_hidden()
+        .children(contents(
+            Mode::Screenshot,
+            features,
+            None,
+            Swatch::Red,
+            1.0,
+            Presentation::Preview(k),
+        ))
+}
 
 fn mode_buttons(features: Features) -> impl Iterator<Item = (Mode, Button)> {
     MODES.into_iter().filter(move |(_, button)| {
@@ -269,38 +321,67 @@ impl Toolbar {
 
     pub(super) fn view(self, active: Option<Tool>, swatch: Swatch, keymap: &Keymap) -> El {
         let scale = self.scale;
-        let modes = row()
-            .key("modes")
-            .role("radiogroup")
-            .label_static("Capture mode")
-            .radius(4.0 * scale)
-            .fill(Color::WHITE.alpha(0.08))
-            .children(mode_buttons(self.features).map(|(mode, button)| {
-                button
-                    .view(scale, swatch, Some(mode == self.mode), keymap)
-                    .role("radio")
-            }));
-        let mut bar = row()
-            .key("toolbar")
+        toolbar_row(scale)
             .absolute(self.x, self.y)
             .size(self.width * scale, HEIGHT * scale)
-            .padding(PADDING * scale)
-            .radius(7.0 * scale)
             .fill(Color::BLACK.alpha(0.92))
             .cursor(Cursor::Default)
-            .no_window_drag();
-        if mode_buttons(self.features).next().is_some() {
-            bar = bar.child(modes);
-        }
-        bar.children(buttons(self.mode, self.features).map(|button| {
-            let checked = match button.command {
-                Command::Tool(tool) => Some(active == Some(tool)),
-                _ => None,
-            };
-            button.view(scale, swatch, checked, keymap)
-        }))
-        .child(CLOSE_BUTTON.view(scale, swatch, None, keymap))
+            .no_window_drag()
+            .children(contents(
+                self.mode,
+                self.features,
+                active,
+                swatch,
+                scale,
+                Presentation::Picker(keymap),
+            ))
     }
+}
+
+fn toolbar_row(scale: f32) -> El {
+    row()
+        .key("toolbar")
+        .padding(PADDING * scale)
+        .radius(7.0 * scale)
+}
+
+fn contents(
+    mode: Mode,
+    features: Features,
+    active: Option<Tool>,
+    swatch: Swatch,
+    scale: f32,
+    style: Presentation<'_>,
+) -> Vec<El> {
+    let mut items = Vec::new();
+    if mode_buttons(features).next().is_some() {
+        let mut modes = row().key("modes").radius(4.0 * scale).fill(match style {
+            Presentation::Picker(_) => Color::WHITE.alpha(0.08),
+            Presentation::Preview(k) => k.c.layer_02,
+        });
+        if matches!(style, Presentation::Picker(_)) {
+            modes = modes.role("radiogroup").label_static("Capture mode");
+        }
+        items.push(
+            modes.children(mode_buttons(features).map(|(choice, button)| {
+                let item = button.view(scale, swatch, Some(choice == mode), style);
+                if matches!(style, Presentation::Picker(_)) {
+                    item.role("radio")
+                } else {
+                    item
+                }
+            })),
+        );
+    }
+    items.extend(buttons(mode, features).map(|button| {
+        let checked = match button.command {
+            Command::Tool(tool) => Some(active == Some(tool)),
+            _ => None,
+        };
+        button.view(scale, swatch, checked, style)
+    }));
+    items.push(CLOSE_BUTTON.view(scale, swatch, None, style));
+    items
 }
 
 #[cfg(test)]
@@ -348,6 +429,21 @@ mod tests {
                 .map(|button| button.label)
                 .collect();
             assert_eq!(labels_seen.join(" "), labels);
+        }
+    }
+
+    #[test]
+    fn toolbar_tip_uses_the_first_available_binding() {
+        let pen = annotation_controls().next().unwrap();
+        let mut prefs = rune::prefs::Prefs::memory();
+        for (slots, tip) in [
+            (["p", "q"], "Pen (P)"),
+            (["q", ""], "Pen (Q)"),
+            (["", "q"], "Pen (Q)"),
+            (["", ""], "Pen"),
+        ] {
+            prefs.set("shortcut_pen", &slots).unwrap();
+            assert_eq!(pen.tip(&Keymap::load(&prefs)), tip);
         }
     }
 
