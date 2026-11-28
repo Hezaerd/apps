@@ -3,6 +3,7 @@
 mod annotate;
 mod autostart;
 mod display;
+mod features;
 mod hotkey;
 mod io;
 mod log;

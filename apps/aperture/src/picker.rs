@@ -21,6 +21,7 @@ use crate::annotate::{
     Cap, Mark, Primitive, STROKE_PT, Swatch, Tool, burn, pixelate_blocks, primitives,
     redaction_block_px,
 };
+use crate::features::{Feature, Features};
 use crate::io::{capture, save_png};
 use crate::record::{Clip, Format, Recorder};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
@@ -77,6 +78,7 @@ enum Session {
         selection: Selection,
         mode: Mode,
         annotations: Annotations,
+        features: Features,
         shortcuts: Vec<rune::ShortcutId>,
     },
     Recording {
@@ -99,7 +101,15 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn cycle(self, backwards: bool) -> Self {
+    fn cycle(self, backwards: bool, features: Features) -> Self {
+        let mut next = self.step(backwards);
+        while !features.allows(Feature::for_mode(next)) {
+            next = next.step(backwards);
+        }
+        next
+    }
+
+    fn step(self, backwards: bool) -> Self {
         match (self, backwards) {
             (Self::Screenshot, false) | (Self::Video, true) => Self::Gif,
             (Self::Gif, false) | (Self::Screenshot, true) => Self::Video,
@@ -466,6 +476,8 @@ impl Desktop {
         } else {
             None
         };
+        let prefs = rune::prefs::Prefs::open(crate::PREFS);
+        let features = Features::load(&prefs);
         let shortcuts = self.register_commands();
         self.session = Session::Picking {
             shots,
@@ -473,6 +485,7 @@ impl Desktop {
             mode: Mode::default(),
             annotations: Annotations::default(),
             shortcuts,
+            features,
         };
         for surface in &self.surfaces {
             surface.overlay.update(|_, tx| tx.instant());
@@ -591,6 +604,7 @@ pub fn sample(picker: &mut Picker, rect: Option<Rect>) {
             Vec::new(),
         )],
         shortcuts: Vec::new(),
+        features: Features::default(),
         mode: Mode::default(),
         annotations: Annotations::default(),
         selection: rect.map_or(Selection::None, |rect| Selection::Selected {
@@ -647,6 +661,7 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         selection,
         mode,
         annotations,
+        features,
         ..
     } = &desktop.session
     else {
@@ -684,7 +699,7 @@ pub fn view(picker: &Picker, _: &mut Cx<Picker>) -> El {
         .on_drag(drag);
     match selection.rectangle(&frame.shot) {
         Some(rect) if rect.size().0 > 0 && rect.size().1 > 0 => {
-            reveal(root, frame, rect, selection, *mode, annotations)
+            reveal(root, frame, rect, selection, *mode, annotations, *features)
         }
         _ => root.child(
             el().key("shade")
@@ -771,6 +786,7 @@ fn reveal(
     selection: &Selection,
     mode: Mode,
     annotations: &Annotations,
+    features: Features,
 ) -> El {
     let shot = &frame.shot;
     let logical = |px: u32| (f64::from(px) / shot.scale) as f32;
@@ -781,7 +797,7 @@ fn reveal(
         selection,
         Selection::Selected { .. } | Selection::Marking { .. }
     )
-    .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh), mode));
+    .then(|| Toolbar::new([x1, y1, x2, y2], (sw, sh), mode, features));
     for (key, x, y, w, h) in [
         ("top", 0.0, 0.0, sw, y1),
         ("bottom", 0.0, y2, sw, sh - y2),
@@ -1182,6 +1198,7 @@ impl Desktop {
             selection,
             mode,
             annotations,
+            features,
             ..
         } = &mut self.session
         else {
@@ -1189,11 +1206,14 @@ impl Desktop {
         };
         let command = match command {
             Command::Primary => mode.primary(),
-            Command::CycleMode { backwards } => Command::SetMode(mode.cycle(backwards)),
+            Command::CycleMode { backwards } => Command::SetMode(mode.cycle(backwards, *features)),
             Command::Copy | Command::Save if *mode != Mode::Screenshot => return,
             command => command,
         };
         match command {
+            Command::SetMode(chosen) if !features.allows(Feature::for_mode(chosen)) => return,
+            Command::Tool(chosen) if !features.enabled(Feature::for_tool(chosen)) => return,
+            Command::SetColor(_) | Command::CycleColor if !features.has_annotations() => return,
             Command::SetMode(chosen) => {
                 *mode = chosen;
                 if chosen != Mode::Screenshot {
@@ -1355,6 +1375,45 @@ mod tests {
         );
         rt.frame(0.0);
         rt
+    }
+
+    #[test]
+    fn disabled_modes_and_tools_are_skipped() {
+        let mut prefs = rune::prefs::Prefs::memory();
+        prefs.set("feature_gif", &false).unwrap();
+        prefs.set("feature_redact", &false).unwrap();
+        let features = Features::load(&prefs);
+        assert_eq!(Mode::Screenshot.cycle(false, features), Mode::Video);
+        assert_eq!(Mode::Video.cycle(true, features), Mode::Screenshot);
+        prefs.set("feature_video", &false).unwrap();
+        assert_eq!(
+            Mode::Screenshot.cycle(false, Features::load(&prefs)),
+            Mode::Screenshot
+        );
+
+        let mut desktop = Desktop::default();
+        let mut picker = Picker::default();
+        sample(&mut picker, None);
+        desktop.session = std::mem::take(&mut picker.desktop.borrow_mut().session);
+        let Session::Picking {
+            features: session_features,
+            ..
+        } = &mut desktop.session
+        else {
+            panic!("expected a picker session");
+        };
+        *session_features = features;
+        let mut tx = Tx::default();
+        desktop.command(Command::SetMode(Mode::Gif), &mut tx);
+        desktop.command(Command::Tool(Tool::Redact), &mut tx);
+        let Session::Picking {
+            mode, annotations, ..
+        } = &desktop.session
+        else {
+            panic!("expected a picker session");
+        };
+        assert_eq!(*mode, Mode::Screenshot);
+        assert_eq!(annotations.tool, None);
     }
 
     fn run(rt: &mut Runtime<Picker>, command: Command) {

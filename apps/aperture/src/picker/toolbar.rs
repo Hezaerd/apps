@@ -2,6 +2,7 @@ use rune::{Color, Cursor, El, Icon, el, icon, row};
 
 use super::{Command, Mode, Picker, swatch_color};
 use crate::annotate::{Swatch, Tool};
+use crate::features::{Feature, Features};
 
 static SCREENSHOT: Icon = Icon {
     name: "aperture-screenshot",
@@ -104,6 +105,14 @@ impl Button {
         }
     }
 
+    const fn feature(self) -> Option<Feature> {
+        match self.command {
+            Command::SetMode(mode) => Feature::for_mode(mode),
+            Command::Tool(tool) => Some(Feature::for_tool(tool)),
+            _ => None,
+        }
+    }
+
     fn view(self, scale: f32, swatch: Swatch, checked: Option<bool>) -> El {
         let contents = match self.icon {
             Some(glyph) => icon(glyph, 16.0 * scale),
@@ -183,11 +192,23 @@ const PADDING: f32 = 4.0;
 const GAP: f32 = 8.0;
 const HEIGHT: f32 = BUTTON_SIZE + 2.0 * PADDING;
 
-fn buttons(mode: Mode) -> &'static [Button] {
-    match mode {
+fn mode_buttons(features: Features) -> impl Iterator<Item = (Mode, Button)> {
+    MODES.into_iter().filter(move |(_, button)| {
+        (features.enabled(Feature::Gif) || features.enabled(Feature::Video))
+            && features.allows(button.feature())
+    })
+}
+
+fn buttons(mode: Mode, features: Features) -> impl Iterator<Item = Button> {
+    let items = match mode {
         Mode::Screenshot => SCREENSHOT_BUTTONS,
         Mode::Gif | Mode::Video => RECORDING_BUTTONS,
-    }
+    };
+    items.iter().copied().filter(move |button| {
+        features.allows(button.feature())
+            && (!matches!(button.command, Command::CycleColor | Command::Undo)
+                || features.has_annotations())
+    })
 }
 
 pub(super) fn toolbar_origin(
@@ -219,11 +240,18 @@ pub(super) struct Toolbar {
     width: f32,
     scale: f32,
     mode: Mode,
+    features: Features,
 }
 
 impl Toolbar {
-    pub(super) fn new(selection: [f32; 4], screen: (f32, f32), mode: Mode) -> Self {
-        let width = BUTTON_SIZE * (MODES.len() + buttons(mode).len() + 1) as f32 + 2.0 * PADDING;
+    pub(super) fn new(
+        selection: [f32; 4],
+        screen: (f32, f32),
+        mode: Mode,
+        features: Features,
+    ) -> Self {
+        let count = mode_buttons(features).count() + buttons(mode, features).count() + 1;
+        let width = BUTTON_SIZE * count as f32 + 2.0 * PADDING;
         let scale = (screen.0 / width).min(screen.1 / HEIGHT).min(1.0);
         let (x, y) = toolbar_origin(selection, (width * scale, HEIGHT * scale), screen);
         Self {
@@ -232,6 +260,7 @@ impl Toolbar {
             width,
             scale,
             mode,
+            features,
         }
     }
 
@@ -255,12 +284,12 @@ impl Toolbar {
             .label_static("Capture mode")
             .radius(4.0 * scale)
             .fill(Color::WHITE.alpha(0.08))
-            .children(MODES.map(|(mode, button)| {
+            .children(mode_buttons(self.features).map(|(mode, button)| {
                 button
                     .view(scale, swatch, Some(mode == self.mode))
                     .role("radio")
             }));
-        row()
+        let mut bar = row()
             .key("toolbar")
             .absolute(self.x, self.y)
             .size(self.width * scale, HEIGHT * scale)
@@ -268,16 +297,18 @@ impl Toolbar {
             .radius(7.0 * scale)
             .fill(Color::BLACK.alpha(0.92))
             .cursor(Cursor::Default)
-            .no_window_drag()
-            .child(modes)
-            .children(buttons(self.mode).iter().map(|button| {
-                let checked = match button.command {
-                    Command::Tool(tool) => Some(active == Some(tool)),
-                    _ => None,
-                };
-                button.view(scale, swatch, checked)
-            }))
-            .child(CLOSE_BUTTON.view(scale, swatch, None))
+            .no_window_drag();
+        if mode_buttons(self.features).next().is_some() {
+            bar = bar.child(modes);
+        }
+        bar.children(buttons(self.mode, self.features).map(|button| {
+            let checked = match button.command {
+                Command::Tool(tool) => Some(active == Some(tool)),
+                _ => None,
+            };
+            button.view(scale, swatch, checked)
+        }))
+        .child(CLOSE_BUTTON.view(scale, swatch, None))
     }
 }
 
@@ -287,6 +318,47 @@ mod tests {
 
     const SCREEN: (f32, f32) = (300.0, 200.0);
     const BAR: (f32, f32) = (98.0, 38.0);
+
+    #[test]
+    fn toolbar_only_sizes_for_visible_buttons() {
+        for (off, width, labels) in [
+            (
+                &[][..],
+                398.0,
+                "Screenshot GIF Video Pen Line Arrow Box Redact Color Undo Copy Save Close",
+            ),
+            (
+                &["redact"][..],
+                368.0,
+                "Screenshot GIF Video Pen Line Arrow Box Color Undo Copy Save Close",
+            ),
+            (
+                &["gif", "video"][..],
+                308.0,
+                "Pen Line Arrow Box Redact Color Undo Copy Save Close",
+            ),
+            (
+                &["pen", "line", "arrow", "box", "redact"][..],
+                188.0,
+                "Screenshot GIF Video Copy Save Close",
+            ),
+        ] {
+            let mut prefs = rune::prefs::Prefs::memory();
+            for feature in off {
+                prefs.set(&format!("feature_{feature}"), &false).unwrap();
+            }
+            let features = Features::load(&prefs);
+            let bar = Toolbar::new([0.0; 4], (600.0, 400.0), Mode::Screenshot, features);
+            assert_eq!(bar.width, width);
+            let labels_seen: Vec<_> = mode_buttons(features)
+                .map(|(_, button)| button)
+                .chain(buttons(Mode::Screenshot, features))
+                .chain([CLOSE_BUTTON])
+                .map(|button| button.label)
+                .collect();
+            assert_eq!(labels_seen.join(" "), labels);
+        }
+    }
 
     #[test]
     fn positions_toolbar_below_above_then_inside() {
@@ -313,14 +385,24 @@ mod tests {
 
     #[test]
     fn moves_size_label_clear_of_the_toolbar() {
-        let toolbar = Toolbar::new([220.0, 50.0, 280.0, 200.0], SCREEN, Mode::Screenshot);
+        let toolbar = Toolbar::new(
+            [220.0, 50.0, 280.0, 200.0],
+            SCREEN,
+            Mode::Screenshot,
+            Features::default(),
+        );
         assert_eq!(toolbar.label_y([184.0, 20.0, 116.0, 24.0], SCREEN.1), 46.0);
         assert_eq!(toolbar.label_y([20.0, 46.0, 116.0, 24.0], SCREEN.1), 46.0);
     }
 
     #[test]
     fn wide_toolbar_fits_beside_a_small_selection_on_a_narrow_display() {
-        let toolbar = Toolbar::new([4.0, 20.0, 32.0, 62.0], (200.0, 140.0), Mode::Screenshot);
+        let toolbar = Toolbar::new(
+            [4.0, 20.0, 32.0, 62.0],
+            (200.0, 140.0),
+            Mode::Screenshot,
+            Features::default(),
+        );
         assert_eq!(toolbar.x, 0.0);
         assert_eq!(toolbar.y, 70.0);
         assert!((toolbar.x + toolbar.width * toolbar.scale - 200.0).abs() < 0.001);
