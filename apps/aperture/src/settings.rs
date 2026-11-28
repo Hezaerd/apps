@@ -1,17 +1,17 @@
+mod shortcuts;
+
 use rune::prefs::{Prefs, PrefsError};
 use rune::{
-    App, AppSpec, CpuFirst, Cursor, Cx, El, Mods, PhysicalKeyCode, Shortcut, ShortcutError, Tx,
-    WindowOptions, WindowSpec, col, el, row, text,
+    App, AppSpec, CpuFirst, Cursor, Cx, El, Tx, WindowOptions, WindowSpec, col, el, row, text,
 };
 use rune_kit::{
-    Button, ButtonVariant, Keybind, Kit, SegmentedControl, ShortcutRecorder, ShortcutRecorderState,
-    State as ControlState, Switch, shortcut_error_message,
+    Button, ButtonVariant, Keybind, Kit, SegmentedControl, State as ControlState, Switch,
 };
 
+#[cfg(not(test))]
 use crate::PREFS;
 use crate::autostart::Startup;
 use crate::features::{Feature, Features};
-use crate::hotkey::{self, Binding, SLOTS};
 use crate::picker::{State, keys::Keymap, toolbar};
 use crate::record::{Format, Options};
 
@@ -39,80 +39,19 @@ impl Tab {
         }
     }
 }
-const PRINT_SCREEN_HELP: &str = "Windows uses Print Screen for its own capture tool. Turn off \
-    Use the Print screen key to open screen capture in Settings > Accessibility > Keyboard.";
-const NO_HOTKEY: &str = "No hotkey is set. Click the Aperture tray icon to capture.";
-
 #[derive(Default)]
 pub struct Settings {
     desktop: State,
     tab: Tab,
-    recorders: [ShortcutRecorderState; 2],
-    notices: [Option<String>; 2],
+    shortcuts: shortcuts::Shortcuts,
     #[cfg(test)]
     prefs_path: std::path::PathBuf,
 }
 
 impl Settings {
-    pub fn open(&mut self, tx: &mut Tx) {
+    pub fn open(&mut self, _: &mut Tx) {
         self.tab = Tab::General;
-        self.sync(tx);
-    }
-
-    /// Shows the hotkeys Aperture holds now and drops any unfinished recording. A hotkey that
-    /// couldn't be registered shows its chord with the reason.
-    pub fn sync(&mut self, _: &mut Tx) {
-        for slot in 0..SLOTS.len() {
-            self.sync_slot(slot);
-        }
-    }
-
-    fn sync_slot(&mut self, slot: usize) {
-        let desktop = self.desktop.borrow();
-        let (recorder, notice) = match desktop.binding(slot) {
-            Binding::Off => (ShortcutRecorderState::new(None), None),
-            Binding::Held(shortcut, _) => {
-                (ShortcutRecorderState::new(Some(shortcut.clone())), None)
-            }
-            Binding::Refused(shortcut, error) => {
-                let mut recorder = ShortcutRecorderState::new(Some(shortcut.clone()));
-                recorder.mark_unregistered();
-                (
-                    recorder,
-                    Some(message(error, Some(shortcut), &Keymap::load(&self.prefs()))),
-                )
-            }
-        };
-        drop(desktop);
-        self.recorders[slot] = recorder;
-        self.notices[slot] = notice;
-    }
-
-    fn change(&mut self, slot: usize, next: Option<&Shortcut>) -> Result<(), ShortcutError> {
-        let result = self
-            .desktop
-            .borrow_mut()
-            .rebind(&mut self.prefs(), slot, next);
-        if result.is_ok() {
-            self.notices[slot] = None;
-        }
-        result
-    }
-
-    fn use_default(&mut self, slot: usize) {
-        let default = SLOTS[slot].default();
-        let result = self
-            .desktop
-            .borrow_mut()
-            .rebind(&mut self.prefs(), slot, Some(&default));
-        self.sync_slot(slot);
-        if let Err(error) = result {
-            self.notices[slot] = Some(message(
-                &error,
-                Some(&default),
-                &Keymap::load(&self.prefs()),
-            ));
-        }
+        self.shortcuts = shortcuts::Shortcuts::load(&self.desktop.borrow(), &self.prefs());
     }
 
     fn prefs(&self) -> Prefs {
@@ -152,73 +91,6 @@ pub fn window(desktop: State) -> WindowSpec<Settings> {
             ..Settings::default()
         });
     WindowSpec::from_app("settings", app)
-}
-
-fn message(error: &ShortcutError, chord: Option<&Shortcut>, keymap: &Keymap) -> String {
-    if let Some(owner) = chord.and_then(|chord| hotkey::reserved(keymap, chord)) {
-        return format!("Used by {owner}.");
-    }
-    match chord {
-        Some(chord)
-            if *error == ShortcutError::Conflict
-                && chord.physical_key() == PhysicalKeyCode::PrintScreen
-                && chord.modifiers() == Mods::default() =>
-        {
-            PRINT_SCREEN_HELP.into()
-        }
-        _ => shortcut_error_message(error, chord),
-    }
-}
-
-fn hotkey_row(settings: &Settings, slot: usize, k: &Kit) -> El {
-    let desktop = settings.desktop.borrow();
-    let other = desktop.binding(1 - slot).held().cloned();
-    let default = SLOTS[slot].default();
-    let is_default = desktop.binding(slot).held() == Some(&default);
-    drop(desktop);
-
-    let keymap = Keymap::load(&settings.prefs());
-    let recorder = ShortcutRecorder::new(
-        format!("hotkey-{slot}"),
-        &settings.recorders[slot],
-        move |s: &mut Settings| &mut s.recorders[slot],
-    )
-    .label(SLOTS[slot].name)
-    .on_change(move |s: &mut Settings, next, _| s.change(slot, next))
-    .error_message(move |error, chord| match chord {
-        Some(chord) if other.as_ref() == Some(chord) => {
-            format!(
-                "{} is already Aperture's other hotkey.",
-                hotkey::label(chord)
-            )
-        }
-        _ => message(error, chord, &keymap),
-    })
-    .width(240.0)
-    .build(k);
-    let reset = Button::new(format!("Use {}", hotkey::label(&default)))
-        .variant(ButtonVariant::Outline)
-        .disabled(is_default)
-        .on_press(move |s: &mut Settings| s.use_default(slot))
-        .build(k);
-
-    let mut column = col().gap(4.0).w_full().child(
-        row()
-            .gap(8.0)
-            .child(recorder)
-            .child(row().h(32.0).center_y().child(reset)),
-    );
-    if let Some(notice) = &settings.notices[slot] {
-        column = column.child(
-            text(notice.clone())
-                .key(format!("notice-{slot}"))
-                .font(k.ty.caption())
-                .color(k.c.danger.fg)
-                .wrap()
-                .w_full(),
-        );
-    }
-    column
 }
 
 fn heading(k: &Kit, title: &'static str) -> El {
@@ -606,41 +478,11 @@ fn tools(settings: &Settings, k: &Kit) -> El {
         ))
 }
 
-fn shortcuts(settings: &Settings, k: &Kit) -> El {
-    let none_held = {
-        let desktop = settings.desktop.borrow();
-        (0..SLOTS.len()).all(|slot| desktop.binding(slot).held().is_none())
-    };
-
-    let mut root = col()
-        .w_full()
-        .gap(12.0)
-        .child(heading(k, "Anywhere"))
-        .child(caption(
-            k,
-            "Escape cancels and Backspace clears the shortcut.",
-        ));
-    for slot in 0..SLOTS.len() {
-        root = root.child(hotkey_row(settings, slot, k));
-    }
-    if none_held {
-        root = root.child(
-            text(NO_HOTKEY)
-                .key("status")
-                .font(k.ty.caption())
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full(),
-        );
-    }
-    root
-}
-
 pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
     let k = Kit::neutral(cx.system_dark());
     let panel = match settings.tab {
         Tab::General => general(settings, &k),
-        Tab::Shortcuts => shortcuts(settings, &k),
+        Tab::Shortcuts => shortcuts::view(settings, &k),
         Tab::Tools => tools(settings, &k),
         Tab::Recording => recording_settings(settings, &k),
     };
@@ -654,6 +496,8 @@ pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
                 .key(format!("{} panel", settings.tab.label()))
                 .role("tabpanel")
                 .w_full()
+                .min_h(0.0)
+                .grow(1.0)
                 .padding(24.0),
         )
 }
@@ -662,14 +506,15 @@ pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
 mod tests {
     use std::path::PathBuf;
 
+    use crate::hotkey::{Binding, SLOTS};
     use rune::accesskit::{Role, Toggled};
-    use rune::{Env, PhysicalInput, Runtime};
+    use rune::{Env, Mods, PhysicalInput, PhysicalKeyCode, Runtime, ShortcutError};
     use tempfile::{TempDir, tempdir};
 
     use super::*;
 
     fn prefs_path(dir: &TempDir) -> PathBuf {
-        dir.path().join(PREFS).join("prefs.json")
+        dir.path().join(crate::PREFS).join("prefs.json")
     }
 
     fn runtime(dir: &TempDir) -> Runtime<Settings> {
@@ -685,6 +530,7 @@ mod tests {
                 scale: 1.0,
             },
         );
+        rt.update(Settings::open);
         rt.frame(0.2);
         rt
     }
@@ -736,11 +582,15 @@ mod tests {
         rt.frame(0.2);
     }
 
-    fn record(rt: &mut Runtime<Settings>, slot: usize, key: PhysicalKeyCode, mods: Mods) {
-        let (x, y) = rt.find(&format!("hotkey-{slot}")).unwrap();
+    fn record(rt: &mut Runtime<Settings>, cell: &str, key: PhysicalKeyCode, mods: Mods) {
+        let (x, y) = rt.find(cell).unwrap();
 
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
+        press_key(rt, key, mods);
+    }
+
+    fn press_key(rt: &mut Runtime<Settings>, key: PhysicalKeyCode, mods: Mods) {
         rt.physical_input(PhysicalInput::Key {
             key,
             mods,
@@ -857,9 +707,7 @@ mod tests {
             ctrl: true,
             ..Mods::default()
         };
-        record(&mut rt, 1, PhysicalKeyCode::KeyC, ctrl);
-        assert!(rt.state.recorders[1].is_recording());
-        assert!(rt.state.recorders[1].shortcut().is_none());
+        record(&mut rt, "capture-1", PhysicalKeyCode::KeyC, ctrl);
         assert!(shows(&rt, "Used by Copy."));
     }
 
@@ -868,9 +716,10 @@ mod tests {
         let dir = tempdir().unwrap();
         let mut rt = runtime(&dir);
         click(&mut rt, "Shortcuts");
-        assert!(shows(&rt, NO_HOTKEY));
-        assert!(shows(&rt, "Use Print Screen"));
-        assert!(shows(&rt, "Use Ctrl+Shift+S"));
+        assert!(shows(&rt, shortcuts::NO_HOTKEY));
+        assert!(shows(&rt, "Capture"));
+        assert!(shows(&rt, "Primary"));
+        assert!(shows(&rt, "Secondary"));
     }
 
     #[test]
@@ -879,11 +728,37 @@ mod tests {
         let mut rt = runtime(&dir);
         rt.state.desktop.borrow_mut().hotkeys[0] =
             Binding::Refused(SLOTS[0].default(), ShortcutError::Conflict);
-        rt.update(Settings::sync);
+        rt.update(Settings::open);
         click(&mut rt, "Shortcuts");
         rt.frame(0.2);
-        assert_eq!(rt.state.recorders[0].shortcut(), Some(&SLOTS[0].default()));
-        assert!(shows(&rt, PRINT_SCREEN_HELP));
+        assert!(shows(&rt, shortcuts::PRINT_SCREEN_HELP));
+    }
+
+    #[test]
+    fn picker_recorders_save_refuse_clear_and_reset_bindings() {
+        let dir = tempdir().unwrap();
+        let mut rt = runtime(&dir);
+        click(&mut rt, "Shortcuts");
+        let mods = Mods::default();
+        let saved = || Prefs::at(prefs_path(&dir)).get::<[String; 2]>("shortcut_pen");
+
+        record(&mut rt, "pen-0", PhysicalKeyCode::KeyQ, mods);
+        assert_eq!(saved(), Some(["q".into(), "".into()]));
+        record(&mut rt, "pen-1", PhysicalKeyCode::KeyL, mods);
+        assert!(shows(&rt, "Used by Line."));
+        assert_eq!(saved(), Some(["q".into(), "".into()]));
+        press_key(&mut rt, PhysicalKeyCode::KeyF, mods);
+        assert_eq!(saved(), Some(["q".into(), "f".into()]));
+        record(&mut rt, "pen-0", PhysicalKeyCode::Backspace, mods);
+        assert_eq!(saved(), Some(["".into(), "f".into()]));
+        click(&mut rt, "Reset Pen");
+        assert_eq!(saved(), Some(["p".into(), "".into()]));
+        assert!(
+            rt.accessibility_tree()
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Reset Pen") && node.is_disabled())
+        );
     }
 
     #[test]

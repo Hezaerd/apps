@@ -360,13 +360,31 @@ impl Keymap {
             .then_some("Selection nudge")
     }
 
-    fn check(&self, chord: &Shortcut, skip: impl Fn(usize, usize) -> bool) -> Result<(), Conflict> {
-        let owner = if self.globals.iter().flatten().any(|key| key == chord) {
+    pub fn picker_conflict(
+        &self,
+        action: usize,
+        slot: usize,
+        chord: &Shortcut,
+    ) -> Option<&'static str> {
+        self.conflicting_owner(chord, |i, s| i == action && s == slot)
+    }
+
+    pub fn global_conflict(&self, slot: usize, chord: &Shortcut) -> Option<&'static str> {
+        hotkey::reserved(self, chord).or_else(|| {
+            (self.globals[1 - slot].as_ref() == Some(chord)).then_some(hotkey::CAPTURE_NAME)
+        })
+    }
+
+    fn conflicting_owner(
+        &self,
+        chord: &Shortcut,
+        skip: impl Fn(usize, usize) -> bool,
+    ) -> Option<&'static str> {
+        if self.globals.iter().flatten().any(|key| key == chord) {
             Some(hotkey::CAPTURE_NAME)
         } else {
             self.picker_owner(chord, skip)
-        };
-        owner.map_or(Ok(()), |name| Err(Conflict(name)))
+        }
     }
 
     pub fn set(
@@ -375,8 +393,8 @@ impl Keymap {
         slot: usize,
         next: Option<&Shortcut>,
     ) -> Result<(), Conflict> {
-        if let Some(next) = next {
-            self.check(next, |i, s| i == action && s == slot)?;
+        if let Some(owner) = next.and_then(|next| self.picker_conflict(action, slot, next)) {
+            return Err(Conflict(owner));
         }
         self.bindings[action][slot] = next.cloned();
         Ok(())
@@ -385,7 +403,9 @@ impl Keymap {
     pub fn reset(&mut self, action: usize) -> Result<(), Conflict> {
         let defaults = ACTIONS[action].defaults();
         for chord in defaults.iter().flatten() {
-            self.check(chord, |i, _| i == action)?;
+            if let Some(owner) = self.conflicting_owner(chord, |i, _| i == action) {
+                return Err(Conflict(owner));
+            }
         }
         self.bindings[action] = defaults;
         Ok(())

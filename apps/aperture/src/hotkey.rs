@@ -10,18 +10,15 @@ pub(crate) const CAPTURE_NAME: &str = "Capture";
 /// Aperture holds two capture hotkeys at once. Each slot is saved under its own key.
 pub const SLOTS: [Slot; 2] = [
     Slot {
-        name: "First hotkey",
         key: "capture_hotkey",
         default: "printscreen",
     },
     Slot {
-        name: "Second hotkey",
         key: "capture_hotkey_2",
         default: "ctrl+shift+s",
     },
 ];
 pub struct Slot {
-    pub name: &'static str,
     key: &'static str,
     default: &'static str,
 }
@@ -132,8 +129,7 @@ impl Desktop {
     ) -> Result<(), ShortcutError> {
         let keymap = Keymap::load(prefs);
         if let Some(next) = next
-            && (reserved(&keymap, next).is_some()
-                || wanted(prefs)[1 - slot].as_ref() == Some(next)
+            && (keymap.global_conflict(slot, next).is_some()
                 || self.hotkeys[1 - slot].held() == Some(next))
         {
             return Err(ShortcutError::Conflict);
@@ -160,15 +156,91 @@ impl Desktop {
             Some((shortcut, id)) => Binding::Held(shortcut, id),
             None => Binding::Off,
         };
-        let saved = next.map(Shortcut::to_string).unwrap_or_default();
-        if let Err(error) = prefs.set(SLOTS[slot].key, &saved) {
-            crate::log::log!("Aperture could not save the hotkey: {error}");
+        self.save_hotkeys(prefs, [slot]);
+        Ok(())
+    }
+
+    pub fn reset_hotkeys(&mut self, prefs: &mut Prefs) -> Result<(), (Shortcut, ShortcutError)> {
+        let defaults = SLOTS.each_ref().map(Slot::default);
+        let keymap = Keymap::load(prefs);
+        let app = self
+            .app
+            .clone()
+            .ok_or_else(|| (defaults[0].clone(), ShortcutError::NotRunning))?;
+        let registered = |binding: &Binding| match binding {
+            Binding::Held(_, id) => Some(*id),
+            _ => None,
+        };
+        let mut staged = Vec::new();
+        let mut next = [None; 2];
+        for (slot, chord) in defaults.iter().enumerate() {
+            if let Some(id) = self
+                .hotkeys
+                .iter()
+                .find(|binding| binding.held() == Some(chord))
+                .and_then(registered)
+            {
+                next[slot] = Some(id);
+                continue;
+            }
+            match self.register(&keymap, chord) {
+                Ok(id) => {
+                    staged.push(id);
+                    next[slot] = Some(id);
+                }
+                Err(error) => {
+                    for id in staged {
+                        let _ = app.unregister_shortcut(id);
+                    }
+                    return Err((chord.clone(), error));
+                }
+            }
+        }
+        let mut released = Vec::new();
+        for (slot, binding) in self.hotkeys.iter().enumerate() {
+            if let Binding::Held(chord, id) = binding
+                && !next.contains(&Some(*id))
+            {
+                if let Err(error) = app.unregister_shortcut(*id) {
+                    let conflict = (chord.clone(), error);
+                    for id in staged {
+                        let _ = app.unregister_shortcut(id);
+                    }
+                    for (slot, chord) in released {
+                        self.hotkeys[slot] = match self.register(&keymap, &chord) {
+                            Ok(id) => Binding::Held(chord, id),
+                            Err(error) => Binding::Refused(chord, error),
+                        };
+                    }
+                    return Err(conflict);
+                }
+                released.push((slot, chord.clone()));
+            }
+        }
+        self.hotkeys = std::array::from_fn(|slot| {
+            Binding::Held(
+                defaults[slot].clone(),
+                next[slot].expect("both hotkeys registered"),
+            )
+        });
+        self.save_hotkeys(prefs, 0..SLOTS.len());
+        Ok(())
+    }
+
+    fn save_hotkeys(&self, prefs: &mut Prefs, slots: impl IntoIterator<Item = usize>) {
+        for slot in slots {
+            let saved = self.hotkeys[slot]
+                .held()
+                .map(Shortcut::to_string)
+                .unwrap_or_default();
+            if let Err(error) = prefs.set(SLOTS[slot].key, &saved) {
+                crate::log::log!("Aperture could not save the hotkey: {error}");
+            }
         }
         if let Some(tray) = &self.tray {
             tray.set_tooltip(self.tooltip());
         }
         crate::log::log!("Aperture hotkeys: {}", self.hotkey_labels());
-        Ok(())
     }
 
     fn register(&self, keymap: &Keymap, shortcut: &Shortcut) -> Result<ShortcutId, ShortcutError> {
