@@ -278,14 +278,22 @@ fn recording_settings(settings: &Settings, k: &Kit) -> El {
         }
         section = section
             .child(field(fps_label, fps_control))
-            .child(field(limit_label_text, limit_control.build(k)));
+            .child(field(limit_label_text, limit_control.build(k)))
+            .child(field(
+                SHOW_CURSOR,
+                Switch::new(options.cursor)
+                    .label(match format {
+                        Format::Gif => "Show the cursor in GIF",
+                        Format::Mp4 => "Show the cursor in Video",
+                    })
+                    .hide_label()
+                    .on_toggle(move |s: &mut Settings| {
+                        s.save(|prefs| prefs.set(format.cursor_key(), &!options.cursor))
+                    })
+                    .build(k),
+            ));
     }
-    let cursor = Switch::new(Options::cursor(&prefs))
-        .label(SHOW_CURSOR)
-        .hide_label()
-        .on_toggle(|s: &mut Settings| s.save(Options::toggle_cursor))
-        .build(k);
-    section.child(field(SHOW_CURSOR, cursor))
+    section
 }
 
 pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
@@ -482,7 +490,7 @@ mod tests {
         for label in ["GIF stop after 5 minutes", "Video stop after 5 minutes"] {
             assert_toggled(&rt, Role::RadioButton, label, Toggled::False);
         }
-        assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::True);
+        assert_toggled(&rt, Role::Switch, "Show the cursor in GIF", Toggled::True);
     }
 
     #[test]
@@ -494,7 +502,7 @@ mod tests {
             "GIF stop after 30 seconds",
             "60 fps",
             "Video stop after 60 minutes",
-            "Show the cursor",
+            "Show the cursor in GIF",
         ] {
             click(&mut rt, label);
         }
@@ -509,7 +517,7 @@ mod tests {
         assert_selected(&rt, "GIF stop after", "GIF stop after 30 seconds");
         assert_selected(&rt, "Video frame rate", "60 fps");
         assert_selected(&rt, "Video stop after", "Video stop after 60 minutes");
-        assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::False);
+        assert_toggled(&rt, Role::Switch, "Show the cursor in GIF", Toggled::False);
     }
 
     #[test]
@@ -528,6 +536,6 @@ mod tests {
         assert_selected(&rt, "GIF stop after", "GIF stop after 1 minute");
         assert_selected(&rt, "Video frame rate", "30 fps");
         assert_selected(&rt, "Video stop after", "Video stop after 15 minutes");
-        assert_toggled(&rt, Role::Switch, "Show the cursor", Toggled::True);
+        assert_toggled(&rt, Role::Switch, "Show the cursor in GIF", Toggled::True);
     }
 }
