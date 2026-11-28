@@ -1,4 +1,4 @@
-import { occurrenceAt } from './plan.ts';
+import { occurrenceAt, occurrenceDay } from './plan.ts';
 import type { Occurrence } from './plan.ts';
 import { parseOccurrenceKey } from './records.ts';
 import type { MemberId, Nudge } from './records.ts';
@@ -65,8 +65,8 @@ export function decideNudge(home: ReminderHousehold, request: NudgeRequest): Nud
   if (to === request.from) return { ok: false, code: 'self' };
   if (!request.reachable.has(to)) return { ok: false, code: 'no_devices' };
   if (isQuietHour(request.now, request.timeZone)) return { ok: false, code: 'quiet_hours' };
-  if (occurrence.date !== dayIn(request.now, request.timeZone))
-    return { ok: false, code: 'not_today' };
+  const today = dayIn(request.now, request.timeZone);
+  if (occurrenceDay(occurrence, today) !== today) return { ok: false, code: 'not_today' };
   const until = (request.last?.at ?? -Infinity) + NUDGE_COOLDOWN_MS;
   if (request.now < until) return { ok: false, code: 'cooldown', until };
 

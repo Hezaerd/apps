@@ -712,7 +712,11 @@ test('a nudge reaches only the target’s devices and every device sees it', asy
 test('each refused nudge says why', async (t) => {
   const h = await household(t, Date.parse('2026-11-16T22:02:00Z'));
   await h.subscribe(laura, 'https://push.test/laura-phone');
-  const poubelles = { ...table, id: 'poubelles', days: [1, 4] as Chore['days'] };
+  const poubelles: Chore = {
+    ...table,
+    id: 'poubelles',
+    schedule: { kind: 'days', days: [1, 4], every: 1 },
+  };
   await h.sync(laura, [{ c: 'chores', k: poubelles.id, v: poubelles }]);
 
   const unknown = ['nope', 'table:2026-13-40', 'poubelles:2026-11-15', 'ailleurs:2026-11-16'];

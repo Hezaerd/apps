@@ -1,4 +1,4 @@
-import type { Chore, IsoDate, Weekday } from '../../shared/records.ts';
+import type { IsoDate, Weekday } from '../../shared/records.ts';
 import { weekdayOf } from '../../shared/rotation.ts';
 
 export const DAY_NAMES = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
@@ -54,10 +54,14 @@ export function clockTime(at: number): string {
   return new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 }
 
-export function daysLabel(days: Chore['days']): string {
-  if (days.length === 7) return 'Tous les jours';
+export function daysLabel(days: readonly Weekday[], abbreviated = false): string {
+  if (days.length === 7) return abbreviated ? 'tous les jours' : 'Tous les jours';
   return WEEK_ORDER.filter((day) => days.includes(day))
-    .map((day) => DAY_SHORT[day]!.replace(/^./, (first) => first.toUpperCase()))
+    .map((day) =>
+      abbreviated
+        ? `${DAY_SHORT[day]}.`
+        : DAY_SHORT[day]!.replace(/^./, (first) => first.toUpperCase()),
+    )
     .join(', ');
 }
 

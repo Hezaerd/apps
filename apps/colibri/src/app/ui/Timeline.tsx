@@ -1,4 +1,4 @@
-import { occurrenceState } from '../../shared/plan.ts';
+import { occurrenceDay, occurrenceState } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
 import type { IsoDate, OccurrenceKey } from '../../shared/records.ts';
 import { turnNote } from '../../shared/roster.ts';
@@ -39,6 +39,7 @@ export function TimelineRow({
   const { chore, assignee, completion } = occurrence;
   const mine = assignee === home.me;
   const state = occurrenceState(occurrence, today);
+  const onToday = occurrenceDay(occurrence, today) === today;
   const note = noteText(home, turnNote(occurrence, home.me));
   const classes = ['line', mine ? '' : 'other', completion ? 'done' : ''].join(' ');
 
@@ -54,7 +55,7 @@ export function TimelineRow({
     );
   } else if (completion) {
     end = <span className="okay">fait {clockTime(completion.at)}</span>;
-  } else if (occurrence.date === today) {
+  } else if (onToday) {
     end = <NudgeButton home={home} occurrence={occurrence} variant="row" />;
   } else if (state === 'late') {
     end = <span className="late">oublié</span>;
@@ -75,6 +76,7 @@ export function TimelineRow({
                 <span className="sub">
                   <Name home={home} id={assignee} />
                   {note && ` · ${note}`}
+                  {onToday && state === 'late' && <span className="late"> · oublié</span>}
                 </span>
               )}
         </span>

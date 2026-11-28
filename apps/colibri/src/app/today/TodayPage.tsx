@@ -52,7 +52,7 @@ function Today({ userId, data }: { userId: string; data: HomeData }) {
   const [picked, setPicked] = useState<{ day: IsoDate; on: IsoDate } | null>(null);
   const day = picked?.on === today ? picked.day : today;
 
-  const occurrences = occurrencesOn(home, day);
+  const occurrences = occurrencesOn(home, day, today);
   const mine = occurrences.filter((occurrence) => occurrence.assignee === home.me);
   const open = occurrences.filter((occurrence) => occurrence.assignee === null);
   const others = occurrences.filter(

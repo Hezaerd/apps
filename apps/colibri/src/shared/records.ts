@@ -52,42 +52,64 @@ export const occurrenceKeySchema = z.string().transform((value, ctx) => {
 export const clockSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 export type Clock = z.infer<typeof clockSchema>;
 
-export const choreSchema = z.preprocess(
-  (value) => {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
-    const row = value as Record<string, unknown>;
-    return { ...row, times: 'times' in row ? row.times : [row.time ?? null] };
-  },
+const every = z.int().min(1).max(12);
+const scheduleSchema = z.discriminatedUnion('kind', [
   z.object({
-    id: z
-      .string()
-      .min(1)
-      .regex(/^[^:]+$/),
-    title: z.string().min(1),
-    emoji: z.string().min(1),
+    kind: z.literal('days'),
     days: z
       .array(weekdaySchema)
       .min(1)
       .refine((days) => new Set(days).size === days.length, {
         message: 'Weekdays must be unique',
       }),
-    start: isoDateSchema,
-    turns: z.enum(['each', 'week']).default('each'),
-    rotation: z.array(memberIdSchema),
-    times: z
-      .array(clockSchema.nullable())
-      .min(1)
-      .max(4)
-      .refine(
-        (times) =>
-          new Set(times.filter((time) => time !== null)).size ===
-          times.filter((time) => time !== null).length,
-        { message: 'Clock times must be unique' },
-      )
-      .transform((times) => times.toSorted((a, b) => (a ?? '24:00').localeCompare(b ?? '24:00'))),
-    remind: z.boolean(),
-    archived: z.boolean(),
+    every,
   }),
+  z.object({ kind: z.literal('free'), every }),
+]);
+
+export const choreSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+    const row = value as Record<string, unknown>;
+    return {
+      ...row,
+      schedule: 'schedule' in row ? row.schedule : { kind: 'days', days: row.days, every: 1 },
+      times: 'times' in row ? row.times : [row.time ?? null],
+    };
+  },
+  z
+    .object({
+      id: z
+        .string()
+        .min(1)
+        .regex(/^[^:]+$/),
+      title: z.string().min(1),
+      emoji: z.string().min(1),
+      schedule: scheduleSchema,
+      start: isoDateSchema,
+      turns: z.enum(['each', 'week']).default('each'),
+      rotation: z.array(memberIdSchema),
+      times: z
+        .array(clockSchema.nullable())
+        .min(1)
+        .max(4)
+        .refine(
+          (times) =>
+            new Set(times.filter((time) => time !== null)).size ===
+            times.filter((time) => time !== null).length,
+          { message: 'Clock times must be unique' },
+        )
+        .transform((times) => times.toSorted((a, b) => (a ?? '24:00').localeCompare(b ?? '24:00'))),
+      remind: z.boolean(),
+      archived: z.boolean(),
+    })
+    .refine(({ schedule, times }) => schedule.kind === 'days' || times.length === 1, {
+      path: ['times'],
+      message: 'Chores without fixed days must have one time slot',
+    })
+    .transform((chore) =>
+      chore.schedule.kind === 'free' ? { ...chore, turns: 'each' as const } : chore,
+    ),
 );
 export type Chore = z.infer<typeof choreSchema>;
 
@@ -102,6 +124,7 @@ export const completionSchema = z.object({
   key: occurrenceKeySchema,
   by: memberIdSchema,
   at: z.number().finite().nonnegative(),
+  on: isoDateSchema.optional(),
 });
 export type Completion = z.infer<typeof completionSchema>;
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { freeDueDate } from '../../shared/plan.ts';
 import type { Chore, IsoDate } from '../../shared/records.ts';
 import { weekOwnerOf } from '../../shared/rotation.ts';
 import { SUGGESTIONS } from '../../shared/suggestions.ts';
@@ -10,7 +11,7 @@ import { saveChore, useHousehold } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
 import { useToday } from '../data/today.ts';
 import { Avatar, displayName } from '../ui/bits.tsx';
-import { daysLabel } from '../ui/format.ts';
+import { daysLabel, shortDate } from '../ui/format.ts';
 import { SwipeRow } from '../ui/SwipeRow.tsx';
 import { ChoreEditor, deleteWithUndo, newChoreId } from './ChoreEditor.tsx';
 import type { EditorTarget } from './ChoreEditor.tsx';
@@ -146,7 +147,12 @@ function ChoreRow({
       : new Intl.ListFormat('fr', { type: 'conjunction' }).format(
           members.map((id) => displayName(home, id)),
         );
-  const label = [chore.title, whenLabel(chore).replaceAll(', ', ' et ').replace(' · ', ', '), names]
+  const due =
+    chore.schedule.kind === 'free' ? freeDueDate(chore, home.completions.values()) : undefined;
+  const next = due && due < today ? today : due;
+  const when = whenLabel(chore, next);
+  const longSchedule = chore.schedule.kind === 'free' || chore.schedule.every > 1;
+  const label = [chore.title, when.replaceAll(', ', ' et ').replaceAll(' · ', ', '), names]
     .filter(Boolean)
     .join(', ');
   return (
@@ -171,7 +177,7 @@ function ChoreRow({
         </span>
         <span className="body">
           <span className="what">{chore.title}</span>
-          <span className="sub">{whenLabel(chore)}</span>
+          <span className={longSchedule ? 'sub schedule-summary' : 'sub'}>{when}</span>
         </span>
         <span className="chore-members" aria-hidden="true">
           {members.length === 0 ? (
@@ -185,10 +191,19 @@ function ChoreRow({
   );
 }
 
-function whenLabel(chore: Pick<Chore, 'days' | 'times'>): string {
+function whenLabel(chore: Pick<Chore, 'schedule' | 'times'>, next?: IsoDate): string {
+  const { schedule } = chore;
   const times =
     chore.times.length > 1 && chore.times.some((time) => time === null)
       ? `${chore.times.length} fois par jour`
       : chore.times.filter(Boolean).join(', ');
-  return [daysLabel(chore.days), times].filter(Boolean).join(' · ');
+  const interval =
+    schedule.every === 1 ? 'Chaque semaine' : `Toutes les ${schedule.every} semaines`;
+  const timing =
+    schedule.kind === 'free'
+      ? [interval, next && `prochaine fois ${shortDate(next)}`]
+      : schedule.every === 1
+        ? [daysLabel(schedule.days)]
+        : [interval, daysLabel(schedule.days, true)];
+  return [...timing, times].filter(Boolean).join(' · ');
 }

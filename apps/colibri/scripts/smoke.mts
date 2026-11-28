@@ -105,7 +105,7 @@ async function main() {
     title: 'Vaisselle',
     times: [null],
     emoji: '🍽️',
-    days: [0, 1, 2, 3, 4, 5, 6],
+    schedule: { kind: 'days', days: [0, 1, 2, 3, 4, 5, 6], every: 1 },
     start: '2030-01-01',
     rotation: [a.id, b.id],
     remind: false,

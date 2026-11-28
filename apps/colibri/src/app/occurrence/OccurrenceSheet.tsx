@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { occurrenceAt } from '../../shared/plan.ts';
+import { occurrenceAt, occurrenceDay } from '../../shared/plan.ts';
 import type { Occurrence } from '../../shared/plan.ts';
 import type { MemberId, OccurrenceKey } from '../../shared/records.ts';
 import type { HomeData } from '../data/db.ts';
@@ -71,7 +71,7 @@ function Details({
       </SheetTitle>
       <p className="sheet-facts">
         {[
-          dayTitle(occurrence.date),
+          dayTitle(completion ? occurrenceDay(occurrence, today) : occurrence.date),
           occurrence.time ?? (chore.times.length > 1 ? slotLabel(occurrence.slot) : null),
           note && note.charAt(0).toUpperCase() + note.slice(1),
         ]
@@ -89,9 +89,12 @@ function Details({
         >
           {action}
         </button>
-        {!completion && assignee !== null && assignee !== home.me && occurrence.date === today && (
-          <NudgeButton home={home} occurrence={occurrence} variant="sheet" onSent={onClose} />
-        )}
+        {!completion &&
+          assignee !== null &&
+          assignee !== home.me &&
+          occurrenceDay(occurrence, today) === today && (
+            <NudgeButton home={home} occurrence={occurrence} variant="sheet" onSent={onClose} />
+          )}
       </div>
       <fieldset className="reassign">
         <legend className="lbl">

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { byKey } from './plan.ts';
 import { choreSchema, memberIdSchema, memberSchema, parseIsoDate } from './records.ts';
 import type { Chore, Completion, Override } from './records.ts';
-import { STALE_MS, dayIn, minuteIn, planReminders } from './reminders.ts';
+import { STALE_MS, dayIn, minuteIn, planReminders, zonedTime } from './reminders.ts';
 import type { ReminderHousehold } from './reminders.ts';
 import { occurrenceKey } from './rotation.ts';
 
@@ -134,4 +134,47 @@ test('a chore that starts later still gets its first reminder', () => {
   const later = { ...table, start: parseIsoDate('2027-02-01') };
   const { next } = planReminders(household([later]), PARIS, at, at);
   assert.equal(next, Date.parse('2027-02-01T18:30:00Z'));
+});
+
+test('fixed reminders skip inactive weeks even when the cycle exceeds eight weeks', () => {
+  const fixed: Chore = {
+    ...table,
+    start: parseIsoDate('2026-11-16'),
+    schedule: { kind: 'days', days: [1], every: 12 },
+  };
+  const home = household([fixed]);
+  const next = Date.parse('2027-02-08T18:30:00Z');
+  assert.equal(planReminders(home, PARIS, at, at - 60_000).due[0]?.key, key);
+  const inactive = Date.parse('2026-11-23T18:30:00Z');
+  assert.deepEqual(planReminders(home, PARIS, inactive, at), { due: [], next });
+  assert.equal(planReminders(home, PARIS, next, at).due[0]?.key, 'table:2027-02-08');
+});
+
+test('free reminders use the pending key once and wait for a tick before rescheduling', () => {
+  const free: Chore = { ...table, start: day, schedule: { kind: 'free', every: 2 } };
+  const home = household([free], [{ key, assignee: leo, by: jules }]);
+  const plan = planReminders(home, PARIS, at, at - 60_000);
+  assert.deepEqual(
+    plan.due.map((reminder) => ({ key: reminder.key, to: reminder.to })),
+    [{ key, to: leo }],
+  );
+  assert.deepEqual(planReminders(home, PARIS, at, at), { due: [], next: null });
+  const on = parseIsoDate('2026-11-17');
+  const tickedAt = zonedTime(on, '18:00', PARIS);
+  assert.deepEqual(planReminders(home, PARIS, tickedAt, at), { due: [], next: null });
+  const ticked = household([free], [], [{ key, by: leo, at: tickedAt, on }]);
+  const next = Date.parse('2026-12-01T18:30:00Z');
+  assert.deepEqual(planReminders(ticked, PARIS, tickedAt, at), { due: [], next });
+  assert.equal(planReminders(ticked, PARIS, next, at).due[0]?.to, jules);
+});
+
+test('a missed free reminder cannot spill into the following day within the grace period', () => {
+  const free: Chore = {
+    ...table,
+    start: day,
+    schedule: { kind: 'free', every: 2 },
+    times: ['23:55'],
+  };
+  const now = Date.parse('2026-11-16T23:00:00Z');
+  assert.deepEqual(planReminders(household([free]), PARIS, now, at), { due: [], next: null });
 });

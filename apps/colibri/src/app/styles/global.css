@@ -665,6 +665,9 @@ section + section {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chore-item .schedule-summary {
+  white-space: normal;
+}
 .chore-members {
   display: flex;
   flex: none;

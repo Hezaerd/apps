@@ -5,7 +5,7 @@ import type { FormEvent } from 'react';
 import { DEFAULT_EMOJI, pickEmoji } from '../../shared/emoji.ts';
 import { choreSchema } from '../../shared/records.ts';
 import type { Chore, IsoDate, MemberId, Weekday } from '../../shared/records.ts';
-import { shiftWeekOwner, weekOwnerOf } from '../../shared/rotation.ts';
+import { scheduleStart, shiftWeekOwner, weekOwnerOf } from '../../shared/rotation.ts';
 import type { HomeData } from '../data/db.ts';
 import { deleteChore, saveChore } from '../data/household.ts';
 import type { HouseholdView } from '../data/household.ts';
@@ -86,7 +86,11 @@ function ChoreForm({
   const titleId = useId();
   const [title, setTitle] = useState(editing?.title ?? '');
   const [emoji, setEmoji] = useState(editing?.emoji ?? DEFAULT_EMOJI);
-  const [days, setDays] = useState<Weekday[]>(editing?.days ?? [...WEEK_ORDER]);
+  const [kind, setKind] = useState<Chore['schedule']['kind']>(editing?.schedule.kind ?? 'days');
+  const [every, setEvery] = useState(editing?.schedule.every ?? 1);
+  const [days, setDays] = useState<Weekday[]>(
+    editing?.schedule.kind === 'days' ? editing.schedule.days : [...WEEK_ORDER],
+  );
   const [rotation, setRotation] = useState<MemberId[]>(
     editing?.rotation ?? home.members.map((member) => member.id),
   );
@@ -94,9 +98,12 @@ function ChoreForm({
   const [slots, setSlots] = useState(() =>
     (editing?.times ?? [null]).map((time) => ({ id: crypto.randomUUID(), time })),
   );
-  const times = slots.map((slot) => slot.time);
+  const fixed = kind === 'days';
+  const visibleSlots = fixed ? slots : slots.slice(0, 1);
+  const times = visibleSlots.map((slot) => slot.time);
   const [remind, setRemind] = useState(editing?.remind ?? false);
-  const schedule = { start: editing?.start ?? today, rotation };
+  const schedule: Chore['schedule'] = fixed ? { kind, days, every } : { kind, every };
+  const cycle = { start: scheduleStart(editing, schedule, today), rotation, schedule };
   const rotates = rotation.length > 1;
   const assigneeHint =
     rotation.length === 0
@@ -111,9 +118,8 @@ function ChoreForm({
     id: target.kind === 'edit' ? target.chore.id : target.id,
     title: title.trim(),
     emoji,
-    days,
-    ...schedule,
-    turns: rotates ? turns : 'each',
+    ...cycle,
+    turns: fixed && rotates ? turns : 'each',
     times,
     remind,
     archived: editing?.archived ?? false,
@@ -173,32 +179,76 @@ function ChoreForm({
       </div>
 
       <fieldset className="field">
-        <legend className="lbl">Jours</legend>
+        <legend className="lbl">Rythme</legend>
         <div className="seg">
-          {WEEK_ORDER.map((day) => (
+          {(
+            [
+              ['days', 'Jours fixes'],
+              ['free', 'Pas de jour fixe'],
+            ] as const
+          ).map(([value, label]) => (
             <button
-              key={day}
+              key={value}
               type="button"
-              aria-pressed={days.includes(day)}
-              aria-label={DAY_NAMES[day]}
-              onClick={() => toggleDay(day)}
+              aria-pressed={kind === value}
+              onClick={() => setKind(value)}
             >
-              {DAY_LETTERS[day]}
+              {label}
             </button>
           ))}
         </div>
       </fieldset>
 
       <fieldset className="field">
-        <legend className="lbl">Heures</legend>
-        {slots.map(({ id, time }, index) => (
+        <legend className="lbl">Toutes les</legend>
+        <div className="seg">
+          {[1, 2, 3, 4].map((weeks) => (
+            <button
+              key={weeks}
+              type="button"
+              aria-pressed={every === weeks}
+              onClick={() => setEvery(weeks)}
+            >
+              {weeks === 1 ? 'Chaque semaine' : `${weeks} sem.`}
+            </button>
+          ))}
+          {every > 4 && (
+            <button type="button" aria-pressed="true" disabled>
+              {every} sem.
+            </button>
+          )}
+        </div>
+      </fieldset>
+
+      {fixed && (
+        <fieldset className="field">
+          <legend className="lbl">Jours</legend>
+          <div className="seg">
+            {WEEK_ORDER.map((day) => (
+              <button
+                key={day}
+                type="button"
+                aria-pressed={days.includes(day)}
+                aria-label={DAY_NAMES[day]}
+                onClick={() => toggleDay(day)}
+              >
+                {DAY_LETTERS[day]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      <fieldset className="field">
+        <legend className="lbl">{fixed ? 'Heures' : 'Heure'}</legend>
+        {visibleSlots.map(({ id, time }, index) => (
           <div className="slot-row" key={id}>
             <label className="slot-time">
-              {slots.length > 1 && <span className="hint">{slotLabel(index)}</span>}
+              {times.length > 1 && <span className="hint">{slotLabel(index)}</span>}
               <input
                 className="input"
                 type="time"
-                aria-label={slots.length > 1 ? undefined : 'Heure'}
+                aria-label={times.length > 1 ? undefined : 'Heure'}
                 step="900"
                 value={time ?? ''}
                 onChange={(event) =>
@@ -223,7 +273,7 @@ function ChoreForm({
           </div>
         ))}
         <p className="hint">Laisse vide si l'heure n'a pas d'importance.</p>
-        {times.length < 4 && (
+        {fixed && times.length < 4 && (
           <button
             type="button"
             className="text-button"
@@ -260,7 +310,7 @@ function ChoreForm({
         <p className="hint">{assigneeHint}</p>
       </fieldset>
 
-      {rotates && (
+      {fixed && rotates && (
         <fieldset className="field">
           <legend className="lbl">Tours</legend>
           <div className="seg">
@@ -283,17 +333,17 @@ function ChoreForm({
         </fieldset>
       )}
 
-      {rotates && turns === 'week' && (
+      {fixed && rotates && turns === 'week' && (
         <fieldset className="field">
-          <legend className="lbl">Cette semaine</legend>
+          <legend className="lbl">{every === 1 ? 'Cette semaine' : 'Tour actuel'}</legend>
           <div className="seg">
             {rotation.map((id) => (
               <button
                 key={id}
                 type="button"
                 className={toneOf(home.memberOf.get(id))}
-                aria-pressed={weekOwnerOf(schedule, today) === id}
-                onClick={() => setRotation(shiftWeekOwner(schedule, today, id).rotation)}
+                aria-pressed={weekOwnerOf(cycle, today) === id}
+                onClick={() => setRotation(shiftWeekOwner(cycle, today, id).rotation)}
               >
                 {displayName(home, id)}
               </button>

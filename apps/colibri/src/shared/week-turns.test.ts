@@ -55,13 +55,31 @@ test('a midweek start anchors week zero to its Monday', () => {
 
 test('weekday edits preserve ownership and still restrict occurrences', () => {
   for (const days of [[1], [1, 3], [3]]) {
-    const chore = choreSchema.parse({ ...weekly, days });
+    const chore = choreSchema.parse({ ...weekly, schedule: { kind: 'days', days, every: 1 } });
     assert.equal(weekOwnerOf(chore, date('2026-11-11')), b);
     assert.equal(
       occurrenceOf(home(chore), chore, date('2026-11-11'))?.turn,
       days.includes(3) ? b : undefined,
     );
   }
+});
+
+test('week turns change once per active cycle and can be shifted within the cycle', () => {
+  const chore = choreSchema.parse({
+    ...weekly,
+    start: '2026-11-04',
+    schedule: { kind: 'days', days: [2, 4], every: 3 },
+  });
+  const thursday = date('2026-11-05');
+  const inactive = date('2026-11-19');
+  const next = date('2026-11-24');
+  assert.equal(occurrenceOf(home(chore), chore, thursday)?.assignee, a);
+  assert.equal(occurrenceOf(home(chore), chore, inactive), undefined);
+  assert.equal(occurrenceOf(home(chore), chore, next)?.assignee, b);
+  const shifted = shiftWeekOwner(chore, inactive, c!);
+  assert.equal(weekOwnerOf(shifted, thursday), c);
+  assert.equal(weekOwnerOf(shifted, inactive), c);
+  assert.equal(weekOwnerOf(shifted, next), a);
 });
 
 test('a one day override wins without changing the rest of the week or completion credit', () => {
@@ -127,6 +145,24 @@ test('an unassigned occurrence cannot be nudged', () => {
   const decision = decideNudge(taken, request);
   assert.ok(decision.ok);
   assert.equal(decision.nudge.to, b);
+});
+
+test('an overdue free chore can be nudged by its original key', () => {
+  const chore = choreSchema.parse({ ...weekly, schedule: { kind: 'free', every: 2 } });
+  const key = occurrenceKey(chore.id, chore.start);
+  const request = {
+    key,
+    from: b!,
+    now: zonedTime(date('2026-11-05'), '19:30', 'Europe/Paris'),
+    timeZone: 'Europe/Paris',
+    reachable: new Set(members.map((member) => member.id)),
+    last: undefined,
+  };
+  const decision = decideNudge(home(chore), request);
+  assert.ok(decision.ok);
+  assert.equal(decision.nudge.key, key);
+  assert.equal(decision.nudge.to, a);
+  assert.deepEqual(decideNudge(home(weekly), request), { ok: false, code: 'not_today' });
 });
 
 test('shifting selects the current owner and preserves cyclic order without mutation', () => {

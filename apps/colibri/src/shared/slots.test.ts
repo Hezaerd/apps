@@ -62,7 +62,7 @@ test('a legacy completion resolves only to slot zero', () => {
 test('each turn advances across slots and prior occurrence days', () => {
   assert.deepEqual(
     [day, parseIsoDate('2026-11-18')].flatMap((date) =>
-      occurrencesOn(home, date).map((o) => o.assignee),
+      occurrencesOn(home, date, date).map((o) => o.assignee),
     ),
     [members[0]!.id, members[1]!.id, members[2]!.id, members[0]!.id],
   );
@@ -78,7 +78,7 @@ test('a week owner holds every slot throughout the week', () => {
     ...home,
     chores: [choreSchema.parse({ ...chore, start: '2026-11-16', turns: 'week' })],
   };
-  const slots = weekOf(day).flatMap((date) => occurrencesOn(household, date));
+  const slots = weekOf(day).flatMap((date) => occurrencesOn(household, date, day));
   assert.equal(slots.length, 14);
   assert.ok(slots.every((o) => o.assignee === members[0]!.id));
 });
@@ -118,7 +118,7 @@ test('mixed slots sort by occurrence time and retain two distinguishable untimed
       choreSchema.parse({ ...chore, id: 'table', times: ['12:00'] }),
     ],
   };
-  const all = occurrencesOn(household, day);
+  const all = occurrencesOn(household, day, day);
   assert.deepEqual(
     all.map((o) => o.time),
     ['08:00', '12:00', '18:30', null, null],

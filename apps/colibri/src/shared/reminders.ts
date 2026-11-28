@@ -1,4 +1,4 @@
-import { occurrenceOf } from './plan.ts';
+import { freeDueDate, occurrenceOf } from './plan.ts';
 import type { Household } from './plan.ts';
 import { parseIsoDate } from './records.ts';
 import type { IsoDate, Member, MemberId, OccurrenceKey } from './records.ts';
@@ -10,8 +10,8 @@ export const DEFAULT_ZONE = 'America/Puerto_Rico';
 /** A reminder that could not go out on time is dropped once it is this late. */
 export const STALE_MS = 15 * 60_000;
 
-/** How far ahead to look for a chore's next reminder, enough to step over a few ticked ones. */
-const HORIZON_DAYS = 8 * 7;
+/** How many cycles to look ahead for a fixed-day reminder, enough to step over a few ticked ones. */
+const HORIZON_CYCLES = 8;
 
 export interface ReminderHousehold extends Household {
   members: readonly Member[];
@@ -96,17 +96,26 @@ export function planReminders(
 ): { due: Reminder[]; next: number | null } {
   const from = Math.max(lastSent, now - STALE_MS);
   const firstDay = addDays(dayIn(from, timeZone), -1);
+  const today = dayIn(now, timeZone);
   const members = new Set(home.members.map((member) => member.id));
   const pending: Reminder[] = [];
 
   for (const chore of home.chores) {
-    if (!chore.remind || chore.archived) continue;
+    if (!chore.remind || chore.archived || chore.times.every((time) => time === null)) continue;
+    const { schedule } = chore;
+    const free = schedule.kind === 'free';
+    const start = free
+      ? freeDueDate(chore, home.completions.values())
+      : chore.start > firstDay
+        ? chore.start
+        : firstDay;
+    if (free && start < today) continue;
+    const horizon = free ? 1 : HORIZON_CYCLES * 7 * schedule.every;
     for (const [slot, time] of chore.times.entries()) {
       if (time === null) continue;
-      const start = chore.start > firstDay ? chore.start : firstDay;
-      for (let offset = 0; offset < HORIZON_DAYS; offset += 1) {
+      for (let offset = 0; offset < horizon; offset += 1) {
         const day = addDays(start, offset);
-        if (!occursOn(chore, day)) continue;
+        if (!free && !occursOn(chore, day)) continue;
         const at = zonedTime(day, time, timeZone);
         if (at <= from) continue;
         const occurrence = occurrenceOf(home, chore, day, slot);

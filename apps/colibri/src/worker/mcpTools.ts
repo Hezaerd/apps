@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 import { groceryId, guessAisle } from '../shared/groceries.ts';
-import { occurrenceAt, occurrenceState, occurrencesOn } from '../shared/plan.ts';
+import { freeDueDate, occurrenceAt, occurrenceState, occurrencesOn } from '../shared/plan.ts';
 import type { SyncRow } from '../shared/protocol.ts';
 import { grocerySchema, isoDateSchema, occurrenceKeySchema } from '../shared/records.ts';
 import type { Grocery, MemberId, OccurrenceKey } from '../shared/records.ts';
 import { dayIn } from '../shared/reminders.ts';
+import { occurrenceKey as keyOf } from '../shared/rotation.ts';
 import type { AgentSnapshot } from './home.ts';
 
 interface ToolContext {
@@ -83,7 +84,7 @@ export const mcpTools = {
       return {
         data: {
           date: day,
-          occurrences: occurrencesOn(snapshot.household, day).map((occurrence) => {
+          occurrences: occurrencesOn(snapshot.household, day, today).map((occurrence) => {
             const { key, chore, time, assignee, completion } = occurrence;
             return {
               key,
@@ -102,22 +103,30 @@ export const mcpTools = {
     },
   ),
   list_chores: tool(
-    'Read active chore schedules. Weekdays are numbered Sunday (0) through Saturday (6).',
+    'Read active chores and their schedules. Each schedule gives the interval in weeks (every) and either fixed weekdays (days, Sunday 0 through Saturday 6) or no fixed day (free, counted from the last completion). due is null for fixed days. A free chore gives due as the date and key of its next occurrence, which complete_chore accepts ahead of time. A due date before today means it is overdue.',
     noArgs,
     true,
     ({ snapshot }) => ({
       data: {
         chores: snapshot.household.chores
           .filter(({ archived }) => !archived)
-          .map(({ id, title, emoji, days, times, turns, rotation }) => ({
-            id,
-            title,
-            emoji,
-            days,
-            times,
-            turns,
-            rotation: rotation.map((memberId) => memberName(snapshot, memberId)),
-          })),
+          .map((chore) => {
+            const { id, title, emoji, schedule, times, turns, rotation } = chore;
+            const due =
+              schedule.kind === 'free'
+                ? freeDueDate(chore, snapshot.household.completions.values())
+                : undefined;
+            return {
+              id,
+              title,
+              emoji,
+              schedule,
+              times,
+              turns,
+              rotation: rotation.map((memberId) => memberName(snapshot, memberId)),
+              due: due ? { date: due, key: keyOf(id, due) } : null,
+            };
+          }),
       },
     }),
   ),
@@ -127,10 +136,20 @@ export const mcpTools = {
     false,
     ({ me, snapshot, now }, { key: raw, done }) => {
       const key = occurrenceKey(raw);
-      if (!occurrenceAt(snapshot.household, key)) throw new ToolError('Unknown chore occurrence.');
+      const occurrence = occurrenceAt(snapshot.household, key);
+      if (!occurrence) throw new ToolError('Unknown chore occurrence.');
+      const data = { key, done };
+      if (done && occurrence.chore.schedule.kind === 'free' && occurrence.completion)
+        return { data };
       return {
-        data: { key, done },
-        writes: [{ c: 'completions', k: key, v: done ? { key, by: me, at: now } : null }],
+        data,
+        writes: [
+          {
+            c: 'completions',
+            k: key,
+            v: done ? { key, by: me, at: now, on: dayIn(now, snapshot.timeZone) } : null,
+          },
+        ],
       };
     },
   ),

@@ -8,7 +8,7 @@ import type {
   OccurrenceKey,
   Override,
 } from './records.ts';
-import { choresOn, occurrenceKey, occursOn, turnOf } from './rotation.ts';
+import { addDays, occurrenceKey, occursOn, turnOf } from './rotation.ts';
 
 export interface Household {
   chores: readonly Chore[];
@@ -48,27 +48,64 @@ export function slotOfKey(key: OccurrenceKey): number {
   return Number(parseOccurrenceKey(key).split(':')[2] ?? 0);
 }
 
+function* completionsOf(chore: Chore, completions: Iterable<Completion>): Iterable<Completion> {
+  const prefix = `${chore.id}:`;
+  for (const completion of completions) {
+    if (completion.key.startsWith(prefix)) yield completion;
+  }
+}
+
+export function freeDueDate(chore: Chore, completions: Iterable<Completion>): IsoDate {
+  let latest: { keyDate: IsoDate; doneDay: IsoDate } | undefined;
+  for (const completion of completionsOf(chore, completions)) {
+    const keyDate = dateOfKey(completion.key);
+    const doneDay = completion.on ?? keyDate;
+    if (
+      latest === undefined ||
+      keyDate > latest.keyDate ||
+      (keyDate === latest.keyDate && doneDay > latest.doneDay)
+    ) {
+      latest = { keyDate, doneDay };
+    }
+  }
+  if (!latest) return chore.start;
+  const due = addDays(latest.doneDay, 7 * chore.schedule.every);
+  return due > latest.keyDate ? due : addDays(latest.keyDate, 1);
+}
+
 export function occurrenceOf(
   household: Household,
   chore: Chore,
   date: IsoDate,
   slot = 0,
 ): Occurrence | undefined {
-  if (!Number.isInteger(slot) || slot < 0 || slot >= chore.times.length || !occursOn(chore, date))
-    return undefined;
-  const turn = turnOf(chore, date, slot);
+  if (!Number.isInteger(slot) || slot < 0 || slot > 3) return undefined;
   const key = occurrenceKey(chore.id, date, slot);
+  const completion = household.completions.get(key);
+  let turn: MemberId | null;
+  if (chore.schedule.kind === 'free') {
+    if (!completion && (slot !== 0 || date !== freeDueDate(chore, household.completions.values())))
+      return undefined;
+    let index = 0;
+    for (const row of completionsOf(chore, household.completions.values())) {
+      if (dateOfKey(row.key) < date) index += 1;
+    }
+    turn = chore.rotation[index % chore.rotation.length] ?? null;
+  } else {
+    if (slot >= chore.times.length || !occursOn(chore, date)) return undefined;
+    turn = turnOf(chore, date, slot);
+  }
   const override = household.overrides.get(key);
   return {
     chore,
     date,
     slot,
-    time: chore.times[slot]!,
+    time: chore.times[slot] ?? null,
     key,
     turn,
     assignee: override?.assignee ?? turn,
     override,
-    completion: household.completions.get(key),
+    completion,
   };
 }
 
@@ -79,17 +116,42 @@ export function occurrenceAt(household: Household, key: OccurrenceKey): Occurren
   return chore && occurrenceOf(household, chore, dateOfKey(key), slotOfKey(key));
 }
 
-export function occurrencesOn(household: Household, date: IsoDate): Occurrence[] {
-  return choresOn(household.chores, date)
-    .flatMap((chore) =>
-      chore.times.flatMap((_, slot) => occurrenceOf(household, chore, date, slot) ?? []),
-    )
-    .toSorted(
-      (a, b) =>
-        (a.time ?? '24:00').localeCompare(b.time ?? '24:00') ||
-        a.chore.title.localeCompare(b.chore.title, 'fr') ||
-        a.slot - b.slot,
-    );
+export function occurrenceDay(occurrence: Occurrence, today: IsoDate): IsoDate {
+  const { chore, date, completion } = occurrence;
+  if (chore.schedule.kind === 'days') return date;
+  if (completion) return completion.on ?? date;
+  return date < today ? today : date;
+}
+
+export function occurrencesOn(household: Household, date: IsoDate, today: IsoDate): Occurrence[] {
+  const rows: Occurrence[] = [];
+  for (const chore of household.chores) {
+    if (chore.archived) continue;
+    if (chore.schedule.kind === 'days') {
+      if (!occursOn(chore, date)) continue;
+      for (const slot of chore.times.keys()) rows.push(occurrenceOf(household, chore, date, slot)!);
+      continue;
+    }
+
+    if (date >= today) {
+      const due = freeDueDate(chore, household.completions.values());
+      if (due === date || (date === today && due < today)) {
+        rows.push(occurrenceOf(household, chore, due)!);
+      }
+    }
+    for (const completion of completionsOf(chore, household.completions.values())) {
+      const keyDate = dateOfKey(completion.key);
+      if ((completion.on ?? keyDate) === date) {
+        rows.push(occurrenceOf(household, chore, keyDate, slotOfKey(completion.key))!);
+      }
+    }
+  }
+  return rows.toSorted(
+    (a, b) =>
+      (a.time ?? '24:00').localeCompare(b.time ?? '24:00') ||
+      a.chore.title.localeCompare(b.chore.title, 'fr') ||
+      a.slot - b.slot,
+  );
 }
 
 /** A past occurrence nobody ticked is `late`, which the week shows as forgotten. */

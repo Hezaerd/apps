@@ -1,6 +1,6 @@
 import { useLiveQuery } from '@tanstack/react-db';
 
-import { byKey } from '../../shared/plan.ts';
+import { byKey, localDate } from '../../shared/plan.ts';
 import type { Household, Occurrence } from '../../shared/plan.ts';
 import {
   choreSchema,
@@ -51,7 +51,10 @@ export function toggleDone(data: HomeData, occurrence: Occurrence, me: MemberId)
     data.completions.delete(occurrence.key);
     return;
   }
-  data.completions.insert(completionSchema.parse({ key: occurrence.key, by: me, at: Date.now() }));
+  const now = new Date();
+  data.completions.insert(
+    completionSchema.parse({ key: occurrence.key, by: me, at: now.getTime(), on: localDate(now) }),
+  );
 }
 
 export function assign(
@@ -84,7 +87,9 @@ export function saveChore(data: HomeData, chore: Chore): void {
   }
   data.chores.update(row.id, (draft) => {
     Object.assign(draft, row);
-    delete (draft as Chore & { time?: string }).time;
+    const legacy = draft as Chore & { days?: unknown; time?: unknown };
+    delete legacy.days;
+    delete legacy.time;
   });
 }
 

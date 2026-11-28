@@ -100,7 +100,9 @@ test('a single member has no week-turn note', () => {
 
 test('a day lists chores in time order, untimed ones last', () => {
   assert.deepEqual(
-    occurrencesOn(household(), date('2026-11-21')).map((occurrence) => occurrence.chore.id),
+    occurrencesOn(household(), date('2026-11-21'), date('2026-11-21')).map(
+      (occurrence) => occurrence.chore.id,
+    ),
     ['chat', 'table', 'vaisselle', 'aspi'],
   );
 });

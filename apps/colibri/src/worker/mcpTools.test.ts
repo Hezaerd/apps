@@ -109,10 +109,11 @@ test('household and day use the household zone, swaps and completion authors', (
       id: chore.id,
       title: chore.title,
       emoji: chore.emoji,
-      days: chore.days,
+      schedule: chore.schedule,
       times: chore.times,
       turns: chore.turns,
       rotation: ['Laura', 'Moi'],
+      due: null,
     },
   ]);
 });
@@ -120,7 +121,7 @@ test('household and day use the household zone, swaps and completion authors', (
 test('completion writes act as the member and verify the occurrence key', () => {
   const key = 'table:2026-11-17:1';
   assert.deepEqual(mcpTools.complete_chore.run(ctx, { key }).writes, [
-    { c: 'completions', k: key, v: { key, by: me, at: ctx.now } },
+    { c: 'completions', k: key, v: { key, by: me, at: ctx.now, on: '2026-11-17' } },
   ]);
   assert.deepEqual(mcpTools.complete_chore.run(ctx, { key, done: false }).writes, [
     { c: 'completions', k: key, v: null },
@@ -130,6 +131,51 @@ test('completion writes act as the member and verify the occurrence key', () => 
     /Unknown chore/,
   );
   assert.equal(mcpTools.nudge.run(ctx, { key }).nudge, key);
+});
+
+test('MCP can tick a free occurrence ahead and undo it by key after it moves', () => {
+  const free = choreSchema.parse({
+    ...chore,
+    id: 'lawn',
+    start: '2026-11-19',
+    schedule: { kind: 'free', every: 2 },
+    times: [null],
+  });
+  const key = 'lawn:2026-11-19';
+  const household = { ...ctx.snapshot.household, chores: [free] };
+  const before = { ...ctx, snapshot: { ...ctx.snapshot, household } };
+  const dueOf = (context: typeof before) =>
+    (mcpTools.list_chores.run(context, {}).data.chores as { due?: unknown }[])[0]?.due;
+  assert.deepEqual(dueOf(before), { date: '2026-11-19', key });
+  assert.deepEqual(mcpTools.get_day.run(before, {}).data.occurrences, []);
+  assert.equal(
+    (mcpTools.get_day.run(before, { date: free.start }).data.occurrences as { key: string }[])[0]
+      ?.key,
+    key,
+  );
+  const { writes } = mcpTools.complete_chore.run(before, { key });
+  const tick = completionSchema.parse(writes?.[0]?.v);
+  assert.equal(tick.on, '2026-11-17');
+  const after = {
+    ...before,
+    snapshot: {
+      ...before.snapshot,
+      household: { ...household, completions: byKey([tick]) },
+    },
+  };
+  assert.equal(
+    (mcpTools.get_day.run(after, {}).data.occurrences as { state: string }[])[0]?.state,
+    'done',
+  );
+  assert.deepEqual(dueOf(after), { date: '2026-12-01', key: 'lawn:2026-12-01' });
+  assert.deepEqual(mcpTools.get_day.run(after, { date: free.start }).data.occurrences, []);
+  assert.equal(
+    mcpTools.complete_chore.run({ ...after, now: ctx.now + 86_400_000 }, { key }).writes,
+    undefined,
+  );
+  assert.deepEqual(mcpTools.complete_chore.run(after, { key, done: false }).writes, [
+    { c: 'completions', k: key, v: null },
+  ]);
 });
 
 test('groceries deduplicate normalized ids, remember aisles and keep needed quantities', () => {

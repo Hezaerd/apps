@@ -66,7 +66,7 @@ async function seedChore(member, id: string, title: string) {
           id,
           title,
           emoji: '🍴',
-          days: [0, 1, 2, 3, 4, 5, 6],
+          schedule: { kind: 'days', days: [0, 1, 2, 3, 4, 5, 6], every: 1 },
           start: '2020-01-01',
           times: ['19:30'],
           turns: 'each',

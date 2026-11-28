@@ -12,14 +12,12 @@ import { addDays, choresOn, occurrenceKey, turnOf, weekOf } from '../src/shared/
 import { SUGGESTIONS } from '../src/shared/suggestions.ts';
 import { base, closeSockets, inviteCode, signUp, socket } from './client.mts';
 
-const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
-
 // The week turns start two weeks back, so this week is the third rotation entry's: Léo, Jules, Laura.
 const CHORES = {
   vaisselle: {
     title: 'Vaisselle',
     emoji: '🍽️',
-    days: EVERY_DAY,
+    schedule: { kind: 'days', days: [0, 1, 2, 3, 4, 5, 6], every: 1 },
     times: ['20:00'],
     turns: 'week',
     rotation: ['laura', 'jules', 'moi'],
@@ -27,7 +25,7 @@ const CHORES = {
   poubelles: {
     title: 'Poubelles',
     emoji: '🗑️',
-    days: [1, 4],
+    schedule: { kind: 'days', days: [1, 4], every: 1 },
     times: ['20:00'],
     turns: 'week',
     rotation: ['jules', 'moi'],
@@ -35,7 +33,7 @@ const CHORES = {
   linge: {
     title: 'Linge',
     emoji: '🧺',
-    days: [3, 0],
+    schedule: { kind: 'days', days: [3, 0], every: 1 },
     times: ['10:00'],
     turns: 'week',
     rotation: ['laura', 'moi'],
@@ -47,7 +45,7 @@ const CHORES = {
   courses: {
     title: 'Faire les courses',
     emoji: '🛒',
-    days: [6],
+    schedule: { kind: 'days', days: [6], every: 1 },
     times: [null],
     turns: 'each',
     rotation: ['laura', 'moi'],
