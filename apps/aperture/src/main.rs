@@ -18,7 +18,6 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::Command;
 use std::ptr::null;
 
-use autostart::Startup;
 use picker::{Picker, State, Surface};
 use rune::{
     App, AppSpec, DisplayTarget, KeyPolicy, NativeDisplayId, OverlayInput, OverlayLevel,
@@ -80,48 +79,28 @@ enum TrayAction {
     Capture,
     OpenFolder,
     Settings,
-    ToggleAutostart,
     Quit,
 }
 
-#[derive(Clone, Copy)]
-enum TrayKind {
-    Action(TrayAction),
-    Check(TrayAction),
-    Separator,
-}
-
-const TRAY_MENU: &[(&str, &str, TrayKind)] = &[
-    ("capture", "Capture", TrayKind::Action(TrayAction::Capture)),
+const TRAY_MENU: &[(&str, &str, Option<TrayAction>)] = &[
+    ("capture", "Capture", Some(TrayAction::Capture)),
     (
         "open-folder",
         "Open screenshots folder",
-        TrayKind::Action(TrayAction::OpenFolder),
+        Some(TrayAction::OpenFolder),
     ),
-    (
-        "autostart",
-        "Start with Windows",
-        TrayKind::Check(TrayAction::ToggleAutostart),
-    ),
-    (
-        "settings",
-        "Settings",
-        TrayKind::Action(TrayAction::Settings),
-    ),
-    ("", "", TrayKind::Separator),
-    ("quit", "Quit", TrayKind::Action(TrayAction::Quit)),
+    ("settings", "Settings", Some(TrayAction::Settings)),
+    ("", "", None),
+    ("quit", "Quit", Some(TrayAction::Quit)),
 ];
 
-fn tray_menu(recording: bool, startup: Startup) -> Vec<TrayItem> {
+fn tray_menu(recording: bool) -> Vec<TrayItem> {
     TRAY_MENU
         .iter()
-        .map(|&(id, label, kind)| match kind {
-            TrayKind::Action(TrayAction::Capture) if recording => {
-                TrayItem::action(id, "Stop recording")
-            }
-            TrayKind::Action(_) => TrayItem::action(id, label),
-            TrayKind::Check(_) => TrayItem::check(id, label, startup.enabled()),
-            TrayKind::Separator => TrayItem::Separator,
+        .map(|&(id, label, action)| match action {
+            Some(TrayAction::Capture) if recording => TrayItem::action(id, "Stop recording"),
+            Some(_) => TrayItem::action(id, label),
+            None => TrayItem::Separator,
         })
         .collect()
 }
@@ -129,10 +108,9 @@ fn tray_menu(recording: bool, startup: Startup) -> Vec<TrayItem> {
 fn tray_action(event: TrayEvent) -> Option<TrayAction> {
     match event {
         TrayEvent::Activate { .. } => Some(TrayAction::Capture),
-        TrayEvent::Menu(id) => TRAY_MENU.iter().find_map(|&(item, _, kind)| match kind {
-            TrayKind::Action(action) | TrayKind::Check(action) if item == id => Some(action),
-            _ => None,
-        }),
+        TrayEvent::Menu(id) => TRAY_MENU
+            .iter()
+            .find_map(|&(item, _, action)| (item == id).then_some(action).flatten()),
         _ => None,
     }
 }
@@ -416,7 +394,6 @@ fn main() {
                     app.update(move |state, _| {
                         let mut desktop = state.borrow_mut();
                         desktop.startup = value;
-                        desktop.update_tray_menu();
                         settings.update(|_, _| {});
                     });
                 })
@@ -435,7 +412,7 @@ fn main() {
             };
             let spec = TraySpec::new("app.aperture", "Aperture", tray_icon())
                 .tooltip(tooltip)
-                .menu(tray_menu(false, state.borrow().startup));
+                .menu(tray_menu(false));
             match Tray::new(spec, move |event| match tray_action(event) {
                 Some(TrayAction::Capture) => startup.update(hotkey::capture),
                 Some(TrayAction::OpenFolder) => {
@@ -445,9 +422,6 @@ fn main() {
                     settings_window.update(settings::Settings::open);
                     settings_window.open();
                 }
-                Some(TrayAction::ToggleAutostart) => startup.update(|state, _| {
-                    state.borrow().request_startup_toggle();
-                }),
                 Some(TrayAction::Quit) => startup.quit(),
                 None => {}
             }) {
@@ -467,7 +441,24 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::Launch;
+    use super::{Launch, TrayEvent, TrayItem, tray_action, tray_menu};
+
+    #[test]
+    fn tray_menu_offers_capture_or_stop_and_leaves_startup_in_settings() {
+        for (recording, label) in [(false, "Capture"), (true, "Stop recording")] {
+            assert_eq!(
+                tray_menu(recording),
+                [
+                    TrayItem::action("capture", label),
+                    TrayItem::action("open-folder", "Open screenshots folder"),
+                    TrayItem::action("settings", "Settings"),
+                    TrayItem::Separator,
+                    TrayItem::action("quit", "Quit"),
+                ]
+            );
+        }
+        assert!(tray_action(TrayEvent::Menu("autostart".into())).is_none());
+    }
 
     #[test]
     fn parses_launch_and_leaves_rune_flags_for_rune() {

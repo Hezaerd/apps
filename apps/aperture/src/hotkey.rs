@@ -41,7 +41,7 @@ impl Slot {
 
 /// One slot's registration: none, held, or refused at launch (Windows' own capture tool can
 /// hold Print Screen, say).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub enum Binding {
     #[default]
     Off,
@@ -172,21 +172,25 @@ impl Desktop {
             _ => None,
         };
         let mut staged = Vec::new();
-        let mut next = [None; 2];
+        let mut next = [Binding::Off, Binding::Off];
         for (slot, chord) in defaults.iter().enumerate() {
+            if matches!(&self.hotkeys[slot], Binding::Refused(saved, _) if saved == chord) {
+                next[slot] = self.hotkeys[slot].clone();
+                continue;
+            }
             if let Some(id) = self
                 .hotkeys
                 .iter()
                 .find(|binding| binding.held() == Some(chord))
                 .and_then(registered)
             {
-                next[slot] = Some(id);
+                next[slot] = Binding::Held(chord.clone(), id);
                 continue;
             }
             match self.register(&keymap, chord) {
                 Ok(id) => {
                     staged.push(id);
-                    next[slot] = Some(id);
+                    next[slot] = Binding::Held(chord.clone(), id);
                 }
                 Err(error) => {
                     for id in staged {
@@ -199,7 +203,7 @@ impl Desktop {
         let mut released = Vec::new();
         for (slot, binding) in self.hotkeys.iter().enumerate() {
             if let Binding::Held(chord, id) = binding
-                && !next.contains(&Some(*id))
+                && !next.iter().any(|binding| registered(binding) == Some(*id))
             {
                 if let Err(error) = app.unregister_shortcut(*id) {
                     let conflict = (chord.clone(), error);
@@ -217,13 +221,11 @@ impl Desktop {
                 released.push((slot, chord.clone()));
             }
         }
-        self.hotkeys = std::array::from_fn(|slot| {
-            Binding::Held(
-                defaults[slot].clone(),
-                next[slot].expect("both hotkeys registered"),
-            )
-        });
-        self.save_hotkeys(prefs, 0..SLOTS.len());
+        self.hotkeys = next;
+        self.save_hotkeys(
+            prefs,
+            (0..SLOTS.len()).filter(|&slot| self.hotkeys[slot].held().is_some()),
+        );
         Ok(())
     }
 
