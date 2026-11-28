@@ -1459,7 +1459,7 @@ try {
     Click-Toolbar GIF
     Click-Toolbar Record
     Wait-For 'the GIF part file before Quit' { (& $parts).Count -eq $existing + 1 }
-    Select-TrayMenu 5
+    Select-TrayMenu 4
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Tray Quit did not exit Aperture successfully.' }
     if ((& $parts).Count -ne $existing) { throw 'Quit during a recording left a GIF part file.' }
     Write-Output 'Tray Quit during a recording: Aperture exited successfully and no part file remained'
