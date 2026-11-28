@@ -65,6 +65,7 @@ pub struct Desktop {
     pub surfaces: Vec<Surface>,
     pub tray: Option<rune::Tray>,
     pub(crate) startup: crate::autostart::Startup,
+    pub(crate) toggle_startup: Option<std::sync::mpsc::Sender<()>>,
     pub app: Option<rune::AppHandle<State>>,
     pub hotkeys: [crate::hotkey::Binding; 2],
 }
@@ -348,6 +349,16 @@ fn grab_cursor(grab: Grab) -> Cursor {
 }
 
 impl Desktop {
+    pub(crate) fn request_startup_toggle(&self) {
+        if self
+            .toggle_startup
+            .as_ref()
+            .is_none_or(|toggle| toggle.send(()).is_err())
+        {
+            crate::log::log!("Aperture Start with Windows is unavailable");
+        }
+    }
+
     pub fn capture_action(&mut self, tx: &mut Tx) {
         if self.relaunching {
             return;

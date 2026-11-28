@@ -410,11 +410,14 @@ fn main() {
         handle.update(move |state, tx| {
             let toggle = packaged.ok().and_then(|packaged| {
                 let app = startup.clone();
+                let settings = settings_window.clone();
                 autostart::watch(packaged, move |value| {
+                    let settings = settings.clone();
                     app.update(move |state, _| {
                         let mut desktop = state.borrow_mut();
                         desktop.startup = value;
                         desktop.update_tray_menu();
+                        settings.update(|_, _| {});
                     });
                 })
                 .inspect_err(|error| {
@@ -426,6 +429,7 @@ fn main() {
             });
             let tooltip = {
                 let mut desktop = state.borrow_mut();
+                desktop.toggle_startup = toggle;
                 desktop.bind_saved_hotkeys();
                 desktop.tooltip()
             };
@@ -434,25 +438,16 @@ fn main() {
                 .menu(tray_menu(false, state.borrow().startup));
             match Tray::new(spec, move |event| match tray_action(event) {
                 Some(TrayAction::Capture) => startup.update(hotkey::capture),
-                Some(TrayAction::OpenFolder) => startup.update(|_, tx| {
-                    let result = io::screenshots_dir()
-                        .and_then(|dir| tx.open_path(dir).map_err(std::io::Error::other));
-                    if let Err(error) = result {
-                        crate::log::log!("Aperture could not open the screenshots folder: {error}");
-                    }
-                }),
+                Some(TrayAction::OpenFolder) => {
+                    startup.update(|_, tx| io::open_screenshots_folder(tx))
+                }
                 Some(TrayAction::Settings) => {
-                    settings_window.update(settings::Settings::sync);
+                    settings_window.update(settings::Settings::open);
                     settings_window.open();
                 }
-                Some(TrayAction::ToggleAutostart) => {
-                    if toggle
-                        .as_ref()
-                        .is_none_or(|toggle| toggle.send(()).is_err())
-                    {
-                        crate::log::log!("Aperture Start with Windows is unavailable");
-                    }
-                }
+                Some(TrayAction::ToggleAutostart) => startup.update(|state, _| {
+                    state.borrow().request_startup_toggle();
+                }),
                 Some(TrayAction::Quit) => startup.quit(),
                 None => {}
             }) {
