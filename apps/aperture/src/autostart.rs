@@ -146,6 +146,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn manifest_registers_the_startup_task_aperture_opens() {
+        let manifest = include_str!("../installer/AppxManifest.xml.in");
+        let (_, element) = manifest.split_once("<uap5:StartupTask ").unwrap();
+        let (attributes, _) = element.split_once('>').unwrap();
+        let task_id = format!("TaskId=\"{TASK_ID}\"");
+        assert!(attributes.split_whitespace().any(|attr| attr == task_id));
+    }
+
+    #[test]
     fn startup_task_states_distinguish_checked_and_locked_entries() {
         for (state, expected) in [
             (StartupTaskState::Disabled, Startup::Off),
