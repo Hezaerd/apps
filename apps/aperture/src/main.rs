@@ -207,6 +207,9 @@ fn spawn_handoff(capture: bool) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The executable's icon resource that build.rs embeds.
+const ICON_RESOURCE: u16 = 1;
+
 fn tray_icon() -> TrayIcon {
     let pixels: &[u8; 32 * 32 * 4] = include_bytes!("../assets/brand/aperture-32.rgba");
     TrayIcon::rgba(32, 32, pixels.to_vec())
@@ -269,6 +272,7 @@ fn main() {
     } else {
         None
     };
+    rune::set_app_icon_resource(ICON_RESOURCE);
     rune::run_windows_with(RunOptions { accessory: true }, move |displays| {
         if displays.iter().all(|display| display.id.is_none()) {
             let spec = AppSpec {
