@@ -63,6 +63,7 @@ pub struct Desktop {
     pending_notices: VecDeque<(Region, Notice)>,
     pub surfaces: Vec<Surface>,
     pub tray: Option<rune::Tray>,
+    pub(crate) startup: crate::autostart::Startup,
     pub app: Option<rune::AppHandle<State>>,
     pub hotkeys: [crate::hotkey::Binding; 2],
 }
