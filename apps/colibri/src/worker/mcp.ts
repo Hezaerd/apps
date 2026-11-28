@@ -16,6 +16,8 @@ const rpcMessage = z.object({
   params: z.unknown().optional(),
 });
 const initParams = z.object({ protocolVersion: z.string().min(1) });
+const pingParams = z.object({}).optional();
+const listParams = z.object({ cursor: z.string().optional() }).optional();
 const callParams = z.object({
   name: z.string(),
   arguments: z.record(z.string(), z.unknown()).optional(),
@@ -76,8 +78,12 @@ export async function dispatchMcp(request: Request, call: Call): Promise<Respons
       });
     }
     case 'ping':
+      if (!pingParams.safeParse(params).success)
+        return rpcError(id, -32602, 'Invalid ping parameters');
       return rpcResult(id, {});
     case 'tools/list':
+      if (!listParams.safeParse(params).success)
+        return rpcError(id, -32602, 'Invalid tool list parameters');
       return rpcResult(id, { tools });
     case 'tools/call': {
       const callInput = callParams.safeParse(params);

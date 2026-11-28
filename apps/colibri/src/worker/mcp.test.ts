@@ -50,6 +50,8 @@ test('dispatch distinguishes notifications, bad request parameters and tool fail
   assert.equal(await notification.text(), '');
   const unknown = await dispatchMcp(rpc('not-a-method', {}, 3), neverCall);
   assert.equal((await unknown.json()).error.code, -32601);
+  const invalidList = await dispatchMcp(rpc('tools/list', { cursor: 1 }, 4), neverCall);
+  assert.equal((await invalidList.json()).error.code, -32602);
   const invalid = await dispatchMcp(
     rpc('tools/call', { name: 'get_day', arguments: [] }, 4),
     neverCall,
