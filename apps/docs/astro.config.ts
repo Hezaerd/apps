@@ -4,6 +4,8 @@ import { sidebar } from './src/sections.ts';
 
 export default defineConfig({
   site: 'https://apps.hezaerd.com',
+  // Fetch a page when a link is hovered, so most navigations are already loaded.
+  prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   // Plain copies, so the build needs no native image tooling.
   image: { service: passthroughImageService() },
   integrations: [
@@ -23,6 +25,7 @@ export default defineConfig({
         styleOverrides: { borderRadius: '0.5rem', borderColor: 'var(--sl-color-hairline-light)' },
       },
       components: {
+        Head: './src/components/Head.astro',
         Header: './src/components/Header.astro',
         Hero: './src/components/Hero.astro',
         PageTitle: './src/components/PageTitle.astro',

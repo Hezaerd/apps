@@ -1,0 +1,8 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import monaSansLatin from '@fontsource-variable/mona-sans/files/mona-sans-latin-wdth-normal.woff2?url';
+---
+
+<Default />
+<!-- Fetch the main font with the page, so text doesn't start in a fallback font. -->
+<link rel="preload" href={monaSansLatin} as="font" type="font/woff2" crossorigin />

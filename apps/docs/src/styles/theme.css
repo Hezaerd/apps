@@ -240,3 +240,13 @@ site-search button[data-open-modal] {
   background-size: 100% 1px;
   color: var(--sl-color-white);
 }
+
+/* Cross-fade between pages instead of a blank flash, where the browser supports it. */
+@view-transition {
+  navigation: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
