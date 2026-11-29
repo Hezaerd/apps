@@ -12,7 +12,7 @@
  *
  * Java 11 or later comes from `JAVA`, else `java` on PATH, else a pinned Temurin JRE that is
  * downloaded once. `tla2tools.jar` comes from `TLA2TOOLS`, else a pinned download. Downloads are
- * checked against a SHA-256 and kept in `node_modules/.cache/colibri-tla`. The JRE's SHA-256 is
+ * checked against a SHA-256 and kept in `node_modules/.cache/sync-tla`. The JRE's SHA-256 is
  * the one Adoptium publishes. The TLA+ release publishes none for 1.7.4, so the jar's is the hash
  * of the GitHub release asset as first downloaded (2026-11-17).
  */
@@ -25,7 +25,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SPEC_DIR = path.join(ROOT, 'verification', 'sync');
-const CACHE = path.join(ROOT, 'node_modules', '.cache', 'colibri-tla');
+const CACHE = path.join(ROOT, 'node_modules', '.cache', 'sync-tla');
 
 const TLA = {
   url: 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar',
@@ -122,7 +122,7 @@ async function findJavaBinary(): Promise<string> {
 
 /** Copies the spec and applies a mutant's edits. Each edit must match exactly once. */
 function mutate(check: Check): string {
-  const dir = mkdtempSync(path.join(tmpdir(), `colibri-tla-${check.name}-`));
+  const dir = mkdtempSync(path.join(tmpdir(), `sync-tla-${check.name}-`));
   cpSync(SPEC_DIR, dir, { recursive: true });
   const file = path.join(dir, 'Sync.tla');
   let text = readFileSync(file, 'utf8');
@@ -146,7 +146,7 @@ interface Outcome {
 
 function runTlc(javaBin: string, jar: string, check: Check): Outcome {
   const dir = check.edits ? mutate(check) : SPEC_DIR;
-  const meta = mkdtempSync(path.join(tmpdir(), 'colibri-tlc-'));
+  const meta = mkdtempSync(path.join(tmpdir(), 'sync-tlc-'));
   const started = Date.now();
   const run = spawnSync(
     javaBin,

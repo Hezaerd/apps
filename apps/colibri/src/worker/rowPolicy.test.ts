@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { DELETED, hashRow, mergeRemote } from '@hezaerd/sync/rows';
 import type { SyncRow } from '@hezaerd/sync/protocol';
 import { memberIdSchema } from '../shared/records.ts';
-import { refusalOf, refusedReply } from './rowPolicy.ts';
+import { refusedReply } from '@hezaerd/sync/server';
+
+import { refusalOf } from './rowPolicy.ts';
 
 const laura = memberIdSchema.parse('laura');
 const leo = memberIdSchema.parse('moi');

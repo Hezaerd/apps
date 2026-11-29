@@ -17,7 +17,6 @@
     "test": "bun test",
     "smoke": "node scripts/smoke.mts",
     "agent:smoke": "node scripts/agent.mts",
-    "verify:sync": "node scripts/verify-sync.mts",
     "seed": "node scripts/seed.mts",
     "db:migrate": "cf d1 migrations apply 5d0b47fe-aa84-47d3-8a84-3ec946565687 --dir migrations/d1",
     "db:migrate:local": "cf d1 migrations apply 5d0b47fe-aa84-47d3-8a84-3ec946565687 --dir migrations/d1 --local --persist-to .cloudflare/state",

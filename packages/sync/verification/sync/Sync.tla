@@ -1,11 +1,12 @@
 -------------------------------- MODULE Sync --------------------------------
 (***************************************************************************)
-(* The sync protocol between member devices and the household's `Home`.   *)
+(* The sync protocol of @hezaerd/sync: devices and their Durable Object.  *)
+(* Server writes are modeled on Colibri's household (`Home`).             *)
 (*                                                                         *)
 (* Each comment `code:` names the code a step or a value stands for. One   *)
 (* TLA+ step is one indivisible piece of the code:                         *)
 (*  - the server handles one WebSocket message, or one server write, in   *)
-(*    one synchronous call with no await (src/worker/home.ts);             *)
+(*    one synchronous call with no await (packages/sync/src/server.ts);   *)
 (*  - a device handles one message, one local edit, one push, or one      *)
 (*    socket event in one synchronous call (packages/sync/src/engine.ts).  *)
 (*    TanStack DB delivers the change event of a write synchronously,      *)
@@ -23,14 +24,14 @@ CONSTANTS
   ServerKeys,   \* rows only the server writes (members, nudges): `receiveOnly`
   Vals,         \* row contents a write can set
   Del,          \* DELETED: the row does not exist
-  Lead,         \* MAX_CLOCK_LEAD_MS in home.ts
+  Lead,         \* MAX_CLOCK_LEAD_MS in server.ts
   Ahead,        \* the device whose clock runs ahead, or a value not in Devices
   AheadBy,      \* how far that clock runs ahead
   MaxTime,      \* bound: last value of the shared real-time clock
   MaxEdits,     \* bound: local edits, all devices together
   MaxConnects,  \* bound: sockets opened, all devices together
-  MaxServerWrites, \* bound: server writes (upsertMember, nudge)
-  MaxServerEdits, \* bound: server edits of rows devices write (removeMember)
+  MaxServerWrites, \* bound: server writes (Colibri: upsertMember, nudge)
+  MaxServerEdits, \* bound: server edits of rows devices write (Colibri: removeMember)
   FreshEdits,   \* TRUE: every edit writes contents no edit of that row wrote before
   StartOnline   \* TRUE: every device starts connected and caught up
 
@@ -158,7 +159,8 @@ OnAck(D, m) ==
   ELSE AckCursor(ApplyRemote(AckMeta(D, m), m.newer), m)
 
 -----------------------------------------------------------------------------
-(* Server side: src/worker/home.ts                                        *)
+(* Server side: SyncServer in packages/sync/src/server.ts, and the        *)
+(* server's own writes in Colibri's src/worker/home.ts                    *)
 
 NoRow == [has |-> FALSE, v |-> Del, u |-> 0, s |-> 0]
 SrvVal(k) == IF srv[k].has THEN srv[k].v ELSE Del
@@ -306,7 +308,7 @@ DeviceReceives(d) ==
         /\ s2c' = [s2c EXCEPT ![n] = Tail(@)]
   /\ UNCHANGED <<now, srv, seq, socks, gone, hist>>
 
-\* code: webSocketMessage, a hello: sendSince(), then caughtUp.
+\* code: SyncServer.message, a hello: sendSince(), then caughtUp.
 ServerHandlesHello(n) ==
   LET m == Head(c2s[n])
       fresh == {k \in AllKeys : srv[k].has /\ srv[k].s > m.cursor}
@@ -322,7 +324,8 @@ ServerHandlesHello(n) ==
   /\ c2s' = [c2s EXCEPT ![n] = Tail(@)]
   /\ UNCHANGED <<now, dev, srv, seq, gone, hist>>
 
-\* code: webSocketMessage, a push: acceptPush(), then commit().
+\* code: SyncServer.message, a push: acceptPush(), then write(): screen(),
+\* then commit().
 ServerHandlesPush(n) ==
   LET m == Head(c2s[n])
       st == Commit(m.rows)
@@ -342,7 +345,7 @@ ServerHandlesPush(n) ==
   /\ c2s' = [c2s EXCEPT ![n] = Tail(@)]
   /\ UNCHANGED <<now, dev, socks, gone, hist>>
 
-\* code: webSocketClose, after the client end closed. Anything not yet read
+\* code: SyncServer.close, from webSocketClose, after the client end closed. Anything not yet read
 \* from that socket is lost.
 ServerDropsSocket(n) ==
   /\ n <= Len(socks)
@@ -352,7 +355,7 @@ ServerDropsSocket(n) ==
   /\ c2s' = [c2s EXCEPT ![n] = <<>>]
   /\ UNCHANGED <<now, dev, srv, seq, gone, s2c, hist>>
 
-\* code: upsertMember() or nudge(): commit(rows, null, null).
+\* code: Colibri's upsertMember() or nudge(): sync.commit(rows, null, null).
 ServerWrites(k, val) ==
   /\ hist.swrites < MaxServerWrites
   /\ ~(srv[k].has /\ srv[k].v = val)
@@ -363,7 +366,7 @@ ServerWrites(k, val) ==
   /\ hist' = [hist EXCEPT !.swrites = @ + 1]
   /\ UNCHANGED <<now, dev, socks, gone, c2s>>
 
-\* code: removeMember(): commit(rows, null, null) on live chores, with the
+\* code: Colibri's removeMember(): sync.commit(rows, null, null) on live chores, with the
 \* member taken out of their rotation. An edit like any other, at the server's
 \* time; the closed sockets are DeviceLosesSocket.
 ServerEditsRow(k, val) ==

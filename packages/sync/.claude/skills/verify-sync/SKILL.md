@@ -1,50 +1,53 @@
 ---
 name: verify-sync
-description: "Model-check Colibri's device ↔ Home sync protocol (last write wins, cursors, push/ack, catch-up on reconnect) with TLA+/TLC. Use before and after any change to src/app/sync/engine.ts, src/app/sync/rows.ts, src/shared/protocol.ts, or the sync parts of src/worker/home.ts (commit, acceptPush, sendSince, webSocketMessage, upsertMember, nudge, removeMember), and when someone asks whether sync can lose an edit or leave devices out of step."
+description: "Model-check @hezaerd/sync, the device ↔ Durable Object sync protocol (last write wins, cursors, push/ack, catch-up on reconnect), with TLA+/TLC. Use before and after any change to packages/sync/src (engine.ts, rows.ts, protocol.ts, server.ts), to an app's sync hooks or server writes (Colibri: rowPolicy.ts, upsertMember, nudge, removeMember in src/worker/home.ts), and when someone asks whether sync can lose an edit or leave devices out of step."
 ---
 
 # Verify sync
 
-Colibri promises two things about sync. A change that breaks either one goes unnoticed in tests, because it shows up only in a rare order of messages.
+`@hezaerd/sync` promises two things. A change that breaks either one goes unnoticed in tests, because it shows up only in a rare order of messages.
 
-- **Agreement.** Once every device is online and quiet, every device shows what the server holds. If this breaks, a member looks at a different list of chores than the rest of the family until someone edits that row again.
+- **Agreement.** Once every device is online and quiet, every device shows what the server holds. If this breaks, someone looks at different data than everyone else, in Colibri a different list of chores than the rest of the family, until that row is edited again.
 - **Newest edit wins.** Once quiet, the server holds the newest edit of each row, by the time of the device that made it. If this breaks, an edit someone made later silently disappears.
 
-`verification/sync/Sync.tla` models the engine and the `Home` Durable Object. TLC tries every order of edits, pushes, acks, live updates, catch-ups, dropped sockets and reconnects within small bounds, and checks both rules in every reachable state.
+`verification/sync/Sync.tla` models the engine and `SyncServer`, with Colibri's `Home` as the Durable Object whose own writes it includes. TLC tries every order of edits, pushes, acks, live updates, catch-ups, dropped sockets and reconnects within small bounds, and checks both rules in every reachable state.
 
 ## Does my change touch it?
 
-The model covers this code. The engine lives in `packages/sync` at the root of the apps repository; the other paths are in `apps/colibri`. If your diff touches any of it, the check applies. It also applies if your diff changes what these functions read or write, even from elsewhere: the `rows` table, the `SocketState` attachment, `RowMeta`, the sync cursor, or the record schemas in `src/shared/records.ts` and the write helpers in `src/app/data/household.ts` and `src/app/data/groceries.ts` (see "The server stores what was sent" below).
+The model covers this code. Paths starting with `packages/sync` are this package, at the root of the apps repository; the others are in `apps/colibri`, the app the model was written for. If your diff touches any of it, the check applies. It also applies if your diff changes what these functions read or write, even from elsewhere: the `rows` table (`server.ts`), the `SocketState` attachment, `RowMeta`, the sync cursor, or the record schemas in `src/shared/records.ts` and the write helpers in `src/app/data/household.ts` and `src/app/data/groceries.ts` (see "The server stores what was sent" below).
 
 TLC reads `Sync.tla`, not the TypeScript. Running the check on a changed file without changing the model checks the old code. So first mirror your diff into `Sync.tla`: find the operators in the table below, and make them do what the code now does. A refactor you believe changes nothing is still mirrored, or checked line by line against its operator. Then run the check.
 
-| Code                                                                                                                     | In the model                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `packages/sync/src/protocol.ts`: messages, `ServerRow`, `PUSH_BATCH`, `PULL_PAGE`                                        | message records in `DevicePushes`, `ServerHandlesHello`, `ServerHandlesPush` |
-| `packages/sync/src/rows.ts`: `RowMeta`, `isDirty`, `mergeRemote`, `hashRow`                                              | `Meta`, `IsDirty`, `Merge`; a row's contents stand for its hash              |
-| `packages/sync/src/engine.ts`: `clock`, `onLocalChanges`                                                                 | `DeviceEdits`                                                                |
-| `engine.ts`: `applyRemote` (incl. the `applying` marker)                                                                 | `ApplyOne`, `ApplyRemote`                                                    |
-| `engine.ts`: `push`                                                                                                      | `CanPush`, `PushMsg`, `AfterPush`, `DevicePushes`                            |
-| `engine.ts`: `onMessage` (rows, ack, cursor skip)                                                                        | `OnRows`, `AckMeta`, `AckCursor`, `OnAck`, `DeviceReceives`                  |
-| `engine.ts`: `connect` and its open/close handlers                                                                       | `DeviceConnects`, `DeviceLosesSocket`                                        |
-| `src/app/account/session.ts`: the `receiveOnly` list it passes to `startSync` (collections whose `writer` is `'server'`) | `ServerKeys`, and `DeviceKeys` for the rest                                  |
-| `src/worker/home.ts`: `fetch`, `webSocketMessage` (hello), `sendSince`                                                   | `ServerHandlesHello`                                                         |
-| `home.ts`: `webSocketMessage` (push), `acceptPush`, `commit` (incl. `MAX_CLOCK_LEAD_MS`, the live update loop)           | `ServerHandlesPush`, `Commit`, `CommitFrom`, `Broadcast`, `LiveTo`           |
-| `home.ts`: `webSocketClose`                                                                                              | `ServerDropsSocket`                                                          |
-| `home.ts`: `upsertMember`, `nudge` (their `commit` call)                                                                 | `ServerWrites`                                                               |
-| `home.ts`: `removeMember` (its `commit` of chores, its socket closes)                                                    | `ServerEditsRow`, `DeviceLosesSocket`                                        |
+| Code                                                                                                                       | In the model                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `packages/sync/src/protocol.ts`: messages, `ServerRow`, `PUSH_BATCH`, `PULL_PAGE`                                          | message records in `DevicePushes`, `ServerHandlesHello`, `ServerHandlesPush` |
+| `packages/sync/src/rows.ts`: `RowMeta`, `isDirty`, `mergeRemote`, `hashRow`                                                | `Meta`, `IsDirty`, `Merge`; a row's contents stand for its hash              |
+| `packages/sync/src/engine.ts`: `clock`, `onLocalChanges`                                                                   | `DeviceEdits`                                                                |
+| `engine.ts`: `applyRemote` (incl. the `applying` marker)                                                                   | `ApplyOne`, `ApplyRemote`                                                    |
+| `engine.ts`: `push`                                                                                                        | `CanPush`, `PushMsg`, `AfterPush`, `DevicePushes`                            |
+| `engine.ts`: `onMessage` (rows, ack, cursor skip)                                                                          | `OnRows`, `AckMeta`, `AckCursor`, `OnAck`, `DeviceReceives`                  |
+| `engine.ts`: `connect` and its open/close handlers                                                                         | `DeviceConnects`, `DeviceLosesSocket`                                        |
+| `src/app/account/session.ts`: the `receiveOnly` list it passes to `startSync` (collections whose `writer` is `'server'`)   | `ServerKeys`, and `DeviceKeys` for the rest                                  |
+| `packages/sync/src/server.ts`: `accept`, `message` (hello), `sendSince`                                                    | `ServerHandlesHello`                                                         |
+| `server.ts`: `message` (push), `acceptPush`, `write`, `screen`, `commit` (incl. `MAX_CLOCK_LEAD_MS`, the live update loop) | `ServerHandlesPush`, `Commit`, `CommitFrom`, `Broadcast`, `LiveTo`           |
+| `server.ts`: `close`                                                                                                       | `ServerDropsSocket`                                                          |
+| Colibri `src/worker/home.ts`: the `write` hook (`writeRows`: `screen`, then one `commit`)                                  | inside `ServerHandlesPush`                                                   |
+| `home.ts`: `upsertMember`, `nudge` (their `sync.commit` call)                                                              | `ServerWrites`                                                               |
+| `home.ts`: `removeMember` (its `sync.commit` of chores, its `sync.disconnect`)                                             | `ServerEditsRow`, `DeviceLosesSocket`                                        |
 
 Each operator in `Sync.tla` has a `code:` comment that names what it stands for.
 
-Not covered, so a change only there does not need the check: `metaStore.ts` (persistence), `status.ts`, the `socketUrl`, `currentUser` and `database` options, push notifications and alarms, auth. `rowPolicy.ts` refusals are not modeled, but `cleaned()` is, through the assumption below.
+Not covered, so a change only there does not need the check: `metaStore.ts` (persistence), `status.ts`, the engine's `socketUrl`, `currentUser` and `database` options, `disconnect` and `live`, push notifications and alarms, auth. Refusals (`refusalOf`, Colibri's `rowPolicy.ts`) are not modeled, but `clean` (Colibri's `cleaned()`) is, through the assumption below. The `onStore` and `afterCommit` hooks are not modeled either; the model is sound for them only while they keep the rules in "Assumptions" below.
 
-**Sync commit: `cf84df8`.** At that commit the model was confirmed to describe the code above. To see what changed since, run from the root of the apps repository:
+**Sync commit: `cf84df8`.** At that commit the model was confirmed to describe the code above. Colibri's own commits after it changed `src/worker/home.ts`, `src/shared/records.ts` (the chore schema), `src/worker/homeSchema.ts` and `src/app/data/household.ts` without a recorded check against the model: replay them against it before moving this commit. The move of the engine and server into this package was checked line by line and changes no operator. To see what changed since, run from the root of the apps repository:
 
 ```sh
-git diff -M cf84df8 -- packages/sync apps/colibri/src/app/sync apps/colibri/src/shared/protocol.ts apps/colibri/src/app/account/session.ts apps/colibri/src/shared/records.ts apps/colibri/src/worker/home.ts apps/colibri/src/worker/homeSchema.ts apps/colibri/src/app/data/household.ts apps/colibri/src/app/data/groceries.ts
+git diff -M cf84df8 -- packages/sync apps/colibri/src/app/sync apps/colibri/src/shared/protocol.ts apps/colibri/verification apps/colibri/src/app/account/session.ts apps/colibri/src/worker/rowPolicy.ts apps/colibri/src/shared/records.ts apps/colibri/src/worker/home.ts apps/colibri/src/worker/homeSchema.ts apps/colibri/src/app/data/household.ts apps/colibri/src/app/data/groceries.ts
 ```
 
 ## Run it
+
+From `packages/sync`:
 
 ```sh
 bun run verify:sync                      # every check, about 6 minutes on 16 cores
@@ -53,7 +56,7 @@ bun run verify:sync newest --trace       # also print TLC's full output
 bun run verify:sync --explain FILE       # print a saved TLC output as steps
 ```
 
-The command needs Node and the network on its first run. It uses Java 11 or later from `JAVA`, then `java` on PATH, then downloads a pinned Temurin JRE. It downloads `tla2tools.jar` 1.7.4 and checks its SHA-256. Both go in `node_modules/.cache/colibri-tla`. Set `TLA2TOOLS` to use your own jar. A check that runs longer than 5 minutes is reported as `timeout`.
+The command needs Node and the network on its first run. It uses Java 11 or later from `JAVA`, then `java` on PATH, then downloads a pinned Temurin JRE. It downloads `tla2tools.jar` 1.7.4 and checks its SHA-256. Both go in `node_modules/.cache/sync-tla`. Set `TLA2TOOLS` to use your own jar. A check that runs longer than 5 minutes is reported as `timeout`.
 
 Each check in `verification/sync/checks.json` says what TLC must report: `pass`, or the one rule it must find broken. The command prints `ok` when TLC reports that, and `FAIL` with the trace when it does not. It exits non-zero on any `FAIL`.
 
@@ -107,12 +110,12 @@ For upkeep after changes that skipped this skill, use `/hstack:maintain-formal-v
 
 ## Assumptions and what is left out
 
-- **One step per handler.** The server handles each socket message and each server write in one synchronous call. Device handlers are synchronous too. TanStack DB delivers the change event of `insert`/`update`/`delete` synchronously (see `emitEvents` with `forceEmit` in `@tanstack/db` `collection/changes.js`), so `applyRemote` and the `onLocalChanges` echo are one step. The `applying` marker depends on it: it is set only while `applyRemote` writes. If a change adds an `await` to any of these, split the action, and find another way to tell the echo from an edit.
+- **One step per handler.** The server handles each socket message and each server write in one synchronous call. `SyncServer`'s hooks run inside that call: `write`, `onStore` and `afterCommit` must not `await`, and must not call `commit` again or send on a socket. Colibri's keep this: `writeRows` screens and commits once, `onStore` writes only its own `grocery_edits` table, and `afterCommit` only schedules an alarm with `waitUntil`. A hook that breaks it needs its own model actions. Device handlers are synchronous too. TanStack DB delivers the change event of `insert`/`update`/`delete` synchronously (see `emitEvents` with `forceEmit` in `@tanstack/db` `collection/changes.js`), so `applyRemote` and the `onLocalChanges` echo are one step. The `applying` marker depends on it: it is set only while `applyRemote` writes. If a change adds an `await` to any of these, split the action, and find another way to tell the echo from an edit.
 - **Sockets** are FIFO while open. When a device sees its socket close, the server may still read what was sent before, and whatever it sends next is lost.
 - **Catch-up** is one page. `PULL_PAGE` paging and `PUSH_BATCH` limits are not modeled; neither bound is reached with 2 rows.
 - **No restarts.** The model keeps each device's memory forever. A reload or a killed app, where `MetaStore` (flushed after 50 ms), the cursor and the TanStack rows persist in separate IndexedDB transactions, is not covered. Neither are two tabs of one account, which share storage but run separate engines. Another tab's write reaches this tab's `onLocalChanges` as a change, and is stamped and pushed as an edit of this tab.
-- **Honest devices.** `rowPolicy.ts` refusals are not modeled.
-- **The server stores what was sent.** `acceptPush` stores `cleaned(row)`, the row after `schema.parse`, while the sender records the hash of what it sent and never gets its own row back. The model assumes the two are equal. They are at the sync commit, because every device write goes through its schema first (`saveChore`, `assign`, `toggleDone` in `household.ts`, `saveGrocery`, `saveClaim` in `groceries.ts`, and `ChoreEditor` builds through `choreSchema.safeParse`), and the schemas give back what they are given once parsed. If a schema gains a default or a transform that changes a parsed row again, or a write skips the parse, the sender keeps a version that no other device has. That breaks Agreement outside the model.
+- **Honest devices.** Refusals are not modeled: `refusalOf` (Colibri's `rowPolicy.ts`) and the `refusedReply` it triggers.
+- **The server stores what was sent.** `screen` stores `clean(row)`, in Colibri `cleaned(row)`, the row after `schema.parse`, while the sender records the hash of what it sent and never gets its own row back. The model assumes the two are equal. Every app that passes a `clean` hook must keep this. In Colibri they are equal at the sync commit, because every device write goes through its schema first (`saveChore`, `assign`, `toggleDone` in `household.ts`, `saveGrocery`, `saveClaim` in `groceries.ts`, and `ChoreEditor` builds through `choreSchema.safeParse`), and the schemas give back what they are given once parsed. If a schema gains a default or a transform that changes a parsed row again, or a write skips the parse, the sender keeps a version that no other device has. That breaks Agreement outside the model.
 - **Safety only.** The check does not show that sync ever finishes, only that it is right when it does. A change that leaves a push stuck forever passes.
 - **`NewestEditWins` is checked only with clocks within `Lead`.** `clamp` checks agreement with a fast clock, not which edit wins. What the clamp in `commit` is for, that a fast clock cannot win against every later edit, is not checked, and no mutant removes it.
 - Pass means: no counterexample within these bounds.

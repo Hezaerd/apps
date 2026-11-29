@@ -1,4 +1,4 @@
-import type { ServerRow, SyncRow } from '@hezaerd/sync/protocol';
+import type { SyncRow } from '@hezaerd/sync/protocol';
 import { COLLECTIONS } from '../shared/records.ts';
 import type { CollectionName, MemberId } from '../shared/records.ts';
 
@@ -25,18 +25,4 @@ export function cleaned(row: SyncRow): SyncRow {
   if (row.v === null) return row;
   const collection = COLLECTIONS[row.c as CollectionName];
   return { ...row, v: collection.schema.parse(row.v) };
-}
-
-/**
- * The answer to a refused row: the version the server holds, or a delete when it holds none.
- * Its time is at least the refused row's, so the device takes it instead of pushing again.
- */
-export function refusedReply(row: SyncRow, stored: ServerRow | undefined): ServerRow {
-  return {
-    c: row.c,
-    k: row.k,
-    v: stored?.v ?? null,
-    u: Math.max(stored?.u ?? 0, row.u),
-    s: stored?.s ?? 0,
-  };
 }
