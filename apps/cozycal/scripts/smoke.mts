@@ -3,10 +3,10 @@
  * login and recovery, the calendar feed, WebSocket sync, connecting an assistant over OAuth, its
  * MCP tools and the signed-out guards.
  *
- * Run it against a dev server whose SETUP_CODE matches: `pnpm dev`, then `pnpm smoke`.
+ * Run it against a dev server whose SETUP_CODE matches: `bun dev`, then `bun run smoke`.
  * Each run creates a new account, so it works on fresh or already-used local state. The responses,
  * with random values replaced by stable labels, must equal `smoke.expected.jsonl`.
- * After an intended behavior change, `pnpm smoke --update` rewrites that file.
+ * After an intended behavior change, `bun run smoke --update` rewrites that file.
  */
 import assert from 'node:assert/strict';
 

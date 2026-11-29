@@ -53,7 +53,7 @@ A change counts when it alters what one of the functions above does to sync stat
 ## Run
 
 ```sh
-pnpm verify:sync
+bun run verify:sync
 ```
 
 It needs Java 11 or later. It uses `JAVA` when set; otherwise it tries `java` on the PATH, then `JAVA_HOME`, then the JDKs that IntelliJ and Gradle download into `~/.jdks` and `~/.gradle/jdks`, newest first. Look there before you install a Java. On the first run it downloads TLC 1.7.4 (checksum-checked) into `node_modules/.cache/tla2tools/`. Set `TLA2TOOLS` to use a `tla2tools.jar` you already have. A run takes about 70 seconds; `NoLostEdit.cfg` and `ConvergedReconnect.cfg` take most of that, at about 1.2 million states each. `run.ts` runs TLC with its off-heap fingerprint set (`OffHeapDiskFPSet`). With TLC 1.7.4's default set, about one run in two ends with "Division by zero" after it has checked every state, while it estimates the odds of a fingerprint collision; that is a TLC bug, not a model error.
@@ -80,7 +80,7 @@ Replay the trace against the code, one action at a time, using the coverage tabl
 1. Change the matching action in `Sync.tla` so that it does what the new code does. Keep the comment that names the function. Add a variable when the code adds state that changes what is sent or stored.
 2. If a mutant's `find` text in `run.ts` no longer appears in `Sync.tla`, rewrite the mutant to make the same break in the new text. Never delete a mutant just to pass.
 3. Add a mutant for each new guard: remove the guard, and name the code it mirrors.
-4. Run `pnpm verify:sync`. It must end `verify:sync OK`.
+4. Run `bun run verify:sync`. It must end `verify:sync OK`.
 5. Replay the scratch break below, or one that fits your change, to see that the check still catches a real bug.
 6. Move the sync commit above to the new commit, but only after you confirm that every row of the coverage table describes the code at that commit.
 
@@ -96,20 +96,20 @@ The first model of this code failed `ConvergedReconnect.cfg` on `Converged`. In 
 
 The fix: `webSocketMessage` marks a socket `caughtUp` (a `SocketState` attachment, which survives hibernation) once `sendSince` has answered its hello, and `acceptPush` forwards live rows only to sockets that are `caughtUp`. The mutant "live updates before the catch-up" puts the old behavior back and must stay `CAUGHT`.
 
-`node verification/sync/replay-cursor-jump.mjs` replays the old path against the real Notebook. Run `pnpm db:migrate:local`, then start `pnpm dev`, then run the script with the dev server's sync URL, such as `ws://localhost:5173/api/sync`. The script signs a throwaway user straight into the local D1 file. It prints `NOT REPRODUCED` with the fix, and `REPRODUCED` with exit code 1 if the bug comes back.
+`node verification/sync/replay-cursor-jump.mjs` replays the old path against the real Notebook. Run `bun run db:migrate:local`, then start `bun dev`, then run the script with the dev server's sync URL, such as `ws://localhost:5173/api/sync`. The script signs a throwaway user straight into the local D1 file. It prints `NOT REPRODUCED` with the fix, and `REPRODUCED` with exit code 1 if the bug comes back.
 
 With the fix, the guard `cursor === message.range.from - 1` in `onMessage`'s 'ack' branch always holds when an ack arrives: TLC checked that over all 1.2 million states of `ConvergedReconnect.cfg`. Removing the guard changes nothing the model can see, so it has no mutant. The guard stays in the code as a safety net.
 
 ## Scratch break to test this skill
 
-To see the check catch a real bug, drop the refusal in `acceptPush` (`src/worker/notebook.ts`): change `if (stored && stored.u > row.u)` to `if (false)`. In `ServerHandlesPush` in `Sync.tla`, make the same change: `refused  == {r \in msg.rows : FALSE}`. Then `pnpm verify:sync` fails on `NoLostEdit.cfg`, with `NoLostEdit` broken: two devices push, and the older edit replaces their newer one in the Notebook. The mutant "server keeps an older row" also reports that its text is gone, because it makes the same change. Undo both changes, and the run is back to `verify:sync OK`.
+To see the check catch a real bug, drop the refusal in `acceptPush` (`src/worker/notebook.ts`): change `if (stored && stored.u > row.u)` to `if (false)`. In `ServerHandlesPush` in `Sync.tla`, make the same change: `refused  == {r \in msg.rows : FALSE}`. Then `bun run verify:sync` fails on `NoLostEdit.cfg`, with `NoLostEdit` broken: two devices push, and the older edit replaces their newer one in the Notebook. The mutant "server keeps an older row" also reports that its text is gone, because it makes the same change. Undo both changes, and the run is back to `verify:sync OK`.
 
 The model is written by hand from the code, so TLC checks only what `Sync.tla` says. A change to covered code that is not carried into `Sync.tla` still passes. Changing the code alone proves nothing; always make the matching model change.
 
 ## Scope and assumptions
 
 - The bounds are 2 devices, 2 rows, 3 edits and 2 lost connections. Assistant writes count against the same 3 edits. A pass covers every order of steps within them, not beyond them.
-- An assistant write gets `u = max(now, storedU + 1)`. With the model's agreed clocks, `now` is always the larger, so TLC never takes the `storedU + 1` branch. That branch matters only when a device clock runs ahead of the server's; `pnpm smoke` checks it against the real Notebook.
+- An assistant write gets `u = max(now, storedU + 1)`. With the model's agreed clocks, `now` is always the larger, so TLC never takes the `storedU + 1` branch. That branch matters only when a device clock runs ahead of the server's; `bun run smoke` checks it against the real Notebook.
 - Device clocks agree, and every edit gets a later time than the edit before it. With real clock skew, last-write-wins picks the edit with the later device clock, which may not be their latest edit. That is the design, and it is not checked.
 - A WebSocket delivers in order and loses only what is in flight when it closes. A lost connection is modeled from the device side; the Notebook's view of a dead socket is folded into the same step.
 - One catch-up page: `PULL_PAGE` (500) and `PUSH_BATCH` (200) are never reached.

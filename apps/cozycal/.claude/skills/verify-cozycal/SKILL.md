@@ -17,7 +17,7 @@ node .claude/skills/verify-cozycal/scripts/cozycal-verify.mjs
 
 ## Launch
 
-Prerequisite once per checkout: `pnpm install --frozen-lockfile`.
+Prerequisite once per checkout: `bun install --frozen-lockfile`.
 
 ```sh
 node .claude/skills/verify-cozycal/scripts/cozycal-verify.mjs up --run <id>      # --port <n> optional
@@ -33,9 +33,9 @@ node .claude/skills/verify-cozycal/scripts/cozycal-verify.mjs up --run <id>     
 
 It prints JSON with `ready: true`, `url`, `port`, `pid`, `setupCode` and `evidence`. First start takes 10–60 s while Vite optimizes deps. On failure it prints the failing checks and the tail of `vite.log`, then exits 1. Run `down` for that id before retrying.
 
-Do not use `pnpm dev` for verification. `cf dev` cannot take a port and writes to the developer's own `.cloudflare/state`.
+Do not use `bun dev` for verification. `cf dev` cannot take a port and writes to the developer's own `.cloudflare/state`.
 
-Isolation: each run has its own port, D1/DO/R2 state and log, so runs can sit beside each other and beside the user's `pnpm dev`. Browser data is per origin (`http://localhost:<port>`). Always open the preview in the **incognito** profile so nothing lands in the user's default profile, and the page starts empty.
+Isolation: each run has its own port, D1/DO/R2 state and log, so runs can sit beside each other and beside the user's `bun dev`. Browser data is per origin (`http://localhost:<port>`). Always open the preview in the **incognito** profile so nothing lands in the user's default profile, and the page starts empty.
 
 ## Doctor
 
@@ -94,7 +94,7 @@ Use T3 Code's preview tools (load them with ToolSearch: `preview_open`, `preview
 5. Wait on visible outcomes with `preview_wait_for { text: "…" }`, not sleeps. Text matching is case-sensitive, French and uses narrow spacing as rendered: `9 h – 10 h 30` uses an en dash.
 6. `preview_snapshot` sometimes times out for a while, even on a blank tab. That is the preview tool, not Cozycal. Keep driving with role locators and read state with `preview_evaluate`, then retry the screenshot after the journey. In the seeding run it recovered by then. If it never does, report the screenshot as missing; do not swap in a different proof and call it complete.
 
-Never drive a Cozycal tab or port that this run did not open, such as the user's `pnpm dev` on 5173.
+Never drive a Cozycal tab or port that this run did not open, such as the user's `bun dev` on 5173.
 
 ## Drive headless
 

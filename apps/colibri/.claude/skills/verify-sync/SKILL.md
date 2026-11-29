@@ -46,10 +46,10 @@ git diff c4c139a -- src/app/sync src/shared/protocol.ts src/shared/records.ts sr
 ## Run it
 
 ```sh
-pnpm verify:sync                      # every check, about 6 minutes on 16 cores
-pnpm verify:sync agreement newest     # only the checks named
-pnpm verify:sync newest --trace       # also print TLC's full output
-pnpm verify:sync --explain FILE       # print a saved TLC output as steps
+bun run verify:sync                      # every check, about 6 minutes on 16 cores
+bun run verify:sync agreement newest     # only the checks named
+bun run verify:sync newest --trace       # also print TLC's full output
+bun run verify:sync --explain FILE       # print a saved TLC output as steps
 ```
 
 The command needs Node and the network on its first run. It uses Java 11 or later from `JAVA`, then `java` on PATH, then downloads a pinned Temurin JRE. It downloads `tla2tools.jar` 1.7.4 and checks its SHA-256. Both go in `node_modules/.cache/colibri-tla`. Set `TLA2TOOLS` to use your own jar. A check that runs longer than 5 minutes is reported as `timeout`.
@@ -99,7 +99,7 @@ When you change the covered code on purpose:
 1. Update `Sync.tla` so that it describes the new code. Keep one synchronous handler as one action, and keep each `code:` comment true. Do not shape the change by what makes TLC pass. If you add an action, add its label to `view.mjs`.
 2. If a mutant's `find` text no longer appears in `Sync.tla`, the command stops and names it. Update that mutant's `find` and `replace` to break the same guard in the new spec. Each mutant must still break its rule.
 3. Change a rule only if the promise changed on purpose. Cite the evidence: the doc comment, test or commit that says so.
-4. Run `pnpm verify:sync`. Every check must print `ok`.
+4. Run `bun run verify:sync`. Every check must print `ok`.
 5. Then move the sync commit above to the commit you checked, and update the coverage table. Move it only after you have confirmed that the model describes the code at that commit.
 
 For upkeep after changes that skipped this skill, use `/hstack:maintain-formal-verification-skill`.
