@@ -1,0 +1,8 @@
+{
+  "name": "hezaerd-apps",
+  "private": true,
+  "scripts": {
+    "check": "pnpm -r --parallel run check",
+    "build": "pnpm -r run build"
+  }
+}

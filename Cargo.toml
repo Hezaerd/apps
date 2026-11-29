@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "crates/*"]
+# Listed by hand: apps/ also holds the web apps, which have no Cargo.toml.
+members = ["apps/aperture", "apps/tide", "crates/*"]
 
 [workspace.package]
 edition = "2024"

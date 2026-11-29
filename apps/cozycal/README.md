@@ -19,9 +19,10 @@ Workers.
 
 ## Deploys
 
-`.github/workflows/ci.yml` runs `pnpm check`, builds, and validates the build with a dry-run deploy
-on every pull request. On a push to `master` it then applies pending D1 migrations and deploys that
-same build. It reads two repository secrets: `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`, an
+`.github/workflows/cozycal.yml` at the root of the apps repository runs `pnpm check`, builds, and
+validates the build with a dry-run deploy on every pull request that touches Cozycal or a shared
+package. On a push to `main`, when the repository variable `COZYCAL_DEPLOY` is `true`, it then
+applies pending D1 migrations and deploys that same build. It reads two repository secrets: `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`, an
 account API token with Workers Scripts Edit, D1 Edit and Workers R2 Storage Edit.
 
 ## Layout
