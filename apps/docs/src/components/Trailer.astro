@@ -1,0 +1,107 @@
+---
+/**
+ * Aperture's trailer. The width and height attributes plus `aspect-ratio` reserve the 16:9 box
+ * before anything loads, so the page doesn't move. Nothing but the small poster downloads until
+ * someone presses play. The native controls appear only once it plays, so they don't dim the
+ * poster.
+ */
+interface Props {
+  /** Adds the landing page's top spacing. */
+  landing?: boolean;
+}
+
+const { landing = false } = Astro.props;
+---
+
+<figure class:list={['trailer', 'not-content', { landing }]}>
+  <video
+    playsinline
+    preload="none"
+    width="1920"
+    height="1080"
+    poster="/media/aperture-trailer-poster.webp"
+    aria-label="Aperture trailer"
+  >
+    <source src="/media/aperture-trailer.webm" type='video/webm; codecs="av01.0.09M.08, opus"' />
+    <source src="/media/aperture-trailer.mp4" type="video/mp4" />
+  </video>
+  <button type="button" class="play" aria-label="Play the Aperture trailer">
+    <span class="pill">
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"
+        ><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"></path></svg
+      >
+      Watch the trailer <span class="length">0:32</span>
+    </span>
+  </button>
+</figure>
+
+<script>
+  for (const figure of document.querySelectorAll<HTMLElement>('.trailer')) {
+    const video = figure.querySelector('video')!;
+    const button = figure.querySelector('button')!;
+    button.addEventListener('click', () => {
+      video.controls = true;
+      button.hidden = true;
+      void video.play();
+    });
+  }
+</script>
+
+<style>
+  .trailer {
+    position: relative;
+    margin: 0;
+  }
+  .trailer.landing {
+    padding-top: 3.5rem;
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 0.75rem;
+    background: #000;
+  }
+  .play {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    width: 100%;
+    padding: clamp(0.75rem, 3%, 1.5rem);
+    border: 0;
+    border-radius: 0.75rem;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+  }
+  .play[hidden] {
+    display: none;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem 0.5rem 0.85rem;
+    border-radius: 999px;
+    background: #ececec;
+    color: #000;
+    font-size: var(--sl-text-sm);
+    font-weight: 500;
+    transition: transform 400ms var(--hz-ease);
+  }
+  .length {
+    color: #6b6b6b;
+    font-variant-numeric: tabular-nums;
+  }
+  .play:hover .pill,
+  .play:focus-visible .pill {
+    transform: scale(1.04);
+  }
+  .play:focus-visible {
+    outline: 2px solid var(--sl-color-white);
+    outline-offset: 2px;
+  }
+</style>

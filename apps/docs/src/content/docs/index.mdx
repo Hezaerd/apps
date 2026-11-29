@@ -1,13 +1,13 @@
 ---
 title: Hezaerd Apps
-description: Guides for Aperture, Tide, Cozycal and Colibri, and for the repository they live in.
+description: How to use Aperture, Tide, Cozycal and Colibri.
 template: splash
 hero:
   title: Small apps, <span class="muted">clear docs.</span>
-  tagline: Fast Windows tools written in Rust and installable web apps on Cloudflare Workers, all built in one repository. Here is how to use them and how to work on them.
+  tagline: Fast Windows tools written in Rust, and installable web apps for phones and tablets. Here is how to use them.
   actions:
     - text: Read the docs →
-      link: /repository/introduction/
+      link: /aperture/introduction/
       variant: primary
     - text: GitHub
       link: https://github.com/Hezaerd/apps
@@ -16,10 +16,13 @@ hero:
 
 import Row from '../../components/Row.astro';
 import Section from '../../components/Section.astro';
+import Trailer from '../../components/Trailer.astro';
 import aperture from '../../assets/apps/aperture.svg';
 import tide from '../../assets/apps/tide.svg';
 import cozycal from '../../assets/apps/cozycal.png';
 import colibri from '../../assets/apps/colibri.png';
+
+<Trailer landing />
 
 <Section
   label="Apps"
@@ -36,17 +39,5 @@ import colibri from '../../assets/apps/colibri.png';
   </Row>
   <Row title="Colibri" meta="Web" icon={colibri} href="/colibri/introduction/">
     A shared chore planner for the family.
-  </Row>
-</Section>
-
-<Section label="Repository" description="Rust and TypeScript side by side, in one place.">
-  <Row title="Layout" href="/repository/layout/">
-    Where apps, shared crates and shared packages go.
-  </Row>
-  <Row title="Build" href="/repository/build/">
-    Cargo for the Windows apps, Bun for the web apps.
-  </Row>
-  <Row title="Releases" href="/repository/releases/">
-    A tag per app, and deploys from master.
   </Row>
 </Section>
