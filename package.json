@@ -8,6 +8,7 @@
   "workspaces": [
     "apps/cozycal",
     "apps/colibri",
+    "apps/docs",
     "packages/*"
   ],
   "trustedDependencies": [

@@ -1,0 +1,96 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
+import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import SectionTabs from './SectionTabs.astro';
+
+const { hasSidebar, id } = Astro.locals.starlightRoute;
+const links = [
+  { label: 'Home', href: '/', current: id === '' },
+  { label: 'Documentation', href: '/repository/introduction/', current: hasSidebar },
+  { label: 'Releases', href: 'https://github.com/Hezaerd/apps/releases', current: false },
+];
+---
+
+<div class="header-stack">
+  <div class="top-row">
+    <div class="title-wrapper sl-flex"><SiteTitle /></div>
+    <span class="divider sl-hidden md:sl-flex" aria-hidden="true"></span>
+    <nav class="site-links sl-hidden md:sl-flex" aria-label="Site">
+      {
+        links.map((link) => (
+          <a href={link.href} aria-current={link.current ? 'page' : undefined}>
+            {link.label}
+          </a>
+        ))
+      }
+    </nav>
+    <div class="search sl-flex print:hidden"><Search /></div>
+    <div class="right-group sl-hidden md:sl-flex print:hidden">
+      <div class="sl-flex social-icons"><SocialIcons /></div>
+      <ThemeSelect />
+    </div>
+  </div>
+  {
+    hasSidebar && (
+      <div class="tab-row sl-hidden md:sl-block print:hidden">
+        <SectionTabs />
+      </div>
+    )
+  }
+</div>
+
+<style>
+  .header-stack {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .top-row {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--sl-nav-gap);
+    min-height: 0;
+  }
+  .title-wrapper {
+    overflow: clip;
+    padding: 0.25rem;
+    margin: -0.25rem;
+    min-width: 0;
+  }
+  .divider {
+    width: 1px;
+    height: 1.75rem;
+    background: var(--sl-color-hairline);
+  }
+  .site-links {
+    gap: 1.75rem;
+    align-items: center;
+  }
+  .site-links a {
+    font-size: var(--sl-text-sm);
+    font-weight: 500;
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+  }
+  .site-links a:hover,
+  .site-links a[aria-current] {
+    color: var(--sl-color-white);
+  }
+  .search {
+    margin-inline-start: auto;
+  }
+  .right-group,
+  .social-icons {
+    gap: 1rem;
+    align-items: center;
+  }
+  .tab-row {
+    height: var(--hz-tabs-height);
+    margin-inline: calc(-1 * var(--sl-nav-pad-x));
+    padding-inline: var(--sl-nav-pad-x);
+    border-top: 1px solid var(--sl-color-hairline-shade);
+  }
+</style>

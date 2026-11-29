@@ -1,0 +1,242 @@
+/*
+ * Monochrome, like hezaerd.com: true black, one off-white, a few greys and hairlines. The only
+ * colour on the page is in the app icons, and only on hover.
+ */
+
+/* Dark, the default. */
+:root {
+  --sl-font: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --sl-color-accent-low: #1a1a1a;
+  --sl-color-accent: #ececec;
+  --sl-color-accent-high: #ffffff;
+  --sl-color-white: #ececec;
+  --sl-color-gray-1: #dcdcdc;
+  --sl-color-gray-2: #b4b4b4;
+  --sl-color-gray-3: #9a9a9a;
+  --sl-color-gray-4: #7a7a7a;
+  --sl-color-gray-5: #2a2a2a;
+  --sl-color-gray-6: #141414;
+  --sl-color-black: #000000;
+  --sl-color-text-accent: #ececec;
+  --sl-color-text-invert: #000000;
+
+  --sl-color-bg-nav: color-mix(in srgb, #000 80%, transparent);
+  --sl-color-bg-sidebar: transparent;
+  --sl-color-hairline-light: #242424;
+  --sl-color-hairline: #1c1c1c;
+  --sl-color-hairline-shade: #1c1c1c;
+
+  --hz-pill: #121212;
+  --hz-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --hz-tabs-height: 3rem;
+
+  --sl-sidebar-width: 19rem;
+  --sl-content-width: 48rem;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #f0f0f0;
+  --sl-color-accent: #111111;
+  --sl-color-accent-high: #000000;
+  --sl-color-white: #111111;
+  --sl-color-gray-1: #1f1f1f;
+  --sl-color-gray-2: #3d3d3d;
+  --sl-color-gray-3: #636363;
+  --sl-color-gray-4: #8a8a8a;
+  --sl-color-gray-5: #dedede;
+  --sl-color-gray-6: #f3f3f3;
+  --sl-color-gray-7: #f8f8f8;
+  --sl-color-black: #ffffff;
+  --sl-color-text-accent: #111111;
+  --sl-color-text-invert: #ffffff;
+
+  --sl-color-bg-nav: color-mix(in srgb, #fff 80%, transparent);
+  --sl-color-hairline-light: #e4e4e4;
+  --sl-color-hairline: #ececec;
+  --sl-color-hairline-shade: #ececec;
+
+  --hz-pill: #f3f3f3;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--sl-color-white);
+  color: var(--sl-color-black);
+}
+
+/* Two header rows on desktop doc pages: the site bar and the section tabs. */
+@media (min-width: 50rem) {
+  :root[data-has-sidebar] {
+    --sl-nav-height: calc(4rem + var(--hz-tabs-height));
+  }
+  :root[data-has-sidebar] .page > .header {
+    padding-block: 0;
+  }
+}
+
+.page > .header {
+  backdrop-filter: blur(12px);
+}
+
+/* Site title: a fixed-size mark and a wide wordmark, whatever the header height. */
+.site-title {
+  gap: 0.6rem;
+  font-size: var(--sl-text-base);
+  font-weight: 620;
+  font-stretch: 110%;
+  letter-spacing: -0.02em;
+  color: var(--sl-color-white) !important;
+}
+.site-title img {
+  height: 1.75rem !important;
+  width: auto;
+}
+:root[data-theme='light'] .site-title img {
+  filter: invert(1);
+}
+
+/* Sidebar sits on the page instead of its own panel. */
+@media (min-width: 50rem) {
+  .sidebar-content {
+    padding-top: 2rem !important;
+  }
+}
+
+/* No rule between the title block and the body. */
+.content-panel + .content-panel {
+  border-top: 0 !important;
+}
+
+/* Table of contents: a quiet rail with the current heading marked. */
+starlight-toc nav h2,
+mobile-starlight-toc nav h2 {
+  font-size: var(--sl-text-2xs);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-4);
+}
+starlight-toc ul ul {
+  border-inline-start: 1px solid var(--sl-color-hairline-light);
+}
+starlight-toc a {
+  margin-inline-start: -1px;
+  border-inline-start: 1px solid transparent;
+  color: var(--sl-color-gray-4) !important;
+  transition: color 200ms;
+}
+starlight-toc a:hover {
+  color: var(--sl-color-white) !important;
+}
+starlight-toc a[aria-current='true'] {
+  border-inline-start-color: var(--sl-color-white);
+  color: var(--sl-color-white) !important;
+}
+.right-sidebar {
+  border-inline-start-color: transparent !important;
+}
+
+/* Content. */
+.sl-markdown-content :is(h2, h3, h4) {
+  font-weight: 600;
+  font-stretch: 105%;
+  letter-spacing: -0.025em;
+}
+.sl-markdown-content a:not(:where(.not-content *)) {
+  color: var(--sl-color-white);
+  text-decoration-color: var(--sl-color-gray-4);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 200ms;
+}
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  text-decoration-color: currentColor;
+}
+.sl-markdown-content :not(pre) > code {
+  padding: 0.15em 0.4em;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 0.35rem;
+  background: var(--hz-pill);
+  color: var(--sl-color-gray-1);
+}
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+.sl-markdown-content :is(th, td) {
+  border-bottom-color: var(--sl-color-hairline-light);
+}
+
+/* Asides: no colour, just a hairline box. */
+.starlight-aside {
+  --sl-color-asides-text-accent: var(--sl-color-white);
+  --sl-color-asides-border: var(--sl-color-hairline-light);
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 0.75rem;
+  background: var(--hz-pill);
+}
+
+/* Cards and pagination: hairline boxes that brighten on hover. */
+.card,
+.sl-link-card,
+.pagination-links a {
+  border-radius: 0.75rem !important;
+  border-color: var(--sl-color-hairline-light) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transition: border-color 200ms;
+}
+.sl-link-card:hover,
+.pagination-links a:hover {
+  border-color: var(--sl-color-gray-4) !important;
+}
+
+/* Buttons: one solid pill, the rest plain text. */
+.sl-link-button {
+  border-radius: 999px !important;
+  font-weight: 500;
+}
+.sl-link-button.primary {
+  border-color: var(--sl-color-white) !important;
+  background: var(--sl-color-white) !important;
+  color: var(--sl-color-black) !important;
+}
+
+/* Search box, shaped like a pill. */
+site-search button[data-open-modal] {
+  border-radius: 999px;
+  background: transparent;
+  border-color: var(--sl-color-hairline-light);
+}
+@media (min-width: 50rem) {
+  site-search button[data-open-modal] {
+    min-width: 15rem;
+  }
+}
+
+/* A link whose underline draws in on hover, as on hezaerd.com. */
+.hz-link {
+  padding-bottom: 2px;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0% 1px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  color: var(--sl-color-white);
+  text-decoration: none;
+  transition:
+    background-size 400ms var(--hz-ease),
+    color 200ms;
+}
+.hz-link.muted {
+  color: var(--sl-color-gray-3);
+}
+.hz-link:hover,
+.hz-link:focus-visible {
+  background-size: 100% 1px;
+  color: var(--sl-color-white);
+}

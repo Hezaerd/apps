@@ -17,6 +17,9 @@ Shared code:
   Durable Object, both halves, model-checked with TLA+. Used by Colibri and Cozycal; see its README to add it to an app.
 - [`@hezaerd/workers-test`](packages/workers-test) (TypeScript): lets `bun test` import Worker modules.
 
+The documentation site for every app is in [`apps/docs`](apps/docs), built with Astro and Starlight
+and served at [apps.hezaerd.com](https://apps.hezaerd.com).
+
 ## Layout
 
 ```
@@ -63,7 +66,7 @@ Each app is versioned on its own and released by pushing a tag named after it, s
 `aperture-v1.0.2` or `tide-v0.3.0`. The tag must match the version in that app's `Cargo.toml`.
 
 The web apps deploy from `main`. Each deploys only when its repository variable is `true`
-(`COZYCAL_DEPLOY`, `COLIBRI_DEPLOY`), using the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+(`COZYCAL_DEPLOY`, `COLIBRI_DEPLOY`, `DOCS_DEPLOY`), using the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
 secrets.
 
 ## License
