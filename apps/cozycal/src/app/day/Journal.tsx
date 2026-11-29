@@ -36,7 +36,7 @@ export function MoodPicker({ date, note }: { date: IsoDate; note: DayNote | unde
 type NoteField = 'proud' | 'grateful' | 'brainDump';
 
 const FIELDS: readonly { field: NoteField; label: string }[] = [
-  { field: 'proud', label: "Ma fierté du jour…" },
+  { field: 'proud', label: 'Ma fierté du jour…' },
   { field: 'grateful', label: 'Merci pour…' },
   { field: 'brainDump', label: 'Ce qui me trotte dans la tête' },
 ];
