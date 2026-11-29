@@ -11,7 +11,7 @@ import {
   tasks,
 } from '../data/db.ts';
 import { savePrefs, usePrefs } from '../data/prefs.ts';
-import { plainRow } from '../sync/rows.ts';
+import { plainRow } from '@hezaerd/sync/rows';
 import { TimeSelect } from '../ui/TimeSelect.tsx';
 import { SettingsGroup, SettingsRow } from './SettingsRow.tsx';
 

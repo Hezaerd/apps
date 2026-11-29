@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DELETED, hashRow, mergeRemote } from '../app/sync/rows.ts';
-import type { SyncRow } from '../shared/protocol.ts';
+import { DELETED, hashRow, mergeRemote } from '@hezaerd/sync/rows';
+import type { SyncRow } from '@hezaerd/sync/protocol';
 import { memberIdSchema } from '../shared/records.ts';
-import { refusalOf, refusedReply } from './rowPolicy.ts';
+import { refusedReply } from '@hezaerd/sync/server';
+
+import { refusalOf } from './rowPolicy.ts';
 
 const laura = memberIdSchema.parse('laura');
 const leo = memberIdSchema.parse('moi');

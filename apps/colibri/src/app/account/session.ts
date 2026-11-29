@@ -1,12 +1,13 @@
+import { startSync } from '@hezaerd/sync/engine';
+import type { Sync, Syncable } from '@hezaerd/sync/engine';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useSyncExternalStore } from 'react';
 
+import { COLLECTIONS } from '../../shared/records.ts';
 import type { Member } from '../../shared/records.ts';
 import { openHomeData } from '../data/db.ts';
 import { disableNotifications } from './notifications.ts';
 import type { HomeData } from '../data/db.ts';
-import { startSync } from '../sync/engine.ts';
-import type { Sync } from '../sync/engine.ts';
 
 /** `unknown` until the server has answered once, or the device remembers someone. */
 export type Account =
@@ -69,7 +70,26 @@ async function signedIn(userId: string): Promise<void> {
   const data = await openHomeData(userId);
   if (mine !== generation) return;
   setAccount({ status: 'signed-in', userId, data });
-  sync = startSync(userId, data, () => void refreshAccount());
+  sync = startSync({
+    userId,
+    collections: data as unknown as Record<string, Syncable>,
+    receiveOnly: Object.entries(COLLECTIONS)
+      .filter(([, collection]) => collection.writer === 'server')
+      .map(([name]) => name),
+    database: `colibri-sync-${userId}`,
+    socketUrl: () => {
+      const url = new URL('/api/sync', location.href);
+      // The session cookie is shared by every tab. If another tab signed in as someone else, the
+      // server refuses this socket rather than take this member's rows as theirs.
+      url.searchParams.set('member', userId);
+      return url;
+    },
+    currentUser: async () => {
+      const response = await fetch('/api/auth/me');
+      return ((await response.json()) as { userId: string | null }).userId;
+    },
+    sessionChanged: () => void refreshAccount(),
+  });
 }
 
 function signedOut(): void {

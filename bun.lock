@@ -12,6 +12,7 @@
         "@base-ui/react": "^1.9.0",
         "@block65/webcrypto-web-push": "2.0.0",
         "@fontsource-variable/instrument-sans": "^5.3.0",
+        "@hezaerd/sync": "workspace:*",
         "@simplewebauthn/browser": "^14.0.0",
         "@simplewebauthn/server": "^14.1.0",
         "@tanstack/react-db": "1.0.0-rc.1.4",
@@ -49,6 +50,7 @@
         "@fontsource-variable/caveat": "^5.3.0",
         "@fontsource-variable/lexend": "^5.3.0",
         "@fontsource/opendyslexic": "5.3.0",
+        "@hezaerd/sync": "workspace:*",
         "@simplewebauthn/browser": "^14.0.0",
         "@simplewebauthn/server": "^14.1.0",
         "@tanstack/react-db": "1.0.0-rc.1.4",
@@ -87,6 +89,25 @@
         "@astrojs/check": "^0.9.12",
         "typescript": "^6.0.3",
         "wrangler": "^4.169.1",
+      },
+    },
+    "packages/sync": {
+      "name": "@hezaerd/sync",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261129.1",
+        "@types/react": "^19.3.0",
+        "drizzle-orm": "0.45.4",
+        "oxlint": "^1.93.0",
+        "react": "^19.3.1",
+        "typescript": "^7.0.2",
+      },
+      "peerDependencies": {
+        "drizzle-orm": "0.45.4",
+        "react": "^19.3.1",
       },
     },
     "packages/workers-test": {
@@ -389,6 +410,8 @@
 
     "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261127.1", "", { "os": "win32", "cpu": "x64" }, "sha512-ebko9XaZy6iqDHLr4WH2dC01Hf8L8xQe2GxBwqdsUfAmhMPGbnk33GtvR5FFaae+CPCPiU/H2TY1WeJ8cNSKdQ=="],
 
+    "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261129.1", "", {}, "sha512-jBsVCaw85CI+Unqy3XTwWu/jdKeZaHX92plaSJ8Gh5qvNguOwyNqWYlwiJDDYjNEMv5hU2BCW0HuMKB6yisPgg=="],
+
     "@cloudflare/workers-utils": ["@cloudflare/workers-utils@0.59.0", "", { "dependencies": { "@cspotcode/source-map-support": "0.8.1", "chalk": "5.3.0", "dotenv": "16.3.1", "undici": "7.30.2" }, "peerDependencies": { "vitest": "^4.1.0 || ^5.0.0" }, "optionalPeers": ["vitest"] }, "sha512-3H7Dp21Vok2KUI1NceDvHTgz0VtoP4o5z9miFLTVvVWyFQtINHTkXNWEouTOeNv9H+p/DmPOWpbxBY1PnwPE1Q=="],
 
     "@cspotcode/source-map-support": ["@cspotcode/source-map-support@0.8.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.9" } }, "sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw=="],
@@ -500,6 +523,8 @@
     "@fontsource/opendyslexic": ["@fontsource/opendyslexic@5.3.0", "", {}, "sha512-BVYIW/ghc1U2iAghhYTN+GFWiZ3lnCy8Jf2KkZC23aHQHBNcMqKT718zckfqVxRx4qsXJmIMPWvczirRuhmtsg=="],
 
     "@hexagon/base64": ["@hexagon/base64@1.1.28", "", {}, "sha512-lhqDEAvWixy3bZ+UOYbPwUbBkwBq5C1LAJ/xPC8Oi+lL54oyakv/npbA0aU2hgCsx/1NUd4IBvV03+aUBWxerw=="],
+
+    "@hezaerd/sync": ["@hezaerd/sync@workspace:packages/sync"],
 
     "@hezaerd/workers-test": ["@hezaerd/workers-test@workspace:packages/workers-test"],
 

@@ -104,7 +104,7 @@ async function household(t: TestContext, start: number) {
   const pending: Promise<unknown>[] = [];
   const live: unknown[] = [];
   const socket = {
-    deserializeAttachment: () => ({ caughtUp: true, memberId: laura }),
+    deserializeAttachment: () => ({ caughtUp: true, user: laura }),
     serializeAttachment() {},
     send: (message: string) => live.push(JSON.parse(message)),
     close() {},
@@ -168,7 +168,7 @@ async function household(t: TestContext, start: number) {
       pushId += 1;
       const sender = {
         ...socket,
-        deserializeAttachment: () => ({ caughtUp: true, memberId: member }),
+        deserializeAttachment: () => ({ caughtUp: true, user: member }),
       };
       home.webSocketMessage(
         sender as unknown as WebSocket,
@@ -199,7 +199,7 @@ async function household(t: TestContext, start: number) {
       const opened = {
         ...socket,
         closed: null as [number, string] | null,
-        deserializeAttachment: () => ({ caughtUp: true, memberId: member }),
+        deserializeAttachment: () => ({ caughtUp: true, user: member }),
         close(code: number, reason: string) {
           opened.closed = [code, reason];
         },

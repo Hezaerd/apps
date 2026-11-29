@@ -13,7 +13,9 @@ Everything I build, in one place: small, fast Windows tools written in Rust with
 Shared code:
 
 - [`winshell`](crates/winshell) (Rust): start with Windows, and taskbar theme and DPI, for tray apps.
-- `packages/` (TypeScript): code shared between the web apps.
+- [`@hezaerd/sync`](packages/sync) (TypeScript): last-write-wins sync between on-device collections and a
+  Durable Object, both halves, model-checked with TLA+. Used by Colibri and Cozycal; see its README to add it to an app.
+- [`@hezaerd/workers-test`](packages/workers-test) (TypeScript): lets `bun test` import Worker modules.
 
 The documentation site for every app is in [`apps/docs`](apps/docs), built with Astro and Starlight
 and served at [apps.hezaerd.com](https://apps.hezaerd.com).

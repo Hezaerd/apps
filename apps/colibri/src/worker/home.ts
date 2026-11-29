@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { and, eq, gt, isNotNull, max, min, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, max, min, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
@@ -20,8 +20,9 @@ import type { Delivery, Notifier } from '../shared/notificationChange.ts';
 import { decideNudge } from '../shared/nudges.ts';
 import type { NudgeRefusal } from '../shared/nudges.ts';
 import { byKey } from '../shared/plan.ts';
-import { PULL_PAGE, clientMessageSchema } from '../shared/protocol.ts';
-import type { ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
+import type { ServerRow, SyncRow } from '@hezaerd/sync/protocol';
+import { SyncServer } from '@hezaerd/sync/server';
+import type { WriteResult } from '@hezaerd/sync/server';
 import { choreSchema, memberIdSchema } from '../shared/records.ts';
 import type {
   Chore,
@@ -38,7 +39,7 @@ import { DEFAULT_ZONE, planReminders } from '../shared/reminders.ts';
 import type { Push, ReminderHousehold } from '../shared/reminders.ts';
 import { tripStartedPushes } from '../shared/tripStarted.ts';
 import { devices, facts, groceryEdits, rows } from './homeSchema.ts';
-import { cleaned, refusalOf, refusedReply } from './rowPolicy.ts';
+import { cleaned, refusalOf } from './rowPolicy.ts';
 
 /** Set by the Worker after it checks the session. A client's own copy never reaches here. */
 export const MEMBER_HEADER = 'X-Colibri-Member';
@@ -77,31 +78,48 @@ const GREETING: Push = {
   url: '/',
 };
 
-/** Kept on each sync socket, so it survives hibernation. */
-interface SocketState {
-  /** Its hello has been answered, so it may receive live updates. */
-  caughtUp: boolean;
-  memberId: MemberId;
-}
-
 /**
  * The household's one server-side copy, which every member's devices sync against.
  * The Worker authenticates; this object trusts the member it is given and checks every row.
  */
 export class Home extends DurableObject<Env> {
   private readonly db: DrizzleSqliteDODatabase;
+  private readonly sync: SyncServer;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.db = drizzle(ctx.storage);
+    this.sync = new SyncServer(ctx, this.db, {
+      refusalOf: (row, user) => refusalOf(row, user as MemberId),
+      clean: cleaned,
+      write: (user, incoming, sender) => this.writeRows(user as MemberId, incoming, sender),
+      onStore: (tx, { row, stored, by, now }) => {
+        if (row.c !== 'groceries' || by === null) return;
+        const before = (stored?.v ?? null) as Grocery | null;
+        if (before?.status === 'cart' || row.v?.status === 'cart') {
+          tx.delete(groceryEdits).where(eq(groceryEdits.groceryId, row.k)).run();
+        } else {
+          tx.insert(groceryEdits)
+            .values({ author: by as MemberId, groceryId: row.k, before, firstAt: now, lastAt: now })
+            .onConflictDoUpdate({
+              target: [groceryEdits.author, groceryEdits.groceryId],
+              set: { lastAt: now },
+            })
+            .run();
+        }
+      },
+      afterCommit: (accepted) => {
+        if (accepted.some((row) => ALARM_CHANGES.has(row.c))) this.ctx.waitUntil(this.planAlarm());
+      },
+    });
     void ctx.blockConcurrencyWhile(() => migrate(this.db, migrations));
   }
 
   /** Publishes a member's name and colour to every device. Repeating it changes nothing. */
   upsertMember(member: Member): void {
-    const stored = this.storedRow('members', member.id);
+    const stored = this.sync.stored('members', member.id);
     if (stored?.v?.name === member.name && stored.v.color === member.color) return;
-    this.commit(
+    this.sync.commit(
       [{ c: 'members', k: member.id, v: member, u: Math.max(Date.now(), (stored?.u ?? 0) + 1) }],
       null,
       null,
@@ -116,10 +134,10 @@ export class Home extends DurableObject<Env> {
   async removeMember(memberId: MemberId): Promise<void> {
     const now = Date.now();
     const changes: SyncRow[] = [];
-    const member = this.storedRow('members', memberId);
+    const member = this.sync.stored('members', memberId);
     if (member?.v)
       changes.push({ c: 'members', k: memberId, v: null, u: Math.max(now, member.u + 1) });
-    for (const row of this.liveRows('chores')) {
+    for (const row of this.sync.live('chores')) {
       const chore = choreSchema.safeParse(row.v);
       if (!chore.success) continue;
       const rotation = chore.data.rotation.filter((id) => id !== memberId);
@@ -131,13 +149,10 @@ export class Home extends DurableObject<Env> {
         u: Math.max(now, row.u + 1),
       });
     }
-    this.commit(changes, null, null);
+    this.sync.commit(changes, null, null);
 
     this.db.delete(devices).where(eq(devices.memberId, memberId)).run();
-    for (const socket of this.ctx.getWebSockets()) {
-      const state = socket.deserializeAttachment() as SocketState | null;
-      if (state?.memberId === memberId) socket.close(1008, 'Removed from the household');
-    }
+    this.sync.disconnect(memberId, 1008, 'Removed from the household');
     await this.planAlarm();
   }
 
@@ -176,12 +191,12 @@ export class Home extends DurableObject<Env> {
       now,
       timeZone: this.timeZone(),
       reachable: new Set(this.devices().map((device) => device.memberId)),
-      last: this.storedRow('nudges', key)?.v as Nudge | undefined,
+      last: this.sync.stored('nudges', key)?.v as Nudge | undefined,
     });
     if (!decision.ok) return decision;
     const { nudge, push } = decision;
-    const stored = this.storedRow('nudges', nudge.key);
-    this.commit(
+    const stored = this.sync.stored('nudges', nudge.key);
+    this.sync.commit(
       [{ c: 'nudges', k: nudge.key, v: nudge, u: Math.max(now, (stored?.u ?? 0) + 1) }],
       null,
       null,
@@ -222,72 +237,15 @@ export class Home extends DurableObject<Env> {
     }
     const memberId = memberIdSchema.safeParse(request.headers.get(MEMBER_HEADER));
     if (!memberId.success) return new Response('No member', { status: 400 });
-    const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1]);
-    pair[1].serializeAttachment({
-      caughtUp: false,
-      memberId: memberId.data,
-    } satisfies SocketState);
-    return new Response(null, { status: 101, webSocket: pair[0] });
+    return this.sync.accept(memberId.data);
   }
 
   override webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): void {
-    const state = socket.deserializeAttachment() as SocketState | null;
-    let json: unknown;
-    try {
-      json = typeof raw === 'string' ? JSON.parse(raw) : null;
-    } catch {
-      json = null;
-    }
-    const message = clientMessageSchema.safeParse(json);
-    if (!state || !message.success) {
-      socket.close(1003, 'Invalid message');
-      return;
-    }
-
-    if (message.data.t === 'hello') {
-      this.sendSince(socket, message.data.cursor);
-      socket.serializeAttachment({ ...state, caughtUp: true } satisfies SocketState);
-    } else {
-      this.acceptPush(socket, state.memberId, message.data.id, message.data.rows);
-    }
+    this.sync.message(socket, raw);
   }
 
   override webSocketClose(socket: WebSocket): void {
-    socket.close();
-  }
-
-  private send(socket: WebSocket, message: ServerMessage): void {
-    socket.send(JSON.stringify(message));
-  }
-
-  private sendSince(socket: WebSocket, cursor: number): void {
-    let from = cursor;
-    for (;;) {
-      const page = this.db
-        .select(wireColumns)
-        .from(rows)
-        .where(gt(rows.s, from))
-        .orderBy(rows.s)
-        .limit(PULL_PAGE)
-        .all();
-      const more = page.length === PULL_PAGE;
-      from = page.at(-1)?.s ?? from;
-      this.send(socket, { t: 'rows', rows: page, cursor: from, more });
-      if (!more) return;
-    }
-  }
-
-  private acceptPush(sender: WebSocket, memberId: MemberId, id: number, incoming: SyncRow[]): void {
-    const { accepted, refused, newer } = this.writeRows(memberId, incoming, sender);
-    const first = accepted[0];
-    const last = accepted.at(-1);
-    this.send(sender, {
-      t: 'ack',
-      id,
-      range: first && last ? { from: first.s, to: last.s } : null,
-      newer: [...refused, ...newer],
-    });
+    this.sync.close(socket);
   }
 
   writeAs(
@@ -300,7 +258,7 @@ export class Home extends DurableObject<Env> {
     const now = Date.now();
     const incoming = writes.map((row) => ({
       ...row,
-      u: Math.max(now, (this.storedRow(row.c, row.k)?.u ?? 0) + 1),
+      u: Math.max(now, (this.sync.stored(row.c, row.k)?.u ?? 0) + 1),
     }));
     const { accepted, refused } = this.writeRows(memberId, incoming, null);
     return { accepted, refused };
@@ -315,33 +273,29 @@ export class Home extends DurableObject<Env> {
     };
   }
 
-  private writeRows(memberId: MemberId, incoming: SyncRow[], sender: WebSocket | null) {
-    const allowed: SyncRow[] = [];
-    const refused: ServerRow[] = [];
-    for (const row of incoming) {
-      const reason = refusalOf(row, memberId);
-      if (reason === null) allowed.push(cleaned(row));
-      else {
-        console.warn('row refused', reason, memberId, row.c, row.k);
-        refused.push(refusedReply(row, this.storedRow(row.c, row.k)));
-      }
-    }
+  private writeRows(
+    memberId: MemberId,
+    incoming: SyncRow[],
+    sender: WebSocket | null,
+  ): WriteResult {
+    const { allowed, refused } = this.sync.screen(memberId, incoming);
 
     const before = new Map<string, SyncRow['v']>();
     for (const row of allowed) {
       const key = rowKey(row);
-      if (!before.has(key)) before.set(key, this.storedRow(row.c, row.k)?.v ?? null);
+      if (!before.has(key)) before.set(key, this.sync.stored(row.c, row.k)?.v ?? null);
     }
     const touchesClaims = allowed.some((row) => row.c === 'claims');
     const hadClaims = touchesClaims && this.live<Claim>('claims').length > 0;
 
-    const { accepted, newer } = this.commit(allowed, sender, memberId);
+    const { accepted, newer } = this.sync.commit(allowed, sender, memberId);
     if (accepted.some((row) => NOTIFYING.has(row.c))) {
       const trip = accepted.some((row) => row.c === 'claims')
         ? {
             hadClaims,
             holders: new Set(
-              this.liveRows('claims')
+              this.sync
+                .live('claims')
                 .toSorted((a, b) => a.s - b.s)
                 .map(({ v }) => (v as Claim).by),
             ),
@@ -406,14 +360,6 @@ export class Home extends DurableObject<Env> {
       .where(and(eq(rows.c, collection), isNotNull(rows.v)))
       .all()
       .map((row) => row.v as T);
-  }
-
-  private liveRows(collection: CollectionName): (ServerRow & { v: Record<string, unknown> })[] {
-    return this.db
-      .select(wireColumns)
-      .from(rows)
-      .where(and(eq(rows.c, collection), isNotNull(rows.v)))
-      .all() as (ServerRow & { v: Record<string, unknown> })[];
   }
 
   private household(): ReminderHousehold {
@@ -537,92 +483,4 @@ export class Home extends DurableObject<Env> {
       console.error('push failed', error);
     }
   }
-
-  private storedRow(collection: string, key: string): ServerRow | undefined {
-    return this.db
-      .select(wireColumns)
-      .from(rows)
-      .where(and(eq(rows.c, collection), eq(rows.k, key)))
-      .get();
-  }
-
-  /**
-   * The one write path, for device pushes and server writes alike. Last write wins by `u`;
-   * every accepted row gets the next seq and goes live to every caught-up socket except
-   * `sender`, which gets an ack instead. `by` is null for writes without a member.
-   */
-  private commit(
-    incoming: SyncRow[],
-    sender: WebSocket | null,
-    by: MemberId | null,
-  ): { accepted: ServerRow[]; newer: ServerRow[] } {
-    const accepted: ServerRow[] = [];
-    const newer: ServerRow[] = [];
-
-    this.db.transaction((tx) => {
-      let seq =
-        tx
-          .select({ s: max(rows.s) })
-          .from(rows)
-          .get()?.s ?? 0;
-      const now = Date.now();
-      const latest = now + MAX_CLOCK_LEAD_MS;
-      for (const { u: pushed, ...row } of incoming) {
-        const u = sender ? Math.min(pushed, latest) : pushed;
-        const stored = tx
-          .select(wireColumns)
-          .from(rows)
-          .where(and(eq(rows.c, row.c), eq(rows.k, row.k)))
-          .get();
-        if (stored && stored.u > u) {
-          newer.push(stored);
-          continue;
-        }
-        seq += 1;
-        tx.insert(rows)
-          .values({ c: row.c, k: row.k, v: row.v, u, s: seq, by })
-          .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u, s: seq, by } })
-          .run();
-        if (row.c === 'groceries' && by !== null) {
-          const before = (stored?.v ?? null) as Grocery | null;
-          if (before?.status === 'cart' || row.v?.status === 'cart') {
-            tx.delete(groceryEdits).where(eq(groceryEdits.groceryId, row.k)).run();
-          } else {
-            tx.insert(groceryEdits)
-              .values({ author: by, groceryId: row.k, before, firstAt: now, lastAt: now })
-              .onConflictDoUpdate({
-                target: [groceryEdits.author, groceryEdits.groceryId],
-                set: { lastAt: now },
-              })
-              .run();
-          }
-        }
-        accepted.push({ c: row.c, k: row.k, v: row.v, u, s: seq });
-      }
-    });
-
-    const last = accepted.at(-1);
-    if (!last) return { accepted, newer };
-    if (accepted.some((row) => ALARM_CHANGES.has(row.c))) this.ctx.waitUntil(this.planAlarm());
-    // A device takes the cursor of a live update as its own. Before its catch-up it lacks rows
-    // below that cursor, and would skip them for good after a reconnect.
-    const update: ServerMessage = { t: 'rows', rows: accepted, cursor: last.s, more: false };
-    for (const socket of this.ctx.getWebSockets()) {
-      const state = socket.deserializeAttachment() as SocketState | null;
-      if (socket === sender || !state?.caughtUp) continue;
-      try {
-        this.send(socket, update);
-      } catch (error) {
-        // A socket that is closing must not keep the change from the others; it catches up on
-        // its next hello.
-        console.error('live update failed', error);
-      }
-    }
-    return { accepted, newer };
-  }
 }
-
-/** A device clock this far ahead of the server cannot win against every later edit. */
-const MAX_CLOCK_LEAD_MS = 5 * 60_000;
-
-const wireColumns = { c: rows.c, k: rows.k, v: rows.v, u: rows.u, s: rows.s };

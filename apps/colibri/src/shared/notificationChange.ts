@@ -1,4 +1,4 @@
-import type { ServerRow, SyncRow } from './protocol.ts';
+import type { ServerRow, SyncRow } from '@hezaerd/sync/protocol';
 import type { MemberId } from './records.ts';
 import type { Push, ReminderHousehold } from './reminders.ts';
 
