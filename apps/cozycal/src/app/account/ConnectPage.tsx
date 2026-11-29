@@ -106,8 +106,8 @@ function copyFor(destination: Destination): ConsentCopy {
 }
 
 /**
- * Where an assistant sends them to approve a connection. The Worker makes every decision: this page
- * shows what /api/oauth/request says and posts the same query back with them answer.
+ * Where an assistant sends the user to approve a connection. The Worker makes every decision: this page
+ * shows what /api/oauth/request says and posts the same query back with the user's answer.
  */
 export function ConnectPage() {
   const [query] = useState(() => location.search.slice(1));

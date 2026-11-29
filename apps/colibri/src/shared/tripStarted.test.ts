@@ -7,7 +7,7 @@ import { tripStartedPushes } from './tripStarted.ts';
 
 const laura = memberSchema.parse({ id: 'laura', name: 'Laura', color: 'rose' });
 const jules = memberSchema.parse({ id: 'jules', name: 'Jules', color: 'ciel' });
-const leo = memberSchema.parse({ id: 'moi', name: 'Moi', color: 'menthe' });
+const leo = memberSchema.parse({ id: 'leo', name: 'Léo', color: 'menthe' });
 const change: NotificationChange = {
   home: { members: [laura, jules, leo], chores: [], overrides: new Map(), completions: new Map() },
   rows: [],

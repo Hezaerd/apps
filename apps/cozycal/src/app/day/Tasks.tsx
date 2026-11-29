@@ -20,7 +20,7 @@ function addTask(date: IsoDate, title: string, priority: PrioritySlot | null) {
   });
 }
 
-/** Moving is always their choice: an unfinished task never changes day by itself. */
+/** Moving is always the user's choice: an unfinished task never changes day by itself. */
 function moveToToday(task: Task) {
   tasks.update(task.id, (draft) => {
     draft.date = today();

@@ -9,7 +9,7 @@ import { refusedReply } from '@hezaerd/sync/server';
 import { refusalOf } from './rowPolicy.ts';
 
 const laura = memberIdSchema.parse('laura');
-const leo = memberIdSchema.parse('moi');
+const leo = memberIdSchema.parse('leo');
 const key = 'vaisselle:2026-11-16';
 
 const completion = (v: Record<string, unknown> | null, k = key): SyncRow => ({
@@ -67,7 +67,7 @@ test('an unknown collection is refused, inherited names included', () => {
 });
 
 test('devices never write members, not even a delete', () => {
-  const me = { id: leo, name: 'Moi', color: 'ciel' };
+  const me = { id: leo, name: 'Léo', color: 'ciel' };
   assert.equal(refusalOf({ c: 'members', k: leo, v: me, u: 1 }, leo), 'server_only');
   assert.equal(refusalOf({ c: 'members', k: leo, v: null, u: 1 }, leo), 'server_only');
 });

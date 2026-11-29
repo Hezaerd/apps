@@ -86,7 +86,7 @@ export function DecorTray({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [making, setMaking] = useState(false);
-  // Drawing a sticker is done by the server, for them account only.
+  // Drawing a sticker is done by the server, for the signed-in account only.
   const account = useAccount();
   const online = useOnline();
   const canMake = account === 'signed-in' && online;

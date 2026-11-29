@@ -8,7 +8,7 @@ export type View = 'day' | 'week' | 'month';
 
 interface PageHeadProps {
   view: View;
-  /** The day the other views open on when they switches. */
+  /** The day the other views open on when the user switches. */
   anchor: IsoDate;
   kicker: ReactNode;
   title: string;

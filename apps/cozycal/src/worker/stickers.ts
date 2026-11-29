@@ -25,7 +25,7 @@ const Reply = z.object({
 
 const failure = (error: StickerFailure, status: number) => Response.json({ error }, { status });
 
-/** Draws a few stickers from them words, in the style of the starter set. */
+/** Draws a few stickers from the user's words, in the style of the starter set. */
 export async function handleStickers(
   request: Request,
   env: Env,
@@ -54,7 +54,7 @@ export async function handleStickers(
       .map(acceptDrawing)
       .filter((drawing) => drawing !== null)
       .slice(0, CHOICES);
-    // Their words are not logged: only how the request went and what it cost.
+    // The user's words are not logged: only how the request went and what it cost.
     console.log('stickers', {
       stop: reply.stop_reason,
       offered: offered.length,

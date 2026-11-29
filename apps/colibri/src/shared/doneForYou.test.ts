@@ -8,7 +8,7 @@ import { choreSchema, memberIdSchema, memberSchema, parseOccurrenceKey } from '.
 
 const laura = memberSchema.parse({ id: 'laura', name: 'Laura', color: 'rose' });
 const jules = memberSchema.parse({ id: 'jules', name: 'Jules', color: 'ciel' });
-const leo = memberSchema.parse({ id: 'moi', name: 'Moi', color: 'menthe' });
+const leo = memberSchema.parse({ id: 'leo', name: 'Léo', color: 'menthe' });
 const guest = memberIdSchema.parse('guest');
 const key = parseOccurrenceKey('table:2026-11-16');
 const chore = choreSchema.parse({

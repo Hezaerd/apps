@@ -22,7 +22,7 @@ const block: PlannedBlock = {
   remind: true,
 };
 
-test('a wall-clock time is placed in their time zone, in winter and in summer', () => {
+test('a wall-clock time is placed in the user’s time zone, in winter and in summer', () => {
   assert.equal(
     zonedTime('2026-11-10', 13 * 60 + 30, 'Europe/Paris'),
     Date.UTC(2026, 10, 10, 12, 30),

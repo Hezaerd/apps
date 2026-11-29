@@ -8,7 +8,7 @@ export function UpdateButton() {
     onRegisteredSW(_url, registration) {
       if (!registration) return;
       // A home screen app on iOS resumes without reloading, so the browser never checks for a
-      // new worker on its own. Coming back to the app is when they would see one.
+      // new worker on its own. Coming back to the app is when the user would see one.
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible') return;
         // Offline is fine. The next resume checks again.

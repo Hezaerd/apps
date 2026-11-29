@@ -1978,7 +1978,7 @@ button.decor-item[aria-pressed='true'] {
   display: none;
 }
 
-/* Asking for a new sticker: their words, then the drawings to pick from. */
+/* Asking for a new sticker: the user's words, then the drawings to pick from. */
 .tray-make {
   margin-top: 10px;
 }

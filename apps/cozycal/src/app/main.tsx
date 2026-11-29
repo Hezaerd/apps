@@ -15,7 +15,7 @@ declare module '@tanstack/react-router' {
   }
 }
 
-// Ask the browser not to evict their data. Installed home screen apps already
+// Ask the browser not to evict the user's data. Installed home screen apps already
 // keep it, so a refusal here is not an error.
 void navigator.storage?.persist?.();
 

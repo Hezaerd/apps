@@ -10,7 +10,7 @@ description: "Model-check @hezaerd/sync, the device ↔ Durable Object sync prot
 - **Agreement.** Once every device is online and quiet, every device shows what the server holds. If this breaks, someone looks at different data than everyone else, in Colibri a different list of chores than the rest of the family, until that row is edited again.
 - **Newest edit wins.** Once quiet, the server holds the newest edit of each row, by the time of the device that made it. If this breaks, an edit someone made later silently disappears.
 
-`verification/sync/Sync.tla` models the engine and `SyncServer`, with Colibri's `Home` as the Durable Object whose own writes it includes, and Cozycal's `Notebook`, whose assistants edit their rows. TLC tries every order of edits, pushes, acks, live updates, catch-ups, dropped sockets and reconnects within small bounds, and checks both rules in every reachable state.
+`verification/sync/Sync.tla` models the engine and `SyncServer`, with Colibri's `Home` as the Durable Object whose own writes it includes, and Cozycal's `Notebook`, whose assistants edit the owner's rows. TLC tries every order of edits, pushes, acks, live updates, catch-ups, dropped sockets and reconnects within small bounds, and checks both rules in every reachable state.
 
 ## Does my change touch it?
 
@@ -94,7 +94,7 @@ Replay the trace against the code, one step for each action. Point at the line o
 
 ## Fixed: an edit back to the server's contents keeps its time
 
-Before `cf84df8`, sync compared contents, not edits. An edit back to the contents the server already held got no time of its own, and was never sent. TLC's shortest trace: Alice renames a chore A, then B, then back to A, and their connection drops before B's ack arrives. The server still stores B, and every device, theirs too, ends on B. With two members, an older edit that reached the server later beat such an edit. Moving a grocery to the cart and back is the same pattern.
+Before `cf84df8`, sync compared contents, not edits. An edit back to the contents the server already held got no time of its own, and was never sent. TLC's shortest trace: Alice renames a chore A, then B, then back to A, and Alice's connection drops before B's ack arrives. The server still stores B, and every device, theirs too, ends on B. With two members, an older edit that reached the server later beat such an edit. Moving a grocery to the cart and back is the same pattern.
 
 The fix gives `RowMeta` a `serverAt`, the time of the version the server holds. A row is dirty when its contents differ from the server's or its time is newer (`isDirty`). `onLocalChanges` stamps every change, and recognizes the echo of `applyRemote`'s own write by the `applying` marker, not by its hash. `mergeRemote` keeps a newer unsent edit even when its contents match. The ack records the hash and the time it sent. Meta saved before `serverAt` existed reads it as `updatedAt`, which keeps the old behaviour for those rows until they change.
 

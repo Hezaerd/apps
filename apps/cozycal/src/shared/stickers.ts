@@ -1,6 +1,6 @@
 /**
  * How a Cozycal sticker is drawn. Every sticker is a few SVG shapes in a 100 by 100 square, put
- * inside one shared frame that gives the soft outline. The starter set and the stickers they asks
+ * inside one shared frame that gives the soft outline. The starter set and the stickers the user asks
  * for go through the same frame, so they look like one sheet.
  */
 
@@ -255,7 +255,7 @@ export function acceptDrawing(drawing: StickerDrawing): StickerDrawing | null {
   };
 }
 
-/** Why the server could not draw. The app turns each into a sentence for them. */
+/** Why the server could not draw. The app turns each into a sentence for the user. */
 export type StickerFailure =
   | 'bad_prompt'
   | 'daily_limit'

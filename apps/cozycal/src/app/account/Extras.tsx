@@ -196,7 +196,7 @@ export function ConnectorRows() {
     };
   }, []);
 
-  // ChatGPT gets one grant each time it connects, so they sees one line per assistant.
+  // ChatGPT gets one grant each time it connects, so the user sees one line per assistant.
   const assistants = new Map<string, { since: number; ids: string[] }>();
   for (const grant of list ?? []) {
     const held = assistants.get(grant.assistant) ?? { since: grant.since, ids: [] };

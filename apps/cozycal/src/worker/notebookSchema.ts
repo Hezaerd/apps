@@ -1,6 +1,6 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-/** Synced rows: the table `SyncServer` reads and writes. `by` is null for them own edits. */
+/** Synced rows: the table `SyncServer` reads and writes. `by` is null for the owner's own edits. */
 export { rows } from '@hezaerd/sync/server';
 
 export const devices = sqliteTable('devices', {

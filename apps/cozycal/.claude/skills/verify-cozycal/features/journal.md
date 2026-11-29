@@ -1,6 +1,6 @@
 # Mood and journal
 
-At the bottom of each day the user picks a mood face ("Mon humeur") and writes in three journal boxes: what they is proud of, what they is grateful for, and a brain dump. The mood face also shows on that day in the month view.
+At the bottom of each day the user picks a mood face ("Mon humeur") and writes in three journal boxes: what they are proud of, what they are grateful for, and a brain dump. The mood face also shows on that day in the month view.
 
 ## Sub-features
 

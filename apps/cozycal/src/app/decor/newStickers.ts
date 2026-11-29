@@ -8,7 +8,7 @@ export type DrawFailure = StickerFailure | 'signed_out' | 'offline';
 
 export type Drawn = { ok: true; drawings: StickerDrawing[] } | { ok: false; why: DrawFailure };
 
-/** Asks the server to draw a few stickers from them words. Never throws. */
+/** Asks the server to draw a few stickers from the user's words. Never throws. */
 export async function drawStickers(prompt: string): Promise<Drawn> {
   let response: Response;
   try {
@@ -30,8 +30,8 @@ export async function drawStickers(prompt: string): Promise<Drawn> {
 }
 
 /**
- * Turns a drawing into one of them own stickers. From here on it is an imported image like any
- * other: kept on the device, sent to the server and shared with them other devices.
+ * Turns a drawing into one of the user's own stickers. From here on it is an imported image like any
+ * other: kept on the device, sent to the server and shared with the user's other devices.
  */
 export function keepSticker(drawing: StickerDrawing): Promise<Asset> {
   const svg = new Blob([stickerSvg(drawing, STICKER_MAX)], { type: 'image/svg+xml' });

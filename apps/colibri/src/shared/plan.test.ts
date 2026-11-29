@@ -20,7 +20,7 @@ import { occurrenceKey } from './rotation.ts';
 
 const laura = memberIdSchema.parse('laura');
 const jules = memberIdSchema.parse('jules');
-const leo = memberIdSchema.parse('moi');
+const leo = memberIdSchema.parse('leo');
 const date = parseIsoDate;
 
 const table = choreSchema.parse({

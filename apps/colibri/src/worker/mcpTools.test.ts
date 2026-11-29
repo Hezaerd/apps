@@ -12,7 +12,7 @@ import {
 import type { Grocery } from '../shared/records.ts';
 import { mcpTools, ToolError } from './mcpTools.ts';
 
-const me = memberIdSchema.parse('moi');
+const me = memberIdSchema.parse('leo');
 const other = memberIdSchema.parse('laura');
 const chore = choreSchema.parse({
   id: 'table',
@@ -52,7 +52,7 @@ const ctx = {
     claims: [],
     household: {
       members: [
-        { id: me, name: 'Moi', color: 'menthe' },
+        { id: me, name: 'Léo', color: 'menthe' },
         { id: other, name: 'Laura', color: 'rose' },
       ] as const,
       chores: [chore, { ...chore, id: 'archive', archived: true }],
@@ -70,7 +70,7 @@ test('household and day use the household zone, swaps and completion authors', (
     timeZone: 'America/Puerto_Rico',
     today: '2026-11-17',
     members: [
-      { id: me, name: 'Moi', isMe: true },
+      { id: me, name: 'Léo', isMe: true },
       { id: other, name: 'Laura', isMe: false },
     ],
   });
@@ -93,7 +93,7 @@ test('household and day use the household zone, swaps and completion authors', (
         title: chore.title,
         emoji: chore.emoji,
         time: '19:00',
-        assignee: 'Moi',
+        assignee: 'Léo',
         isMine: true,
         done: true,
         doneBy: 'Laura',
@@ -113,7 +113,7 @@ test('household and day use the household zone, swaps and completion authors', (
       schedule: chore.schedule,
       times: chore.times,
       turns: chore.turns,
-      rotation: ['Laura', 'Moi'],
+      rotation: ['Laura', 'Léo'],
       due: null,
     },
   ]);
@@ -144,7 +144,7 @@ test('create_chore saves a weekly chore without fixed days and rotates everyone 
     title: created.title,
     emoji: DEFAULT_EMOJI,
     schedule: created.schedule,
-    rotation: ['Moi', 'Laura'],
+    rotation: ['Léo', 'Laura'],
     times: [null],
     turns: 'each',
     due: { date: '2026-11-17', key: `${created.id}:2026-11-17` },

@@ -3,7 +3,7 @@ export type Minutes = number;
 
 export const DAY_START: Minutes = 7 * 60;
 export const DAY_END: Minutes = 22 * 60;
-/** The part of the day shown on the schedule. They can change it in the settings. */
+/** The part of the day shown on the schedule. It can be changed in the settings. */
 export interface Hours {
   start: Minutes;
   end: Minutes;

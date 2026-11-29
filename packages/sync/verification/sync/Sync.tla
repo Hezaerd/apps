@@ -372,7 +372,7 @@ ServerWrites(k, val) ==
 \* code: Colibri's removeMember(): sync.commit(rows, null, null) on live chores,
 \* with the member taken out of their rotation; the closed sockets are
 \* DeviceLosesSocket. Cozycal's callTool(): sync.commit(book.syncRows(), null,
-\* agent.id), where an assistant puts or removes a row of theirs. A put may
+\* agent.id), where an assistant puts or removes a row of the owner's. A put may
 \* create the row, or write the contents it holds; a remove needs a live row.
 \* ToolBook.syncRows gives `now`, or max(now, stored.u + 1) when a version is
 \* stored. Colibri's edits, with AnyServerEdit FALSE, are a subset: a live

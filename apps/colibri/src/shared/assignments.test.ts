@@ -9,13 +9,13 @@ import type { ReminderHousehold } from './reminders.ts';
 
 const laura = memberIdSchema.parse('laura');
 const jules = memberIdSchema.parse('jules');
-const leo = memberIdSchema.parse('moi');
+const leo = memberIdSchema.parse('leo');
 const guest = memberIdSchema.parse('guest');
 const home: ReminderHousehold = {
   members: [
     memberSchema.parse({ id: laura, name: 'Laura', color: 'rose' }),
     memberSchema.parse({ id: jules, name: 'Jules', color: 'ciel' }),
-    memberSchema.parse({ id: leo, name: 'Moi', color: 'menthe' }),
+    memberSchema.parse({ id: leo, name: 'Léo', color: 'menthe' }),
   ],
   chores: [],
   overrides: new Map(),

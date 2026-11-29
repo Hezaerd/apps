@@ -24,7 +24,7 @@ import {
 
 const laura = memberIdSchema.parse('laura');
 const jules = memberIdSchema.parse('jules');
-const leo = memberIdSchema.parse('moi');
+const leo = memberIdSchema.parse('leo');
 const date = parseIsoDate;
 const daily = choreSchema.parse({
   id: 'table',

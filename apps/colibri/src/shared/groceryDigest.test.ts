@@ -102,7 +102,7 @@ for (const [name, authors, changes, body] of [
     adds('Œufs', 'Lait'),
     'Laura et Jules ont ajouté Œufs et Lait',
   ],
-  ['three authors', ['Laura', 'Jules', 'Moi'], adds('Œufs'), 'Laura, Jules et Léo ont ajouté Œufs'],
+  ['three authors', ['Laura', 'Jules', 'Léo'], adds('Œufs'), 'Laura, Jules et Léo ont ajouté Œufs'],
   [
     'one clause drops item names under a plural subject',
     ['Laura', 'Jules'],

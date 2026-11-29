@@ -256,7 +256,7 @@ async function consentRequest(request: Request, env: Env, url: URL): Promise<Res
 }
 
 /**
- * Their answer on the /connect page. Needs their session, and a same-origin JSON request, which a
+ * The user's answer on the /connect page. Needs their session, and a same-origin JSON request, which a
  * cross-site form cannot send. The query is checked again from scratch.
  */
 async function consent(
@@ -456,7 +456,7 @@ async function revoke(request: Request, env: Env): Promise<Response> {
   return new Response(null, { status: 200, headers: NO_STORE });
 }
 
-/** Their connected assistants, for the account page. */
+/** The user's connected assistants, for the account page. */
 async function listGrants(request: Request, env: Env): Promise<Response> {
   const userId = await currentUser(request, env);
   if (!userId) return json({ error: 'signed_out' }, 401);

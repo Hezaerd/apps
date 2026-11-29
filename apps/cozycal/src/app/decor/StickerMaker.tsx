@@ -28,12 +28,12 @@ const MESSAGES: Record<DrawFailure | 'not_kept', string> = {
 };
 
 interface StickerMakerProps {
-  /** Called with them new sticker once they has picked one. */
+  /** Called with the new sticker once the user has picked one. */
   onKeep: (asset: Asset) => void;
   onClose: () => void;
 }
 
-/** They describes a sticker, gets a few drawings in the style of the starter set, and picks. */
+/** The user describes a sticker, gets a few drawings in the style of the starter set, and picks. */
 export function StickerMaker({ onKeep, onClose }: StickerMakerProps) {
   const [prompt, setPrompt] = useState('');
   const [step, setStep] = useState<Step>({ name: 'asking' });

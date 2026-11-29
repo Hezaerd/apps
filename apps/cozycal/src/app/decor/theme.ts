@@ -49,7 +49,7 @@ export function showRememberedLook(): void {
   }
 }
 
-/** Keeps the page in step with them choices, including ones made on another device. */
+/** Keeps the page in step with the user's choices, including ones made on another device. */
 export function useShowLook(): void {
   const { theme, font, handTitles, ready } = usePrefs();
   useEffect(() => {

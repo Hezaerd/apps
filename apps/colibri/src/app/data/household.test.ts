@@ -10,7 +10,7 @@ import { toggleDone } from './household.ts';
 test('the client records the device day when ticking a future occurrence', (t) => {
   const now = new Date(2026, 10, 17, 23, 59);
   t.mock.timers.enable({ apis: ['Date'], now });
-  const me = memberIdSchema.parse('moi');
+  const me = memberIdSchema.parse('leo');
   const chore = choreSchema.parse({
     id: 'lawn',
     title: 'Tondre la pelouse',

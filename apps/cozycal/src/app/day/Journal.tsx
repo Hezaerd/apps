@@ -59,8 +59,8 @@ export function Journal({ date, note }: { date: IsoDate; note: DayNote | undefin
 }
 
 /**
- * Saved when they leaves the field, so typing never waits on storage. The text can also change
- * from elsewhere (another device, an assistant): it is shown as soon as they is not typing here,
+ * Saved when the user leaves the field, so typing never waits on storage. The text can also change
+ * from elsewhere (another device, an assistant): it is shown as soon as the user is not typing here,
  * and leaving the field untouched never writes the older text back.
  */
 function NoteInput({ stored, onSave }: { stored: string; onSave: (value: string) => void }) {

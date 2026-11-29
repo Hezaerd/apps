@@ -39,7 +39,7 @@ export const Block = z
     subjectId: z.string().nullable(),
     /** Send a reminder a few minutes before the start. Absent on older blocks, meaning no. */
     remind: z.boolean().optional(),
-    /** Where it happens, as they wrote it (`B204`, `amphi A`). Absent or empty on a block with no room. */
+    /** Where it happens, as the user wrote it (`B204`, `amphi A`). Absent or empty on a block with no room. */
     room: z.string().optional(),
   })
   .refine((block) => block.start < block.end, 'a block ends after it starts');
@@ -83,7 +83,7 @@ export const Decoration = z.looseObject({
   z: z.number(),
 });
 
-/** An image they imported. The id is the SHA-256 of its bytes, which live outside this database. */
+/** An image the user imported. The id is the SHA-256 of its bytes, which live outside this database. */
 export const Asset = z.looseObject({
   id: z.string().min(1),
   kind: z.enum(['sticker', 'photo']),

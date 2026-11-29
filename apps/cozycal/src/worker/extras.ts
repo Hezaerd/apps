@@ -76,7 +76,7 @@ export async function handlePush(
 const feedAddress = (request: Request, token: string) =>
   new URL(`/api/calendar/${token}.ics`, request.url).href;
 
-/** Creating, showing and removing the secret address of them calendar feed. */
+/** Creating, showing and removing the secret address of the user's calendar feed. */
 export async function handleFeed(request: Request, env: Env, userId: string): Promise<Response> {
   const db = drizzle(env.DB);
   if (request.method === 'GET') {
