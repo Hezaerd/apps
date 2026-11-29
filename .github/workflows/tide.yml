@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older, now pointless run instead of queueing beside it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: windows-latest
@@ -24,17 +29,28 @@ jobs:
       run:
         shell: pwsh
         working-directory: apps/tide
+    env:
+      # Line tables keep panic locations but skip full PDBs, which are slow to write on Windows
+      # and bloat the cache.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
         with:
           key: tide
+          # Pull requests read the default branch's cache; only pushes there write it, so one
+          # warm cache is kept instead of one per PR evicting the others.
+          save-if: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
       - run: cargo fmt --check -p tide
       - run: cargo clippy -p tide --all-targets -- -D warnings
       - run: cargo test -p tide
-      - run: cargo build --release --locked -p tide
+      # The release profile uses fat LTO with one codegen unit, which takes 10+ minutes, and its
+      # output would bloat the cache. Only tagged releases, which call this workflow, build it.
+      - if: github.ref_type == 'tag'
+        run: cargo build --release --locked -p tide
       - name: Package Tide
+        if: github.ref_type == 'tag'
         run: |
           $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -51,7 +67,8 @@ jobs:
           & $iscc "/DVersion=$version" installer/tide.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -LiteralPath (Join-Path $metadata.target_directory 'release/tide.exe') -Destination "dist/Tide-$version-portable.exe"
-      - uses: actions/upload-artifact@v4
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v4
         with:
           name: tide-windows
           path: apps/tide/dist/*
