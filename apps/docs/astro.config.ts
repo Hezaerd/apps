@@ -4,6 +4,8 @@ import { sidebar } from './src/sections.ts';
 
 export default defineConfig({
   site: 'https://apps.hezaerd.com',
+  // Fetch a page when a link is hovered, so most navigations are already loaded.
+  prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   // Plain copies, so the build needs no native image tooling.
   image: { service: passthroughImageService() },
   integrations: [
@@ -16,13 +18,14 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Hezaerd/apps' }],
       editLink: { baseUrl: 'https://github.com/Hezaerd/apps/edit/main/apps/docs/' },
       lastUpdated: true,
-      customCss: ['@fontsource-variable/mona-sans/wdth.css', './src/styles/theme.css'],
+      customCss: ['./src/styles/fonts.css', './src/styles/theme.css'],
       sidebar,
       expressiveCode: {
         themes: ['min-dark', 'min-light'],
         styleOverrides: { borderRadius: '0.5rem', borderColor: 'var(--sl-color-hairline-light)' },
       },
       components: {
+        Head: './src/components/Head.astro',
         Header: './src/components/Header.astro',
         Hero: './src/components/Hero.astro',
         PageTitle: './src/components/PageTitle.astro',

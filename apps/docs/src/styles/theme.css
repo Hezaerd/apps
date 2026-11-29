@@ -5,7 +5,7 @@
 
 /* Dark, the default. */
 :root {
-  --sl-font: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --sl-font: 'Mona Sans Variable', 'Mona Sans Fallback', ui-sans-serif, system-ui, sans-serif;
 
   --sl-color-accent-low: #1a1a1a;
   --sl-color-accent: #ececec;
@@ -239,4 +239,14 @@ site-search button[data-open-modal] {
 .hz-link:focus-visible {
   background-size: 100% 1px;
   color: var(--sl-color-white);
+}
+
+/* Cross-fade between pages instead of a blank flash, where the browser supports it. */
+@view-transition {
+  navigation: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
 }
