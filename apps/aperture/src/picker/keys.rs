@@ -85,7 +85,7 @@ impl Command {
     }
 }
 
-pub(crate) static ACTIONS: [Action; 22] = [
+pub(crate) static ACTIONS: [Action; 23] = [
     Action::new(
         "screenshot",
         "Screenshot",
@@ -108,6 +108,14 @@ pub(crate) static ACTIONS: [Action; 22] = [
         Group::CaptureModes,
         Command::SetMode(Mode::Video),
         "v",
+        None,
+    ),
+    Action::new(
+        "text",
+        "Text",
+        Group::CaptureModes,
+        Command::SetMode(Mode::Text),
+        "t",
         None,
     ),
     Action::new(
@@ -609,6 +617,7 @@ mod tests {
             ("s", Command::SetMode(Mode::Screenshot)),
             ("g", Command::SetMode(Mode::Gif)),
             ("v", Command::SetMode(Mode::Video)),
+            ("t", Command::SetMode(Mode::Text)),
             ("p", Command::Tool(Tool::Pen)),
             ("l", Command::Tool(Tool::Line)),
             ("a", Command::Tool(Tool::Arrow)),

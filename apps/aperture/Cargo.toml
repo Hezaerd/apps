@@ -16,9 +16,11 @@ tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "
 rune = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d", default-features = false, features = ["accessibility", "embedded-fonts"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "4918969f04dce020f63b34e024368a86e5e1857d", default-features = false }
 windows = { version = "0.62.2", features = [
+    "AI_MachineLearning",
     "ApplicationModel",
     "Graphics_Capture",
     "Security_Authorization_AppCapabilityAccess",
+    "Storage_Streams",
     "Win32_System_WinRT",
 ] }
 windows-capture = "~1.5.0"

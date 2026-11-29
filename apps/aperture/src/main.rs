@@ -7,6 +7,7 @@ mod features;
 mod hotkey;
 mod io;
 mod log;
+mod ocr;
 mod package;
 mod picker;
 mod record;
@@ -279,6 +280,12 @@ fn main() {
                     ("recording", picker::sample_recording),
                     #[cfg(feature = "tooling")]
                     ("recorded", picker::sample_recorded),
+                    #[cfg(feature = "tooling")]
+                    ("text", picker::sample_text),
+                    #[cfg(feature = "tooling")]
+                    ("text-reading", picker::sample_text_reading),
+                    #[cfg(feature = "tooling")]
+                    ("text-copied", picker::sample_text_copied),
                 ],
                 ..AppSpec::new("Aperture", (640.0, 360.0), Picker::default, picker::view)
             };

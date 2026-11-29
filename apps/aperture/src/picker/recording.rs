@@ -130,14 +130,19 @@ impl Desktop {
         let Some((region, notice)) = self.pending_notices.pop_front() else {
             return;
         };
+        self.show_notice_now(region, notice);
+    }
+
+    pub(super) fn show_notice_now(&mut self, region: Region, notice: Notice) {
         let duration = match notice {
-            Notice::Copied { .. } => Duration::from_millis(1500),
-            _ => RESULT_TIME,
+            Notice::ReadingText(_) => None,
+            Notice::Copied { .. } => Some(Duration::from_millis(1500)),
+            _ => Some(RESULT_TIME),
         };
         self.session = Session::Notice {
             region,
             notice,
-            expires: Instant::now() + duration,
+            expires: duration.map(|duration| Instant::now() + duration),
         };
         self.show_recording(region.display);
     }
@@ -159,7 +164,7 @@ impl Desktop {
         if region.display != display {
             return None;
         }
-        let remaining = expires.saturating_duration_since(now);
+        let remaining = (*expires)?.saturating_duration_since(now);
         if remaining.is_zero() {
             self.dismiss_notice();
             self.show_next_notice();
@@ -330,6 +335,9 @@ impl Pill<'_> {
                     Notice::Copied { .. } => "Copied".into(),
                     Notice::Saved { .. } => "Saved".into(),
                     Notice::Recorded { clip } => format!("Copied {}", file_size(clip.bytes)),
+                    Notice::ReadingText(_) => "Reading text".into(),
+                    Notice::CopiedText { rows: 1 } => "Copied 1 line".into(),
+                    Notice::CopiedText { rows } => format!("Copied {rows} lines"),
                     Notice::Failed(reason) => reason.to_string(),
                 };
                 let pill = pill.center().label(&name).child(label(name));
@@ -353,7 +361,9 @@ impl Pill<'_> {
                     Notice::Copied { size: (w, h) } => pill
                         .role("status")
                         .description(format!("{w} by {h} pixels")),
-                    Notice::Failed(_) => pill.role("status"),
+                    Notice::ReadingText(_) | Notice::CopiedText { .. } | Notice::Failed(_) => {
+                        pill.role("status")
+                    }
                 }
             }
         };
@@ -402,15 +412,13 @@ impl Preview {
 
 #[cfg(feature = "tooling")]
 fn sample(picker: &mut Picker, notice: Option<Notice>) {
-    picker.preview = Some(Preview(
-        Region {
-            display: picker.display,
-            rect: Some(Rect::between((128, 107), (476, 296))),
-            size_px: super::SCENE_SIZE,
-            scale: 1.0,
-        },
-        notice,
-    ));
+    let region = Region {
+        display: picker.display,
+        rect: Some(Rect::between((128, 107), (476, 296))),
+        size_px: super::SCENE_SIZE,
+        scale: 1.0,
+    };
+    picker.preview = Some(Preview(region, notice));
 }
 
 #[cfg(feature = "tooling")]
@@ -430,6 +438,16 @@ pub fn sample_recorded(picker: &mut Picker) {
             },
         }),
     );
+}
+
+#[cfg(feature = "tooling")]
+pub fn sample_text_reading(picker: &mut Picker) {
+    sample(picker, Some(Notice::ReadingText(super::TextReadId(0))));
+}
+
+#[cfg(feature = "tooling")]
+pub fn sample_text_copied(picker: &mut Picker) {
+    sample(picker, Some(Notice::CopiedText { rows: 3 }));
 }
 
 #[cfg(test)]
@@ -479,5 +497,26 @@ mod tests {
         desktop.dismiss_notice();
         assert!(view(&desktop.session, 1).is_none());
         assert!(desktop.notice_remaining(1, before).is_none());
+    }
+
+    #[test]
+    fn reading_notice_stays_visible_until_dismissed_or_replaced() {
+        let mut desktop = Desktop::default();
+        let shot = Shot {
+            display: 1,
+            origin_px: (0, 0),
+            size_px: (640, 480),
+            scale: 1.0,
+        };
+        let region = Region::new(&shot, Rect::between((10, 10), (40, 40)));
+        desktop.show_notice_now(region, Notice::ReadingText(crate::picker::TextReadId(0)));
+        assert!(
+            desktop
+                .notice_remaining(1, Instant::now() + Duration::from_secs(60))
+                .is_none()
+        );
+        assert!(view(&desktop.session, 1).is_some());
+        desktop.dismiss_notice();
+        assert!(view(&desktop.session, 1).is_none());
     }
 }

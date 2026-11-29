@@ -2,17 +2,18 @@
 
 ## Capture
 
-Press `Print Screen` or `Ctrl+Shift+S`, or click the tray icon. Point at a window to preview it, then click or press `Space` to select it. Click the bare desktop to select the whole display, or drag to select a custom region. Press `Enter` to copy, or choose **GIF** or **Video** first to record.
+Press `Print Screen` or `Ctrl+Shift+S`, or click the tray icon. Point at a window to preview it, then click or press `Space` to select it. Click the bare desktop to select the whole display, or drag to select a custom region. Press `Enter` to copy the screenshot. Choose **GIF** or **Video** first to record, or **Text** to copy the text.
 
 The table lists the picker defaults. Change the bindings in **Settings > Shortcuts**. The arrow keys for moving and resizing are fixed.
 
 | Default keys | Action |
 | --- | --- |
-| `S`, `G`, `V` | Switch to Screenshot, GIF, or Video |
+| `S`, `G`, `V`, `T` | Switch to Screenshot, GIF, Video, or Text |
 | `Tab`, `Shift+Tab` | Cycle modes forward or backward |
 | `Space` | Select the hovered window or display |
-| `Enter` | Copy the screenshot or start recording in the selected format |
-| `Ctrl+C`, `Ctrl+S` | Copy the screenshot or save it as a PNG |
+| `Enter` | Copy the screenshot, start recording, or copy text in the selected mode |
+| `Ctrl+C` | Copy the screenshot or text in the selected mode |
+| `Ctrl+S` | Save the screenshot as a PNG |
 | `P`, `L`, `A`, `B`, `X` | Select Pen, Line, Arrow, Box, or Redact. Press again to move or resize. |
 | `1` to `5` | Pick red, yellow, green, blue, or white |
 | `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo or redo an annotation |
@@ -20,6 +21,10 @@ The table lists the picker defaults. Change the bindings in **Settings > Shortcu
 | `Esc` | Drop the active tool or close the picker |
 
 Drag to draw with Pen, Line, Arrow, or Box, or pixelate an area with Redact. Click the color swatch to cycle drawing colors. Copied and saved screenshots include your marks.
+
+Select a region, switch to **Text**, and press `Enter` or `Ctrl+C`. Aperture shows **Reading text** while it reads the region. It copies the result as plain text and shows how many lines it copied.
+
+Text mode uses the machine learning runtime built into Windows 11 version 24H2 and later. On older versions of Windows, the portable build shows **Text copy failed**.
 
 Click **Stop**, press either capture hotkey, or click the tray icon to finish recording. Aperture also stops at the time limit in **Settings**. Click **Discard** to delete the recording.
 
@@ -45,7 +50,7 @@ A capture hotkey needs `Ctrl`, `Alt`, or the Windows key, unless it is `Print Sc
 
 If another app owns a hotkey, Aperture can't use it, and **Settings** shows why under that hotkey's box. To let Aperture use `Print Screen`, turn off **Use the Print screen key to open screen capture** in Windows **Settings > Accessibility > Keyboard**, then record `Print Screen` again in the **Capture** row.
 
-In **Settings > Tools**, turn off GIF, Video, or individual annotation tools. The picker uses those choices the next time you start a capture. Screenshot mode is always on.
+In **Settings > Tools**, turn off GIF, Video, Text, or individual annotation tools. The picker uses those choices the next time you start a capture. Screenshot mode is always on.
 
 ## Change recording settings
 

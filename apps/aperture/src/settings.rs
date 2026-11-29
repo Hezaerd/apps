@@ -477,6 +477,7 @@ fn tools(settings: &Settings, k: &Kit) -> El {
             );
             let note = match feature {
                 None => Some("Always on."),
+                Some(Feature::Text) => Some("Copy the text in the selection."),
                 Some(Feature::Redact) => Some("Pixelate an area."),
                 _ => None,
             };
@@ -521,7 +522,7 @@ fn tools(settings: &Settings, k: &Kit) -> El {
         }
         section
     };
-    col()
+    let content = col()
         .w_full()
         .gap(14.0)
         .child(
@@ -535,7 +536,17 @@ fn tools(settings: &Settings, k: &Kit) -> El {
         .child(section(
             "Annotation tools",
             toolbar::annotation_controls().collect(),
-        ))
+        ));
+    col().child(
+        col()
+            .key("tools-scroll")
+            .w_full()
+            .min_h(0.0)
+            .grow(1.0)
+            .scroll(Default::default())
+            .scroll_edge_fade(12.0)
+            .child(content),
+    )
 }
 
 pub fn view(settings: &Settings, cx: &mut Cx<Settings>) -> El {
@@ -643,6 +654,8 @@ mod tests {
     }
 
     fn record(rt: &mut Runtime<Settings>, cell: &str, key: PhysicalKeyCode, mods: Mods) {
+        rt.update(|_, tx| tx.scroll_into_view(cell));
+        rt.frame(0.2);
         let (x, y) = rt.find(cell).unwrap();
 
         rt.pointer_down(x, y);
@@ -735,6 +748,8 @@ mod tests {
         click(&mut rt, "Tools");
         assert_toggled(&rt, Role::Switch, "Screenshot", Toggled::True);
         assert_toggled(&rt, Role::Switch, "Redact", Toggled::True);
+        rt.update(|_, tx| tx.scroll_to_bottom_instant("tools-scroll"));
+        rt.frame(0.2);
         click(&mut rt, "Redact");
         click(&mut rt, "GIF");
         let prefs = Prefs::at(prefs_path(&dir));
@@ -756,6 +771,27 @@ mod tests {
                 "{label}"
             );
         }
+    }
+
+    #[test]
+    fn text_can_be_turned_off_and_its_shortcut_can_be_rebound() {
+        let dir = tempdir().unwrap();
+        let mut rt = runtime(&dir);
+        click(&mut rt, "Tools");
+        assert_toggled(&rt, Role::Switch, "Text", Toggled::True);
+        assert!(shows(&rt, "Copy the text in the selection."));
+        click(&mut rt, "Text");
+        assert_eq!(Prefs::at(prefs_path(&dir)).get("feature_text"), Some(false));
+        assert_toggled(&rt, Role::Switch, "Text", Toggled::False);
+        click(&mut rt, "Text");
+        assert_eq!(Prefs::at(prefs_path(&dir)).get("feature_text"), Some(true));
+        assert_toggled(&rt, Role::Switch, "Text", Toggled::True);
+        click(&mut rt, "Shortcuts");
+        record(&mut rt, "text-0", PhysicalKeyCode::KeyQ, Mods::default());
+        assert_eq!(
+            Prefs::at(prefs_path(&dir)).get::<[String; 2]>("shortcut_text"),
+            Some(["q".into(), "".into()])
+        );
     }
 
     #[test]
@@ -799,6 +835,8 @@ mod tests {
         let dir = tempdir().unwrap();
         let mut rt = runtime(&dir);
         click(&mut rt, "Shortcuts");
+        rt.update(|_, tx| tx.scroll_into_view("pen-0"));
+        rt.frame(0.2);
         click(&mut rt, "Pen primary shortcut");
         rt.update(|s, _| assert!(s.refuse_capture_hotkey(&SLOTS[1].default())));
         rt.frame(0.2);

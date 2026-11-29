@@ -34,9 +34,10 @@ By contributing, you agree that your work is released under the [MIT License](LI
 
 ## Build Aperture
 
-Aperture builds on Windows only. You need the MSVC Rust toolchain. `rust-toolchain.toml` pins the version, and `rustup` installs it on the first build.
+Aperture builds on Windows only. You need the MSVC Rust toolchain. `rust-toolchain.toml` pins the version, and `rustup` installs it on the first build. The text recognition models are not in the repository. `scripts/fetch-models.ps1` downloads them into `models/` and checks their hashes. The build fails without them.
 
 ```powershell
+.\scripts\fetch-models.ps1
 cargo build --release
 ```
 
@@ -52,7 +53,7 @@ cargo test
 
 ### Check it on the desktop
 
-`scripts/verify-windows.ps1` drives the release binary with real keyboard and mouse input. It checks screenshot pixels, annotation shortcuts, recording files, UI Automation, settings, and display changes. It prints hotkey latency and the private working set. Put `ffprobe` on PATH for the H.264 check.
+`scripts/verify-windows.ps1` drives the release binary with real keyboard and mouse input. It checks screenshot pixels, annotation shortcuts, text copying, recording files, UI Automation, settings, and display changes. It prints hotkey latency and the private working set. Put `ffprobe` on PATH for the H.264 check.
 
 ```powershell
 powershell.exe -STA -File scripts/verify-windows.ps1
@@ -69,13 +70,14 @@ cargo build --release --features tooling
 target/release/aperture.exe --scene selected --snap target/selected.png
 ```
 
-The scenes are `picking`, `selected`, `selected-bottom`, `annotated`, `recording`, and `recorded`. The `selected-bottom` scene shows the toolbar above the selection. The `annotated` scene shows all four marks with Pen active. The `recording` scene shows the border and controls, and `recorded` shows the **Copied** pill.
+The scenes are `picking`, `selected`, `selected-bottom`, `annotated`, `recording`, `recorded`, `text`, `text-reading`, and `text-copied`. The `selected-bottom` scene shows the toolbar above the selection. The `annotated` scene shows all four marks with Pen active. The `recording` scene shows the border and controls, and `recorded` shows the **Copied** pill. The `text` scene shows the Text mode toolbar. The `text-reading` and `text-copied` scenes show the **Reading text** and **Copied 3 lines** pills.
 
 ## Build the MSIX package
 
 Install the Windows SDK with the packaging tools and use the x64 MSVC Rust toolchain. Run these commands from the repository root.
 
 ```powershell
+.\scripts\fetch-models.ps1
 cargo build --release
 .\scripts\package-msix.ps1
 ```

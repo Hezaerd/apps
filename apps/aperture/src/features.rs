@@ -7,6 +7,7 @@ use crate::picker::Mode;
 pub(crate) enum Feature {
     Gif,
     Video,
+    Text,
     Pen,
     Line,
     Arrow,
@@ -15,9 +16,10 @@ pub(crate) enum Feature {
 }
 
 impl Feature {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Gif,
         Self::Video,
+        Self::Text,
         Self::Pen,
         Self::Line,
         Self::Arrow,
@@ -31,6 +33,7 @@ impl Feature {
             Mode::Screenshot => None,
             Mode::Gif => Some(Self::Gif),
             Mode::Video => Some(Self::Video),
+            Mode::Text => Some(Self::Text),
         }
     }
 
@@ -48,6 +51,7 @@ impl Feature {
         match self {
             Self::Gif => "feature_gif",
             Self::Video => "feature_video",
+            Self::Text => "feature_text",
             Self::Pen => "feature_pen",
             Self::Line => "feature_line",
             Self::Arrow => "feature_arrow",

@@ -546,8 +546,8 @@ function Click-Toolbar(
     $buttonSize = 30
     $barPadding = 4
     $gap = 8
-    $buttons = if ($Button -eq 'Record') { @('Screenshot', 'GIF', 'Video', 'Record', 'Close') }
-               else { @('Screenshot', 'GIF', 'Video', 'Pen', 'Line', 'Arrow', 'Box', 'Redact', 'Color', 'Undo', 'Copy', 'Save', 'Close') }
+    $buttons = if ($Button -eq 'Record') { @('Screenshot', 'GIF', 'Video', 'Text', 'Record', 'Close') }
+               else { @('Screenshot', 'GIF', 'Video', 'Text', 'Pen', 'Line', 'Arrow', 'Box', 'Redact', 'Color', 'Undo', 'Copy', 'Save', 'Close') }
     $barWidth = $buttons.Count * $buttonSize + 2 * $barPadding
     $barHeight = $buttonSize + 2 * $barPadding
     $barLeft = [Math]::Max($display.Left, $x + $width - $barWidth * $scale)
@@ -592,6 +592,48 @@ function Check-Copy(
         $image.Dispose()
     }
     Assert-Hidden
+}
+
+function Check-Text {
+    $expected = 'Aperture copies text'
+    $fixture = [Windows.Forms.Form]::new()
+    $font = [Drawing.Font]::new('Segoe UI', 36, [Drawing.GraphicsUnit]::Pixel)
+    try {
+        $fixture.StartPosition = 'Manual'
+        $fixture.FormBorderStyle = 'None'
+        $fixture.ShowInTaskbar = $false
+        $fixture.TopMost = $true
+        $fixture.BackColor = [Drawing.Color]::White
+        $fixture.Bounds = [Drawing.Rectangle]::new(($primary.Left + 100), ($primary.Top + 100), 480, 140)
+        $label = [Windows.Forms.Label]::new()
+        $label.Dock = 'Fill'
+        $label.TextAlign = 'MiddleCenter'
+        $label.Font = $font
+        $label.Text = $expected
+        $fixture.Controls.Add($label)
+        $fixture.Show()
+        $fixture.Refresh()
+        [Windows.Forms.Application]::DoEvents()
+
+        Start-Picker
+        $bounds = [ApertureTest]::ExtendedFrame($fixture.Handle)
+        Drag-Selection ($bounds.Left + 5) ($bounds.Top + 5) ($bounds.Right - 5) ($bounds.Bottom - 5)
+        [ApertureTest]::Chord(@(0x54))
+        Wait-For 'T to check the Text segment' { Test-ModeSelected 'Text' }
+        $before = [ApertureTest]::GetClipboardSequenceNumber()
+        [ApertureTest]::Chord(@(0x0D))
+        Assert-Notice 'Text Enter' 'Copied 1 line'
+        Wait-For 'Text Enter clipboard write' {
+            [ApertureTest]::GetClipboardSequenceNumber() -ne $before
+        }
+        $actual = [Windows.Forms.Clipboard]::GetText()
+        if ($actual -cne $expected) { throw "Text Enter copied '$actual'. Expected '$expected'." }
+        Write-Output "Text Enter clipboard text: $actual"
+        Assert-Hidden
+    } finally {
+        $fixture.Dispose()
+        $font.Dispose()
+    }
 }
 
 function Move-PickerPointer([int]$X, [int]$Y, [string]$Label) {
@@ -1433,6 +1475,7 @@ try {
     Check-Close 'Toolbar Close' { Click-Toolbar Close }
     Check-Annotations
     Check-Redaction
+    Check-Text
     Check-Recording
     Check-Video
 

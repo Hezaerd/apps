@@ -23,6 +23,7 @@ use crate::annotate::{
 };
 use crate::features::{Feature, Features};
 use crate::io::{capture, save_png};
+use crate::ocr;
 use crate::record::{Clip, Format, Recorder};
 use crate::shot::{Display, Edges, Grab, Point, Rect, Shot, crop};
 use crate::snap::{self, SnapTarget};
@@ -34,7 +35,7 @@ use keys::Keymap;
 pub use keys::key;
 pub use recording::poll;
 #[cfg(feature = "tooling")]
-pub use recording::{sample_recorded, sample_recording};
+pub use recording::{sample_recorded, sample_recording, sample_text_copied, sample_text_reading};
 
 pub type State = Rc<RefCell<Desktop>>;
 
@@ -62,6 +63,7 @@ pub struct Desktop {
     relaunch_after_recording: Option<DisplayChange>,
     relaunching: bool,
     pending_notices: VecDeque<(Region, Notice)>,
+    next_text_read_id: u64,
     pub surfaces: Vec<Surface>,
     pub tray: Option<rune::Tray>,
     pub(crate) startup: crate::autostart::Startup,
@@ -90,7 +92,7 @@ enum Session {
     Notice {
         region: Region,
         notice: Notice,
-        expires: Instant,
+        expires: Option<Instant>,
     },
 }
 
@@ -106,6 +108,7 @@ pub(crate) enum Mode {
     Screenshot,
     Gif,
     Video,
+    Text,
 }
 
 impl Mode {
@@ -120,14 +123,15 @@ impl Mode {
     fn step(self, backwards: bool) -> Self {
         match (self, backwards) {
             (Self::Screenshot, false) | (Self::Video, true) => Self::Gif,
-            (Self::Gif, false) | (Self::Screenshot, true) => Self::Video,
-            (Self::Video, false) | (Self::Gif, true) => Self::Screenshot,
+            (Self::Gif, false) | (Self::Text, true) => Self::Video,
+            (Self::Video, false) | (Self::Screenshot, true) => Self::Text,
+            (Self::Text, false) | (Self::Gif, true) => Self::Screenshot,
         }
     }
 
     fn primary(self) -> Command {
         match self {
-            Self::Screenshot => Command::Copy,
+            Self::Screenshot | Self::Text => Command::Copy,
             Self::Gif => Command::Record(Format::Gif),
             Self::Video => Command::Record(Format::Mp4),
         }
@@ -208,10 +212,21 @@ fn relaunch_for(session: SessionKind, change: DisplayChange) -> Relaunch {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TextReadId(u64);
+
+#[derive(Clone, Copy)]
+struct TextRead {
+    id: TextReadId,
+    region: Region,
+}
+
 enum Notice {
     Copied { size: Point },
     Saved { path: PathBuf },
     Recorded { clip: Clip },
+    ReadingText(TextReadId),
+    CopiedText { rows: usize },
     Failed(Cow<'static, str>),
 }
 
@@ -640,13 +655,22 @@ pub fn sample_reduced(picker: &mut Picker) {
     sample(picker, Some(Rect::between((128, 107), (476, 296))));
     if let Session::Picking { config, .. } = &mut picker.desktop.borrow_mut().session {
         let mut prefs = rune::prefs::Prefs::memory();
-        for feature in [Feature::Gif, Feature::Video, Feature::Redact] {
+        for feature in [Feature::Gif, Feature::Video, Feature::Text, Feature::Redact] {
             config.features = config
                 .features
                 .set(&mut prefs, feature, false)
                 .expect("in-memory preferences");
         }
     }
+}
+
+#[cfg(feature = "tooling")]
+pub fn sample_text(picker: &mut Picker) {
+    sample(picker, Some(Rect::between((128, 107), (476, 296))));
+    picker
+        .desktop
+        .borrow_mut()
+        .command(Command::SetMode(Mode::Text), &mut Tx::default());
 }
 
 pub fn sample_annotated(picker: &mut Picker) {
@@ -1219,7 +1243,7 @@ impl Desktop {
     }
 
     fn command(&mut self, command: Command, tx: &mut Tx) {
-        self.command_with(command, tx, Self::start_recording);
+        self.command_with(command, tx, Self::start_recording, Self::read_text);
     }
 
     fn command_with(
@@ -1227,6 +1251,7 @@ impl Desktop {
         command: Command,
         tx: &mut Tx,
         record: impl FnOnce(&mut Self, Region, Rect, Format),
+        read: impl FnOnce(&Self, TextRead, Point, Vec<u8>),
     ) {
         let Session::Picking {
             shots,
@@ -1243,7 +1268,8 @@ impl Desktop {
         let command = match command {
             Command::Primary => mode.primary(),
             Command::CycleMode { backwards } => Command::SetMode(mode.cycle(backwards, features)),
-            Command::Copy | Command::Save if *mode != Mode::Screenshot => return,
+            Command::Copy if !matches!(mode, Mode::Screenshot | Mode::Text) => return,
+            Command::Save if *mode != Mode::Screenshot => return,
             command => command,
         };
         match command {
@@ -1251,6 +1277,9 @@ impl Desktop {
             Command::Tool(chosen) if !features.enabled(Feature::for_tool(chosen)) => return,
             Command::SetColor(_) | Command::CycleColor if !features.has_annotations() => return,
             Command::SetMode(chosen) => {
+                if chosen == Mode::Text && *mode != chosen && self.app.is_some() {
+                    ocr::Reader::shared().warm();
+                }
                 *mode = chosen;
                 if chosen != Mode::Screenshot {
                     annotations.tool = None;
@@ -1292,25 +1321,34 @@ impl Desktop {
                     Command::Nudge(..) => return,
                     Command::Copy | Command::Save => {
                         let region = Region::new(&frame.shot, *rect);
-                        let Some((w, h, rgba)) = frame.render_crop(*rect, &annotations.marks)
-                        else {
-                            let action = if command == Command::Save {
-                                "Save"
+                        let reading = *mode == Mode::Text;
+                        let marks = if reading { &[][..] } else { &annotations.marks };
+                        let Some((w, h, rgba)) = frame.render_crop(*rect, marks) else {
+                            let failure = if reading {
+                                "Text copy failed"
+                            } else if command == Command::Save {
+                                "Save failed"
                             } else {
-                                "Copy"
+                                "Copy failed"
                             };
                             crate::log::log!(
-                                "Aperture {} failed: could not crop the selection",
-                                action.to_lowercase()
+                                "Aperture {}: could not crop the selection",
+                                failure.to_lowercase()
                             );
                             self.release_picker();
-                            self.show_notice(
-                                region,
-                                Notice::Failed(format!("{action} failed").into()),
-                            );
+                            self.show_notice(region, Notice::Failed(failure.into()));
                             return;
                         };
-                        self.export(command, region, (w, h), rgba, tx);
+                        if reading {
+                            self.release_picker();
+                            let id = TextReadId(self.next_text_read_id);
+                            self.next_text_read_id += 1;
+                            self.show_notice_now(region, Notice::ReadingText(id));
+                            let request = TextRead { id, region };
+                            read(self, request, (w, h), rgba);
+                        } else {
+                            self.export(command, region, (w, h), rgba, tx);
+                        }
                         return;
                     }
                     Command::Record(format) => {
@@ -1330,6 +1368,48 @@ impl Desktop {
             .find(|surface| Some(surface.display) == selection.display())
         {
             surface.overlay.update(|_, tx| tx.instant());
+        }
+    }
+
+    fn read_text(&self, request: TextRead, size: Point, rgba: Vec<u8>) {
+        if let Some(app) = self.app.clone() {
+            ocr::Reader::shared().read(size, rgba, move |result| {
+                app.update(move |state, tx| {
+                    state.borrow_mut().finish_text_read(request, result, tx);
+                });
+            });
+        }
+    }
+
+    fn finish_text_read(
+        &mut self,
+        request: TextRead,
+        result: Result<Vec<ocr::Line>, ocr::Error>,
+        tx: &mut Tx,
+    ) {
+        let notice = match result {
+            Ok(lines) => {
+                let text = ocr::text(&lines);
+                if text.is_empty() {
+                    Notice::Failed("No text found".into())
+                } else {
+                    let rows = text.lines().count();
+                    tx.copy(text);
+                    Notice::CopiedText { rows }
+                }
+            }
+            Err(error) => {
+                crate::log::log!("Aperture text copy failed: {error}");
+                Notice::Failed("Text copy failed".into())
+            }
+        };
+        if matches!(
+            &self.session,
+            Session::Notice { notice: Notice::ReadingText(active), .. } if *active == request.id
+        ) {
+            self.show_notice_now(request.region, notice);
+        } else {
+            self.show_notice(request.region, notice);
         }
     }
 
@@ -1402,7 +1482,13 @@ mod tests {
         init(&mut picker);
         let mut rt = Runtime::new(
             picker,
-            view,
+            |picker, cx| {
+                if matches!(picker.desktop.borrow().session, Session::Notice { .. }) {
+                    recorder_view(picker, cx)
+                } else {
+                    view(picker, cx)
+                }
+            },
             (SCENE_SIZE.0 as f32, SCENE_SIZE.1 as f32),
             Env {
                 system_dark: true,
@@ -1422,6 +1508,11 @@ mod tests {
         assert_eq!(Mode::Screenshot.cycle(false, features), Mode::Video);
         assert_eq!(Mode::Video.cycle(true, features), Mode::Screenshot);
         prefs.set("feature_video", &false).unwrap();
+        let text_only = Features::load(&prefs);
+        assert_eq!(Mode::Screenshot.cycle(false, text_only), Mode::Text);
+        assert_eq!(Mode::Screenshot.cycle(true, text_only), Mode::Text);
+        assert_eq!(Mode::Text.cycle(false, text_only), Mode::Screenshot);
+        prefs.set("feature_text", &false).unwrap();
         assert_eq!(
             Mode::Screenshot.cycle(false, Features::load(&prefs)),
             Mode::Screenshot
@@ -1698,6 +1789,8 @@ mod tests {
             (Command::SetMode(Mode::Screenshot), "Screenshot", true),
             (Command::CycleMode { backwards: false }, "GIF", false),
             (Command::CycleMode { backwards: false }, "Video", false),
+            (Command::CycleMode { backwards: false }, "Text", false),
+            (Command::CycleMode { backwards: true }, "Video", false),
             (Command::CycleMode { backwards: true }, "GIF", false),
             (Command::Tool(Tool::Pen), "Screenshot", true),
         ] {
@@ -1718,7 +1811,11 @@ mod tests {
                 assert_eq!(rt.find(control).is_some(), screenshot, "{label}: {control}");
             }
             assert_eq!(rt.find("marks").is_some(), screenshot, "{label}");
-            assert_eq!(rt.find("Record").is_some(), !screenshot, "{label}");
+            assert_eq!(
+                rt.find("Record").is_some(),
+                matches!(label, "GIF" | "Video")
+            );
+            assert_eq!(rt.find("Copy text").is_some(), label == "Text");
             assert!(rt.find("Close").is_some());
         }
     }
@@ -1752,13 +1849,157 @@ mod tests {
                 )
                 .unwrap();
             let mut started = None;
-            desktop.command_with(enter, tx, |_, _, picked, format| {
-                started = Some((picked, format))
-            });
+            desktop.command_with(
+                enter,
+                tx,
+                |_, _, picked, format| started = Some((picked, format)),
+                |_, _, _, _| panic!("unexpected text read"),
+            );
             assert_eq!(started, expected.map(|format| (rect, format)));
             if expected.is_none() {
                 assert!(matches!(desktop.session, Session::Idle));
             }
         }
+    }
+
+    fn submit_text(rt: &mut Runtime<Picker>, key: KeyEvent) -> TextRead {
+        let mut request = None;
+        rt.update(|picker, tx| {
+            let mut desktop = picker.desktop.borrow_mut();
+            let command = desktop.resolve(&key, tx).unwrap();
+            let Session::Picking {
+                shots, selection, ..
+            } = &desktop.session
+            else {
+                panic!("expected a frozen frame");
+            };
+            let frame = &shots[0];
+            let rect = selection.rectangle(&frame.shot).unwrap();
+            let (_, _, expected) = frame.render_crop(rect, &[]).unwrap();
+            desktop.command_with(
+                command,
+                tx,
+                |_, _, _, _| panic!("unexpected recording"),
+                |_, job, size, rgba| {
+                    assert_eq!(size, rect.size());
+                    assert_eq!(rgba, expected);
+                    request = Some(job);
+                },
+            );
+        });
+        rt.frame(1.0);
+        assert!(rt.find("picker").is_none());
+        assert_eq!(text_pill(rt).0, "Reading text");
+        request.unwrap()
+    }
+
+    fn text_pill(rt: &Runtime<Picker>) -> (String, [f32; 4]) {
+        let pill = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("recording-pill"))
+            .unwrap();
+        (pill.label.unwrap(), pill.rect)
+    }
+
+    #[test]
+    fn text_copy_reports_rows_and_errors_after_leaving_the_picker() {
+        let line = |text: &str, x, y| ocr::Line {
+            text: text.into(),
+            rect: Rect::between((x, y), (x + 20, y + 12)),
+        };
+        let mut rt = runtime(Picker::default(), |_| {});
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        for (key, result, expected_text, notice) in [
+            (
+                Key::Enter,
+                Ok(vec![line("Hello", 10, 10), line("world", 40, 10)]),
+                Some("Hello world"),
+                "Copied 1 line",
+            ),
+            (
+                Key::Command('c'),
+                Ok(vec![line("First", 10, 10), line("Second", 10, 30)]),
+                Some("First\nSecond"),
+                "Copied 2 lines",
+            ),
+            (
+                Key::Enter,
+                Ok(Vec::new()),
+                Some("First\nSecond"),
+                "No text found",
+            ),
+            (
+                Key::Enter,
+                Err(ocr::Error::InvalidImage),
+                Some("First\nSecond"),
+                "Text copy failed",
+            ),
+        ] {
+            rt.update(|picker, _| sample_annotated(picker));
+            run(&mut rt, Command::SetMode(Mode::Text));
+            run(&mut rt, Command::Save);
+            assert!(rt.find("Copy text").is_some());
+            let request = submit_text(
+                &mut rt,
+                KeyEvent {
+                    mods: rune::Mods {
+                        ctrl: matches!(key, Key::Command(_)),
+                        ..Default::default()
+                    },
+                    key,
+                },
+            );
+            let (_, position) = text_pill(&rt);
+            rt.update(|picker, tx| {
+                picker
+                    .desktop
+                    .borrow_mut()
+                    .finish_text_read(request, result, tx);
+            });
+            rt.frame(1.1);
+            assert_eq!(
+                clipboard.text().as_deref().map(String::as_str),
+                expected_text
+            );
+            assert_eq!(text_pill(&rt), (notice.into(), position));
+        }
+    }
+
+    #[test]
+    fn a_text_result_copies_while_a_new_capture_is_open_and_waits_to_show() {
+        let mut rt = runtime(Picker::default(), sample_annotated);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        run(&mut rt, Command::SetMode(Mode::Text));
+        let request = submit_text(
+            &mut rt,
+            KeyEvent {
+                key: Key::Enter,
+                mods: Default::default(),
+            },
+        );
+        rt.update(|picker, tx| {
+            picker.desktop.borrow_mut().dismiss_notice();
+            sample_annotated(picker);
+            picker.desktop.borrow_mut().finish_text_read(
+                request,
+                Ok(vec![ocr::Line {
+                    text: "Earlier capture".into(),
+                    rect: Rect::between((10, 10), (100, 22)),
+                }]),
+                tx,
+            );
+        });
+        rt.frame(1.1);
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("Earlier capture"),
+        );
+        assert!(rt.find("picker").is_some());
+        assert!(rt.find("recording-pill").is_none());
+        run(&mut rt, Command::Close);
+        assert_eq!(text_pill(&rt).0, "Copied 1 line");
     }
 }

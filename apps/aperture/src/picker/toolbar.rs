@@ -4,7 +4,7 @@ use rune_kit::Kit;
 use super::keys::Keymap;
 use super::{Command, Mode, Picker, swatch_color};
 use crate::annotate::{Swatch, Tool};
-use crate::features::{Feature, Features};
+use crate::features::Features;
 use crate::hotkey;
 
 static SCREENSHOT: Icon = Icon {
@@ -23,6 +23,12 @@ static VIDEO: Icon = Icon {
     name: "aperture-video",
     view: 16.0,
     body: r#"<path d="M10 7L13.5 5V11L10 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><rect x="2.5" y="4.5" width="7.5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
+};
+
+static TEXT: Icon = Icon {
+    name: "aperture-text",
+    view: 16.0,
+    body: r#"<path d="M3.5 3.5H12.5M8 3.5V12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
 
 static PEN: Icon = Icon {
@@ -163,7 +169,7 @@ impl Button {
     }
 }
 
-const MODES: [(Mode, Button); 3] = [
+const MODES: [(Mode, Button); 4] = [
     (
         Mode::Screenshot,
         Button::icon(
@@ -179,6 +185,10 @@ const MODES: [(Mode, Button); 3] = [
     (
         Mode::Video,
         Button::icon("Video", Command::SetMode(Mode::Video), &VIDEO),
+    ),
+    (
+        Mode::Text,
+        Button::icon("Text", Command::SetMode(Mode::Text), &TEXT),
     ),
 ];
 const SCREENSHOT_BUTTONS: &[Button] = &[
@@ -197,6 +207,7 @@ const SCREENSHOT_BUTTONS: &[Button] = &[
     Button::icon("Save", Command::Save, &SAVE),
 ];
 const RECORDING_BUTTONS: &[Button] = &[Button::icon("Record", Command::Primary, &RECORD)];
+const TEXT_BUTTONS: &[Button] = &[Button::icon("Copy text", Command::Copy, &COPY)];
 const CLOSE_BUTTON: Button = Button::icon("Close", Command::Close, &CLOSE);
 const BUTTON_SIZE: f32 = 30.0;
 const PADDING: f32 = 4.0;
@@ -236,16 +247,20 @@ pub(crate) fn preview(features: Features, k: &Kit) -> El {
 }
 
 fn mode_buttons(features: Features) -> impl Iterator<Item = (Mode, Button)> {
-    MODES.into_iter().filter(move |(_, button)| {
-        (features.enabled(Feature::Gif) || features.enabled(Feature::Video))
-            && features.allows(button.command.feature())
-    })
+    let has_alternative = MODES
+        .iter()
+        .filter_map(|(_, button)| button.command.feature())
+        .any(|feature| features.enabled(feature));
+    MODES
+        .into_iter()
+        .filter(move |(_, button)| has_alternative && features.allows(button.command.feature()))
 }
 
 fn buttons(mode: Mode, features: Features) -> impl Iterator<Item = Button> {
     let items = match mode {
         Mode::Screenshot => SCREENSHOT_BUTTONS,
         Mode::Gif | Mode::Video => RECORDING_BUTTONS,
+        Mode::Text => TEXT_BUTTONS,
     };
     items.iter().copied().filter(move |button| {
         features.allows(button.command.feature())
@@ -393,26 +408,48 @@ mod tests {
 
     #[test]
     fn toolbar_only_sizes_for_visible_buttons() {
-        for (off, width, labels) in [
+        for (mode, off, width, labels) in [
             (
+                Mode::Screenshot,
                 &[][..],
+                428.0,
+                "Screenshot GIF Video Text Pen Line Arrow Box Redact Color Undo Copy Save Close",
+            ),
+            (
+                Mode::Screenshot,
+                &["text"][..],
                 398.0,
                 "Screenshot GIF Video Pen Line Arrow Box Redact Color Undo Copy Save Close",
             ),
             (
+                Mode::Screenshot,
                 &["redact"][..],
-                368.0,
-                "Screenshot GIF Video Pen Line Arrow Box Color Undo Copy Save Close",
+                398.0,
+                "Screenshot GIF Video Text Pen Line Arrow Box Color Undo Copy Save Close",
             ),
             (
-                &["gif", "video"][..],
+                Mode::Screenshot,
+                &["gif", "video", "text"][..],
                 308.0,
                 "Pen Line Arrow Box Redact Color Undo Copy Save Close",
             ),
             (
+                Mode::Screenshot,
                 &["pen", "line", "arrow", "box", "redact"][..],
+                218.0,
+                "Screenshot GIF Video Text Copy Save Close",
+            ),
+            (
+                Mode::Text,
+                &[][..],
                 188.0,
-                "Screenshot GIF Video Copy Save Close",
+                "Screenshot GIF Video Text Copy text Close",
+            ),
+            (
+                Mode::Text,
+                &["gif", "video"][..],
+                128.0,
+                "Screenshot Text Copy text Close",
             ),
         ] {
             let mut prefs = rune::prefs::Prefs::memory();
@@ -420,11 +457,11 @@ mod tests {
                 prefs.set(&format!("feature_{feature}"), &false).unwrap();
             }
             let features = Features::load(&prefs);
-            let bar = Toolbar::new([0.0; 4], (600.0, 400.0), Mode::Screenshot, features);
+            let bar = Toolbar::new([0.0; 4], (600.0, 400.0), mode, features);
             assert_eq!(bar.width, width);
             let labels_seen: Vec<_> = mode_buttons(features)
                 .map(|(_, button)| button)
-                .chain(buttons(Mode::Screenshot, features))
+                .chain(buttons(mode, features))
                 .chain([CLOSE_BUTTON])
                 .map(|button| button.label)
                 .collect();
