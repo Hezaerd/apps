@@ -874,6 +874,31 @@ test('get_changes scans excluded pages, finishes exactly 200, and resets a forgo
   close();
 });
 
+test('a push from them device lands as their own edit in the change feed', async () => {
+  const { call, book, close } = await changeNotebook();
+  data(call('get_changes'));
+  const sent: unknown[] = [];
+  let attachment: unknown = { caughtUp: true, user: 'their' };
+  const socket = {
+    send: (message: string) => sent.push(JSON.parse(message)),
+    serializeAttachment: (next: unknown) => (attachment = next),
+    deserializeAttachment: () => attachment,
+    close() {},
+  };
+  const row = { c: 'tasks', k: 'pushed', v: task({ id: 'pushed' }), u: Date.now() };
+  book.webSocketMessage(
+    socket as unknown as WebSocket,
+    JSON.stringify({ t: 'push', id: 1, rows: [row] }),
+  );
+  assert.deepEqual(sent, [{ t: 'ack', id: 1, range: { from: 1, to: 1 }, newer: [] }]);
+  const page = data(call('get_changes')) as unknown as ChangePage;
+  assert.deepEqual(
+    page.changes.map(({ id, by }) => ({ id, by })),
+    [{ id: 'pushed', by: 'propriétaire' }],
+  );
+  close();
+});
+
 async function changeNotebook() {
   const { Notebook } = await import('./notebook.ts');
   const db = new DatabaseSync(':memory:');

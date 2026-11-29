@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 
-import { useSyncStatus } from '../sync/status.ts';
+import { useSyncStatus } from '@hezaerd/sync/status';
 import { DataRow, DisplayGroup } from './Display.tsx';
 import { CalendarRow, ConnectorRows, RemindersRow } from './Extras.tsx';
 import { SettingsGroup, SettingsRow } from './SettingsRow.tsx';
