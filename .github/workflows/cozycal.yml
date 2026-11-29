@@ -9,10 +9,10 @@ on:
       - 'bun.lock'
       - '.github/workflows/cozycal.yml'
   push:
-    branches: [main]
+    branches: [master]
     paths: *paths
 
-# Pull requests drop a stale run; deploys on main always finish, one at a time.
+# Pull requests drop a stale run; deploys on master always finish, one at a time.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

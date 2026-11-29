@@ -16,7 +16,7 @@ export default defineConfig({
       logo: { src: './src/assets/logo.svg', alt: '' },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Hezaerd/apps' }],
-      editLink: { baseUrl: 'https://github.com/Hezaerd/apps/edit/main/apps/docs/' },
+      editLink: { baseUrl: 'https://github.com/Hezaerd/apps/edit/master/apps/docs/' },
       lastUpdated: true,
       customCss: ['./src/styles/fonts.css', './src/styles/theme.css'],
       sidebar,

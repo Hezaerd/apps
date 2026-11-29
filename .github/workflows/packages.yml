@@ -8,7 +8,7 @@ on:
       - 'bun.lock'
       - '.github/workflows/packages.yml'
   push:
-    branches: [main]
+    branches: [master]
     paths: *paths
 
 permissions:
