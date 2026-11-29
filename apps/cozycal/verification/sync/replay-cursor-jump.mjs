@@ -1,8 +1,8 @@
-// Replays the ConvergedReconnect counterexample against the real Notebook in `pnpm dev`, over raw
+// Replays the ConvergedReconnect counterexample against the real Notebook in `bun dev`, over raw
 // WebSockets. The device side follows engine.ts onMessage: a 'rows' message moves the cursor to
 // message.cursor. Prints REPRODUCED while the bug is there, and exits 1 then.
 //
-//   pnpm db:migrate:local && pnpm dev     (in another terminal)
+//   bun run db:migrate:local && bun dev     (in another terminal)
 //   node verification/sync/replay-cursor-jump.mjs [ws://localhost:5173/api/sync]
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 const url = process.argv[2] ?? 'ws://localhost:5173/api/sync';
 const TOKEN = 'replay-token';
 
-/** Signs a throwaway user in, straight in the local D1 file that `pnpm dev` reads. */
+/** Signs a throwaway user in, straight in the local D1 file that `bun dev` reads. */
 async function seedSession() {
   const dir = join(import.meta.dirname, '../../.cloudflare/state/v3/d1/miniflare-D1DatabaseObject');
   const files = readdirSync(dir).filter(
@@ -55,7 +55,7 @@ function open(name) {
   const opened = new Promise((resolve, reject) => {
     ws.addEventListener('open', resolve);
     ws.addEventListener('error', () =>
-      reject(new Error(`cannot open ${url}; is pnpm dev running?`)),
+      reject(new Error(`cannot open ${url}; is bun dev running?`)),
     );
   });
   return {

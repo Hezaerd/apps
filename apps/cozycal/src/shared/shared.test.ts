@@ -78,7 +78,8 @@ test('the calendar lists blocks with the subject, at the planned hour', () => {
 
 test('the calendar puts the room in the event location', () => {
   const text = buildCalendar([{ ...block, room: 'Amphi A, bât. 2' }], new Map(), 0);
-  assert.ok(text.includes(String.raw`LOCATION:Amphi A\, bât. 2` + '\r\n'));
+  // Not String.raw: Bun 1.4.5 turns non-ASCII in a raw template into a \u escape.
+  assert.ok(text.includes('LOCATION:Amphi A\\, bât. 2\r\n'));
 });
 
 test('calendar text is escaped and long lines are folded', () => {

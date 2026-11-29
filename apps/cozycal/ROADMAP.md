@@ -91,18 +91,18 @@ able to ship a little later without holding the rest back.
 
 Defaults apply unless changed.
 
-| Question                      | Default                                                           |
-| ----------------------------- | ----------------------------------------------------------------- |
-| Exact subdomain               | None yet. Needed before milestone 2                               |
-| Visible hours on the schedule | 7 h to 22 h, changeable in settings                               |
-| Unfinished tasks              | Stay on their day; a "move to today" button, never automatic      |
-| Which pages can be decorated  | Day, week and month                                               |
-| Starting subjects             | None; they creates their own on first launch                         |
-| Who has an account            | Only their. Each account keeps a recovery code                       |
-| Calendar feed privacy         | A long secret address, since Apple Calendar cannot log in         |
-| Reminder defaults             | Off; they turns them on per block                                  |
-| Photo limits                  | Shrunk on the device to about 2000 px before upload               |
-| Repository and deploys        | Private GitHub repository, deploys run by hand with `pnpm deploy` |
+| Question                      | Default                                                              |
+| ----------------------------- | -------------------------------------------------------------------- |
+| Exact subdomain               | None yet. Needed before milestone 2                                  |
+| Visible hours on the schedule | 7 h to 22 h, changeable in settings                                  |
+| Unfinished tasks              | Stay on their day; a "move to today" button, never automatic         |
+| Which pages can be decorated  | Day, week and month                                                  |
+| Starting subjects             | None; they creates their own on first launch                            |
+| Who has an account            | Only their. Each account keeps a recovery code                          |
+| Calendar feed privacy         | A long secret address, since Apple Calendar cannot log in            |
+| Reminder defaults             | Off; they turns them on per block                                     |
+| Photo limits                  | Shrunk on the device to about 2000 px before upload                  |
+| Repository and deploys        | Private GitHub repository, deploys run by hand with `bun run deploy` |
 
 ## Still blurred: needs an experiment
 

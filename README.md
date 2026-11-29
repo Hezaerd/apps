@@ -20,14 +20,14 @@ Shared code:
 ```
 Cargo.toml            Rust workspace: Rune's rev, its [patch.crates-io] block, shared dependencies
 rust-toolchain.toml   one Rust toolchain for everything
-pnpm-workspace.yaml   JavaScript workspace, with one pnpm-lock.yaml for every web app and package
+package.json          JavaScript workspace (Bun), with one bun.lock for every web app and package
 apps/<name>/          one folder per app, native or web, with its own README, assets and scripts
 crates/<name>/        Rust shared between apps
 packages/<name>/      TypeScript shared between web apps
 ```
 
 A new Rust app goes in `apps/` and in the `members` list of the root `Cargo.toml`. A new web app
-goes in `apps/` and in `pnpm-workspace.yaml`.
+goes in `apps/` and in `workspaces` in the root `package.json`.
 
 Rune is pinned once, in the root `Cargo.toml`. When you bump it, change the `rune` and `rune-kit`
 entries and every line of `[patch.crates-io]` together, then check every app.
@@ -43,12 +43,16 @@ cargo build --release -p tide
 Binaries land in `target/release/` at the root. Some apps need a setup step first, such as
 Aperture's text recognition models; see each app's README or CONTRIBUTING guide.
 
-The web apps need Node 24 and pnpm 12. Install once at the root, then work inside the app:
+The web apps use Bun 1.4.5 to install, test, type check and format, and Node 24 underneath
+Cloudflare's `cf` CLI, which builds and deploys and doesn't run on Bun. Install once at the root,
+then work inside the app:
 
 ```sh
-pnpm install
+bun install
 cd apps/colibri
-pnpm dev
+bun dev          # local app and Worker
+bun check        # lint, format check, typecheck and tests, as CI runs them
+bun run build    # production build (not `bun build`, which is Bun's own bundler)
 ```
 
 ## Releases and deploys

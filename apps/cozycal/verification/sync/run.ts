@@ -1,6 +1,6 @@
 /**
  * Model-checks the sync protocol (Sync.tla) with TLC, then checks that each mutant of the model,
- * a copy with one known break in it, is caught. Run it with `pnpm verify:sync`.
+ * a copy with one known break in it, is caught. Run it with `bun run verify:sync`.
  *
  * Needs Java 11 or later: JAVA set to the binary, `java` on the PATH, JAVA_HOME, or a JDK that
  * IntelliJ or Gradle downloaded into ~/.jdks or ~/.gradle/jdks. Downloads TLC 1.7.4 into

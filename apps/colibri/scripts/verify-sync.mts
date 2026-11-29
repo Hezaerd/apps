@@ -5,10 +5,10 @@
  * check expects: a pass, or one named rule broken. A mutant check copies the spec, applies its
  * edits, and must break its rule, which shows the rule can fail.
  *
- *   pnpm verify:sync                 every check
- *   pnpm verify:sync main            only the checks named
- *   pnpm verify:sync main --trace    also print TLC's full output
- *   pnpm verify:sync --explain FILE  print a saved TLC trace as steps
+ *   bun run verify:sync                 every check
+ *   bun run verify:sync main            only the checks named
+ *   bun run verify:sync main --trace    also print TLC's full output
+ *   bun run verify:sync --explain FILE  print a saved TLC trace as steps
  *
  * Java 11 or later comes from `JAVA`, else `java` on PATH, else a pinned Temurin JRE that is
  * downloaded once. `tla2tools.jar` comes from `TLA2TOOLS`, else a pinned download. Downloads are

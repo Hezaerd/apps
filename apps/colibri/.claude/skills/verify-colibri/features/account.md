@@ -44,7 +44,7 @@ Preconditions:
 ## Gotchas
 
 - `H login` sets the session cookie directly. It proves the session works, not that the sign-in UI works. Never report `account-passkey-login`, `account-join` or `account-recover` as verified because of it.
-- `account-passkey-login`, a successful `account-create` or `account-join`, and `account-recover` all call WebAuthn (`navigator.credentials`). In the preview on Windows, that opens a Windows Hello dialog on the user's desktop, which an agent cannot complete. Don't trigger it. Report these flows as unverified in the UI. `pnpm smoke` exercises the same server routes with a software passkey, but it is not UI proof.
+- `account-passkey-login`, a successful `account-create` or `account-join`, and `account-recover` all call WebAuthn (`navigator.credentials`). In the preview on Windows, that opens a Windows Hello dialog on the user's desktop, which an agent cannot complete. Don't trigger it. Report these flows as unverified in the UI. `bun run smoke` exercises the same server routes with a software passkey, but it is not UI proof.
 - A household holds six members at most. The seed has three, so joining is not blocked by size.
 - In the preview, a hidden T3 Code window produces no screenshot frames, and `preview_act` clicks can time out without landing. Show the window before driving; a DOM `click()` through `preview_evaluate` is weaker evidence than a tap, so say so if you fall back to it.
 - After `Se déconnecter`, that member's seeded cookie is dead for the rest of the run, and `H login <member>` returns `ok: false` for it. Start a new run if you need that member again.

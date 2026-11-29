@@ -1,0 +1,10 @@
+{
+  "name": "@hezaerd/workers-test",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lets bun test import Cloudflare Worker modules: cloudflare:workers and .sql migrations.",
+  "type": "module",
+  "exports": {
+    ".": "./preload.ts"
+  }
+}

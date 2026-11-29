@@ -2,7 +2,16 @@
   "name": "hezaerd-apps",
   "private": true,
   "scripts": {
-    "check": "pnpm -r --parallel run check",
-    "build": "pnpm -r run build"
-  }
+    "check": "bun run --filter '*' check",
+    "build": "bun run --filter '*' build"
+  },
+  "workspaces": [
+    "apps/cozycal",
+    "apps/colibri",
+    "packages/*"
+  ],
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ]
 }

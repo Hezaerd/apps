@@ -1,10 +1,9 @@
 {
-  "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "singleQuote": true,
   "printWidth": 100,
   "endOfLine": "lf",
   "ignorePatterns": [
-    "pnpm-lock.yaml",
+    "bun.lock",
     "src/app/routeTree.gen.ts",
     "migrations/*/meta/**",
     "migrations/notebook/migrations.js"

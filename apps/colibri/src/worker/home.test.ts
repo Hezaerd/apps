@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { createDecipheriv, createECDH, hkdfSync } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -43,39 +41,7 @@ const grocery = (v: Grocery) => ({ c: 'groceries', k: v.id, v });
 const digest = (body: string) => ({ title: '🛒 Liste de courses', body, url: '/courses' });
 
 async function loadHome(): Promise<typeof HomeClass> {
-  const hooks = registerHooks({
-    resolve(specifier, context, next) {
-      if (specifier === 'cloudflare:workers')
-        return {
-          url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
-          shortCircuit: true,
-        };
-      return next(specifier, context);
-    },
-    load(url, context, next) {
-      if (url.endsWith('/worker/home.ts'))
-        return {
-          format: 'module',
-          source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }),
-          shortCircuit: true,
-        };
-      if (url.endsWith('.sql'))
-        return {
-          format: 'module',
-          source: `export default ${JSON.stringify(readFileSync(new URL(url), 'utf8'))}`,
-          shortCircuit: true,
-        };
-      if (url.endsWith('/meta/_journal.json'))
-        return {
-          format: 'module',
-          source: `export default ${readFileSync(new URL(url), 'utf8')}`,
-          shortCircuit: true,
-        };
-      return next(url, context);
-    },
-  });
   const { Home } = await import('./home.ts');
-  hooks.deregister();
   return Home;
 }
 

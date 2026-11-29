@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { createECDH, hkdfSync, createDecipheriv } from 'node:crypto';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 
 import { COLLECTIONS, rowKey } from '../shared/records.ts';
@@ -877,39 +875,7 @@ test('get_changes scans excluded pages, finishes exactly 200, and resets a forgo
 });
 
 async function changeNotebook() {
-  const hooks = registerHooks({
-    resolve(specifier, context, next) {
-      if (specifier === 'cloudflare:workers')
-        return {
-          url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
-          shortCircuit: true,
-        };
-      return next(specifier, context);
-    },
-    load(url, context, next) {
-      if (url.endsWith('/worker/notebook.ts'))
-        return {
-          format: 'module',
-          source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }),
-          shortCircuit: true,
-        };
-      if (url.endsWith('.sql'))
-        return {
-          format: 'module',
-          source: `export default ${JSON.stringify(readFileSync(new URL(url), 'utf8'))}`,
-          shortCircuit: true,
-        };
-      if (url.endsWith('/meta/_journal.json'))
-        return {
-          format: 'module',
-          source: `export default ${readFileSync(new URL(url), 'utf8')}`,
-          shortCircuit: true,
-        };
-      return next(url, context);
-    },
-  });
   const { Notebook } = await import('./notebook.ts');
-  hooks.deregister();
   const db = new DatabaseSync(':memory:');
   let alarm: number | null = null;
   const pending: Promise<unknown>[] = [];
@@ -1026,7 +992,7 @@ test('the next alarm sends a message due now once with the agent name, and forge
     );
     const cek = hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16);
     const nonce = hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12);
-    const cipher = createDecipheriv('aes-128-gcm', cek, nonce);
+    const cipher = createDecipheriv('aes-128-gcm', Buffer.from(cek), Buffer.from(nonce));
     cipher.setAuthTag(encrypted.subarray(-16));
     const plain = Buffer.concat([
       cipher.update(encrypted.subarray(21 + encrypted[20]!, -16)),

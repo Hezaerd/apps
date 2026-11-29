@@ -11,7 +11,7 @@ const PUSH_HOSTS = [
 ];
 
 function knownHost(hostname: string): boolean {
-  // `pnpm seed` gives members devices on a host that resolves nowhere, so dev sends reach no one.
+  // `bun run seed` gives members devices on a host that resolves nowhere, so dev sends reach no one.
   if (import.meta.env.DEV) return true;
   return PUSH_HOSTS.some((host) =>
     host.startsWith('.') ? hostname.endsWith(host) : hostname === host,

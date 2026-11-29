@@ -1,8 +1,8 @@
 /**
  * End-to-end check of passkey accounts, households and sync against a running dev server.
  *
- * Every run starts its own households, so it needs no reset: start `pnpm dev` (or the
- * verify-colibri instance) and run `pnpm smoke [url]`.
+ * Every run starts its own households, so it needs no reset: start `bun dev` (or the
+ * verify-colibri instance) and run `bun run smoke [url]`.
  */
 import assert from 'node:assert/strict';
 

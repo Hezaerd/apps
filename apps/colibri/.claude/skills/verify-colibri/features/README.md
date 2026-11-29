@@ -8,7 +8,7 @@ This directory is the maintained source for verifying what a Colibri household m
 - You own a preview tab in the `incognito` profile, resized to 390x844, pointed at the run's port.
 - You signed in with `H login <member>` through `preview_evaluate` (`ok: true`), then reloaded with `preview_navigate`.
 - The seeded household is untouched unless the recipe's preconditions say otherwise. Today's `Vaisselle` belongs to Léo and is unticked. Only `Nourrir le chat` is done today.
-- Never drive an instance this run did not start, including the user's `pnpm dev` on `5173`.
+- Never drive an instance this run did not start, including the user's `bun dev` on `5173`.
 
 ## Driving conventions
 

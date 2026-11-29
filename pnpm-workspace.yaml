@@ -1,9 +1,0 @@
-packages:
-  - apps/cozycal
-  - apps/colibri
-  - packages/*
-
-# Approve build scripts needed by the generated Workers' dependencies.
-allowBuilds:
-  esbuild: true
-  workerd: true

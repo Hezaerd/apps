@@ -1,5 +1,5 @@
 /**
- * A scripted member for `pnpm smoke` and `pnpm seed`: a software passkey, a cookie jar, and the
+ * A scripted member for `bun run smoke` and `bun run seed`: a software passkey, a cookie jar, and the
  * sync socket, against the dev server named on the command line or http://localhost:5173.
  */
 import assert from 'node:assert/strict';

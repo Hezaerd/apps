@@ -17,7 +17,7 @@ Feature recipes live in [features/README.md](features/README.md). Read the index
 
 ## Launch
 
-1. Install dependencies once per checkout: `pnpm install --frozen-lockfile`.
+1. Install dependencies once per checkout: `bun install --frozen-lockfile`.
 2. Start a run: `H up` (default port `5190`; `H up --port 5191` for another). It:
    - creates `.cloudflare/verify/<run-id>/` with its own `.dev.vars` (fresh VAPID keys) and an empty `state/`,
    - applies `migrations/d1` with `cf d1 migrations apply ... --local --persist-to <run>/state`,
@@ -25,9 +25,9 @@ Feature recipes live in [features/README.md](features/README.md). Read the index
    - runs `scripts/seed.mts <url>` against that URL only, and records the three members' ids and session cookies in `<run>/run.json`.
 3. Ready is the line `ready http://localhost:5190 run=<id> pid=<pid>`. `up` prints it only after a seeded session resolves through D1 (`/api/auth/me` returns Léo's id) and `/api/push/key` returns this run's VAPID key. Any other ending is a failure, and the message names the log to read.
 
-Why not `pnpm dev`: `cf dev` uses the checkout's `.cloudflare/state` and `.dev.vars` and cannot take a port. The wrapper config loads `vite.config.ts` unchanged and swaps only the Cloudflare plugin for one with `persistState` and `envDir` in the run dir. It throws if it finds no Cloudflare plugin to swap, so it never silently falls back to shared state. The checkout's `.cloudflare/state` and `.dev.vars` are never read or written.
+Why not `bun dev`: `cf dev` uses the checkout's `.cloudflare/state` and `.dev.vars` and cannot take a port. The wrapper config loads `vite.config.ts` unchanged and swaps only the Cloudflare plugin for one with `persistState` and `envDir` in the run dir. It throws if it finds no Cloudflare plugin to swap, so it never silently falls back to shared state. The checkout's `.cloudflare/state` and `.dev.vars` are never read or written.
 
-Isolation: two runs can coexist on different ports in different checkouts. One checkout records one current run (`.cloudflare/verify/current.json`), so `H up` refuses while that run is alive. Never drive the user's own `pnpm dev` on `5173`.
+Isolation: two runs can coexist on different ports in different checkouts. One checkout records one current run (`.cloudflare/verify/current.json`), so `H up` refuses while that run is alive. Never drive the user's own `bun dev` on `5173`.
 
 ## Doctor
 
@@ -91,4 +91,4 @@ Old run dirs pile up under `.cloudflare/verify/`. Delete one only when the user 
 | `scripts/colibri-verify.mjs`    | `H up [--port N]`, `H doctor`, `H login <laura\|jules\|leo>`, `H rows [collection] [key] [--match text]`, `H keep <feature> <file> [name]`, `H log [lines]`, `H down` | Lifecycle, readiness, sign-in expression, server-side reads, evidence filing. The usage is also in the file header. |
 | `scripts/vite.verify.config.ts` | used by `H up` via `--config`, with `COLIBRI_VERIFY_RUN=<run dir>`                                                                                                    | Verification scaffolding: the project's Vite config with per-run Cloudflare state and `.dev.vars`.                  |
 
-Run them with `node`. They need Node 24 or later (`scripts/*.mts` relies on type stripping) and `pnpm install` done.
+Run them with `node`. They need Node 24 or later (`scripts/*.mts` relies on type stripping) and `bun install` done.
