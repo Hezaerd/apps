@@ -1,0 +1,46 @@
+---
+interface Props {
+  label: string;
+  description?: string;
+}
+
+const { label, description } = Astro.props;
+---
+
+<section class="landing-section not-content">
+  <header>
+    <h2>{label}</h2>
+    {description && <p>{description}</p>}
+  </header>
+  <div class="rows"><slot /></div>
+</section>
+
+<style>
+  .landing-section {
+    display: grid;
+    gap: 1.25rem;
+    padding-block: 3.5rem 0;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 2rem;
+  }
+  h2 {
+    font-size: var(--sl-text-xs);
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--sl-color-gray-4);
+  }
+  p {
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-4);
+  }
+  .rows {
+    border-top: 1px solid var(--sl-color-hairline-light);
+  }
+</style>

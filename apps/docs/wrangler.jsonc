@@ -1,0 +1,15 @@
+// A Worker with static assets only: the built site in dist/, served at apps.hezaerd.com.
+// This uses wrangler rather than cf, because cf's Astro support swaps in the server adapter,
+// which a fully static site doesn't need.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "apps-docs",
+  "compatibility_date": "2026-11-04",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+  },
+  "routes": [{ "pattern": "apps.hezaerd.com", "custom_domain": true }],
+  "observability": { "enabled": true },
+}

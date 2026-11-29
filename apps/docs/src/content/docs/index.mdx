@@ -1,0 +1,52 @@
+---
+title: Hezaerd Apps
+description: Guides for Aperture, Tide, Cozycal and Colibri, and for the repository they live in.
+template: splash
+hero:
+  title: Small apps, <span class="muted">clear docs.</span>
+  tagline: Fast Windows tools written in Rust and installable web apps on Cloudflare Workers, all built in one repository. Here is how to use them and how to work on them.
+  actions:
+    - text: Read the docs →
+      link: /repository/introduction/
+      variant: primary
+    - text: GitHub
+      link: https://github.com/Hezaerd/apps
+      variant: minimal
+---
+
+import Row from '../../components/Row.astro';
+import Section from '../../components/Section.astro';
+import aperture from '../../assets/apps/aperture.svg';
+import tide from '../../assets/apps/tide.svg';
+import cozycal from '../../assets/apps/cozycal.png';
+import colibri from '../../assets/apps/colibri.png';
+
+<Section
+  label="Apps"
+  description="Two tray tools for Windows, two web apps for phones and tablets."
+>
+  <Row title="Aperture" meta="Windows" icon={aperture} href="/aperture/introduction/">
+    Screenshots, annotations, GIF and MP4 recording, and text copying from the screen.
+  </Row>
+  <Row title="Tide" meta="Windows" icon={tide} href="/tide/introduction/">
+    A tray volume mixer with one slider per app.
+  </Row>
+  <Row title="Cozycal" meta="Web" icon={cozycal} href="/cozycal/introduction/">
+    A cozy, local-first study agenda that syncs across devices.
+  </Row>
+  <Row title="Colibri" meta="Web" icon={colibri} href="/colibri/introduction/">
+    A shared chore planner for the family.
+  </Row>
+</Section>
+
+<Section label="Repository" description="Rust and TypeScript side by side, in one place.">
+  <Row title="Layout" href="/repository/layout/">
+    Where apps, shared crates and shared packages go.
+  </Row>
+  <Row title="Build" href="/repository/build/">
+    Cargo for the Windows apps, Bun for the web apps.
+  </Row>
+  <Row title="Releases" href="/repository/releases/">
+    A tag per app, and deploys from main.
+  </Row>
+</Section>

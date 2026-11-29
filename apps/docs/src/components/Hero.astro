@@ -1,0 +1,54 @@
+---
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero ?? {};
+---
+
+<div class="hero">
+  <h1 id="_top" data-page-title set:html={title} />
+  {tagline && <p class="tagline" set:html={tagline} />}
+  {
+    actions.length > 0 && (
+      <div class="actions">
+        {actions.map(({ link, text, variant }) => (
+          <a class:list={['hz-link', { muted: variant !== 'primary' }]} href={link}>
+            {text}
+          </a>
+        ))}
+      </div>
+    )
+  }
+</div>
+
+<style>
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 1.75rem;
+    padding-block: clamp(3rem, 10vw, 8rem) 1.5rem;
+  }
+  h1 {
+    font-size: clamp(3.25rem, 1rem + 8vw, 7.5rem);
+    line-height: 0.88;
+    font-weight: 640;
+    font-stretch: 110%;
+    letter-spacing: -0.045em;
+    color: var(--sl-color-white);
+  }
+  h1 :global(.muted) {
+    display: block;
+    color: var(--sl-color-gray-4);
+  }
+  .tagline {
+    max-width: 34rem;
+    margin: 0;
+    font-size: var(--sl-text-lg);
+    line-height: 1.55;
+    color: var(--sl-color-gray-3);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.75rem;
+    font-size: var(--sl-text-base);
+  }
+</style>
