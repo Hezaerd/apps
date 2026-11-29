@@ -1,0 +1,103 @@
+---
+import type { ImageMetadata } from 'astro';
+
+interface Props {
+  title: string;
+  href: string;
+  meta?: string;
+  icon?: ImageMetadata;
+}
+
+const { title, href, meta, icon } = Astro.props;
+---
+
+<a class="row" href={href}>
+  {icon && <img src={icon.src} width="32" height="32" alt="" loading="lazy" />}
+  <span class="title">
+    {title}
+    {meta && <span class="meta">{meta}</span>}
+  </span>
+  <span class="body"><slot /></span>
+  <span class="arrow" aria-hidden="true">→</span>
+</a>
+
+<style>
+  .row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.35rem 1.25rem;
+    padding-block: 1.25rem;
+    border-bottom: 1px solid var(--sl-color-hairline-light);
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+  }
+  .row:not(:has(img)) {
+    grid-template-columns: 1fr auto;
+  }
+  img {
+    grid-row: span 2;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5rem;
+    filter: grayscale(1);
+    opacity: 0.75;
+    transition:
+      filter 400ms var(--hz-ease),
+      opacity 400ms var(--hz-ease);
+  }
+  .title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    font-size: var(--sl-text-lg);
+    font-weight: 600;
+    font-stretch: 105%;
+    letter-spacing: -0.02em;
+    color: var(--sl-color-white);
+  }
+  .meta {
+    font-size: var(--sl-text-xs);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--sl-color-gray-4);
+  }
+  .body {
+    grid-column: -3 / -2;
+    font-size: var(--sl-text-sm);
+  }
+  .arrow {
+    grid-row: 1 / span 2;
+    grid-column: -2;
+    color: var(--sl-color-gray-4);
+    transition:
+      transform 400ms var(--hz-ease),
+      color 200ms;
+  }
+  .row:hover img {
+    filter: none;
+    opacity: 1;
+  }
+  .row:hover .arrow {
+    color: var(--sl-color-white);
+    transform: translateX(4px);
+  }
+  @media (min-width: 50rem) {
+    .row {
+      grid-template-columns: auto 14rem 1fr auto;
+    }
+    .row:not(:has(img)) {
+      grid-template-columns: 14rem 1fr auto;
+    }
+    img {
+      grid-row: auto;
+    }
+    .body {
+      grid-column: auto;
+    }
+    .arrow {
+      grid-row: auto;
+      grid-column: auto;
+    }
+  }
+</style>

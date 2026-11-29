@@ -46,22 +46,20 @@ const tabs = sections(Astro.locals.starlightRoute.sidebar).map((section) => ({
     font-weight: 500;
     color: var(--sl-color-gray-3);
     text-decoration: none;
-    transition: color 0.15s ease;
+    transition: color 200ms;
   }
   a:hover {
     color: var(--sl-color-white);
   }
   a[aria-current] {
     color: var(--sl-color-white);
-    font-weight: 600;
   }
   a[aria-current]::after {
     content: '';
     position: absolute;
     inset-inline: 0;
     bottom: -1px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--hz-gradient);
+    height: 1px;
+    background: var(--sl-color-white);
   }
 </style>

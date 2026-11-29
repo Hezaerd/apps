@@ -1,35 +1,34 @@
 /*
- * The look: near-black or white surfaces, quiet grays, one warm accent and a gradient
- * for the few things that should catch the eye (the current tab, a hovered card).
+ * Monochrome, like hezaerd.com: true black, one off-white, a few greys and hairlines. The only
+ * colour on the page is in the app icons, and only on hover.
  */
 
 /* Dark, the default. */
 :root {
-  --sl-font: 'Inter Variable', system-ui, sans-serif;
+  --sl-font: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
 
-  --sl-color-accent-low: #3a1d22;
-  --sl-color-accent: #d76d77;
-  --sl-color-accent-high: #f2c3c7;
-  --sl-color-white: #ffffff;
-  --sl-color-gray-1: #ededed;
-  --sl-color-gray-2: #c4c4c4;
-  --sl-color-gray-3: #8f8f8f;
-  --sl-color-gray-4: #5c5c5c;
-  --sl-color-gray-5: #2e2e2e;
-  --sl-color-gray-6: #1a1a1a;
-  --sl-color-black: #0d0d0d;
+  --sl-color-accent-low: #1a1a1a;
+  --sl-color-accent: #ececec;
+  --sl-color-accent-high: #ffffff;
+  --sl-color-white: #ececec;
+  --sl-color-gray-1: #dcdcdc;
+  --sl-color-gray-2: #b4b4b4;
+  --sl-color-gray-3: #9a9a9a;
+  --sl-color-gray-4: #7a7a7a;
+  --sl-color-gray-5: #2a2a2a;
+  --sl-color-gray-6: #141414;
+  --sl-color-black: #000000;
+  --sl-color-text-accent: #ececec;
+  --sl-color-text-invert: #000000;
 
-  --sl-color-bg-nav: color-mix(in srgb, var(--sl-color-black) 85%, transparent);
+  --sl-color-bg-nav: color-mix(in srgb, #000 80%, transparent);
   --sl-color-bg-sidebar: transparent;
-  --sl-color-hairline-light: #262626;
-  --sl-color-hairline: #1f1f1f;
-  --sl-color-hairline-shade: #1f1f1f;
+  --sl-color-hairline-light: #242424;
+  --sl-color-hairline: #1c1c1c;
+  --sl-color-hairline-shade: #1c1c1c;
 
-  --hz-gradient: linear-gradient(35deg, #3a1c71 -10%, #d76d77 60%, #ffca7b 130%);
-  --hz-pill: #1c1c1c;
-  --hz-card: #121212;
-  --hz-glow-a: rgb(215 109 119 / 0.16);
-  --hz-glow-b: rgb(58 28 113 / 0.35);
+  --hz-pill: #121212;
+  --hz-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --hz-tabs-height: 3rem;
 
   --sl-sidebar-width: 19rem;
@@ -37,28 +36,38 @@
 }
 
 :root[data-theme='light'] {
-  --sl-color-accent-low: #f9e3e5;
-  --sl-color-accent: #c0525d;
-  --sl-color-accent-high: #6e2129;
+  --sl-color-accent-low: #f0f0f0;
+  --sl-color-accent: #111111;
+  --sl-color-accent-high: #000000;
   --sl-color-white: #111111;
   --sl-color-gray-1: #1f1f1f;
   --sl-color-gray-2: #3d3d3d;
-  --sl-color-gray-3: #6b6b6b;
-  --sl-color-gray-4: #a3a3a3;
+  --sl-color-gray-3: #636363;
+  --sl-color-gray-4: #8a8a8a;
   --sl-color-gray-5: #dedede;
   --sl-color-gray-6: #f3f3f3;
   --sl-color-gray-7: #f8f8f8;
   --sl-color-black: #ffffff;
+  --sl-color-text-accent: #111111;
+  --sl-color-text-invert: #ffffff;
 
-  --sl-color-bg-nav: color-mix(in srgb, #ffffff 85%, transparent);
-  --sl-color-hairline-light: #e6e6e6;
+  --sl-color-bg-nav: color-mix(in srgb, #fff 80%, transparent);
+  --sl-color-hairline-light: #e4e4e4;
   --sl-color-hairline: #ececec;
   --sl-color-hairline-shade: #ececec;
 
-  --hz-pill: #f1f1f1;
-  --hz-card: #fbfbfb;
-  --hz-glow-a: rgb(215 109 119 / 0.14);
-  --hz-glow-b: rgb(255 202 123 / 0.22);
+  --hz-pill: #f3f3f3;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--sl-color-white);
+  color: var(--sl-color-black);
 }
 
 /* Two header rows on desktop doc pages: the site bar and the section tabs. */
@@ -75,33 +84,43 @@
   backdrop-filter: blur(12px);
 }
 
-/* A soft glow behind the top of every page. */
-body {
-  background:
-    radial-gradient(60rem 28rem at 15% -8rem, var(--hz-glow-b), transparent 70%),
-    radial-gradient(50rem 24rem at 85% -6rem, var(--hz-glow-a), transparent 70%),
-    var(--sl-color-black);
-  background-repeat: no-repeat;
+/* Site title: a fixed-size mark and a wide wordmark, whatever the header height. */
+.site-title {
+  gap: 0.6rem;
+  font-size: var(--sl-text-base);
+  font-weight: 620;
+  font-stretch: 110%;
+  letter-spacing: -0.02em;
+  color: var(--sl-color-white) !important;
+}
+.site-title img {
+  height: 1.75rem !important;
+  width: auto;
+}
+:root[data-theme='light'] .site-title img {
+  filter: invert(1);
 }
 
 /* Sidebar sits on the page instead of its own panel. */
 @media (min-width: 50rem) {
-  .sidebar-pane {
-    border-inline-end-color: var(--sl-color-hairline) !important;
-  }
   .sidebar-content {
     padding-top: 2rem !important;
   }
+}
+
+/* No rule between the title block and the body. */
+.content-panel + .content-panel {
+  border-top: 0 !important;
 }
 
 /* Table of contents: a quiet rail with the current heading marked. */
 starlight-toc nav h2,
 mobile-starlight-toc nav h2 {
   font-size: var(--sl-text-2xs);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--sl-color-gray-3);
+  color: var(--sl-color-gray-4);
 }
 starlight-toc ul ul {
   border-inline-start: 1px solid var(--sl-color-hairline-light);
@@ -109,7 +128,8 @@ starlight-toc ul ul {
 starlight-toc a {
   margin-inline-start: -1px;
   border-inline-start: 1px solid transparent;
-  color: var(--sl-color-gray-3) !important;
+  color: var(--sl-color-gray-4) !important;
+  transition: color 200ms;
 }
 starlight-toc a:hover {
   color: var(--sl-color-white) !important;
@@ -117,30 +137,33 @@ starlight-toc a:hover {
 starlight-toc a[aria-current='true'] {
   border-inline-start-color: var(--sl-color-white);
   color: var(--sl-color-white) !important;
-  font-weight: 500;
 }
 .right-sidebar {
   border-inline-start-color: transparent !important;
 }
 
 /* Content. */
-.sl-markdown-content h2,
-.sl-markdown-content h3 {
-  letter-spacing: -0.02em;
-}
-.sl-markdown-content :is(h2, h3) {
+.sl-markdown-content :is(h2, h3, h4) {
   font-weight: 600;
+  font-stretch: 105%;
+  letter-spacing: -0.025em;
 }
 .sl-markdown-content a:not(:where(.not-content *)) {
   color: var(--sl-color-white);
-  text-decoration-color: var(--sl-color-accent);
-  text-underline-offset: 0.2em;
+  text-decoration-color: var(--sl-color-gray-4);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 200ms;
+}
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  text-decoration-color: currentColor;
 }
 .sl-markdown-content :not(pre) > code {
   padding: 0.15em 0.4em;
   border: 1px solid var(--sl-color-hairline-light);
   border-radius: 0.35rem;
   background: var(--hz-pill);
+  color: var(--sl-color-gray-1);
 }
 .sl-markdown-content table {
   font-size: var(--sl-text-sm);
@@ -149,73 +172,71 @@ starlight-toc a[aria-current='true'] {
   border-bottom-color: var(--sl-color-hairline-light);
 }
 
-/* Starlight's cards, in the same style as the landing cards. */
-.card,
-.sl-link-card {
-  border-radius: 1rem !important;
-  border-color: var(--sl-color-hairline-light) !important;
-  background: var(--hz-card) !important;
-  box-shadow: none !important;
-}
-.sl-link-card:hover {
-  border-color: var(--sl-color-accent) !important;
+/* Asides: no colour, just a hairline box. */
+.starlight-aside {
+  --sl-color-asides-text-accent: var(--sl-color-white);
+  --sl-color-asides-border: var(--sl-color-hairline-light);
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 0.75rem;
+  background: var(--hz-pill);
 }
 
-/* Buttons. */
+/* Cards and pagination: hairline boxes that brighten on hover. */
+.card,
+.sl-link-card,
+.pagination-links a {
+  border-radius: 0.75rem !important;
+  border-color: var(--sl-color-hairline-light) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transition: border-color 200ms;
+}
+.sl-link-card:hover,
+.pagination-links a:hover {
+  border-color: var(--sl-color-gray-4) !important;
+}
+
+/* Buttons: one solid pill, the rest plain text. */
 .sl-link-button {
   border-radius: 999px !important;
   font-weight: 500;
 }
 .sl-link-button.primary {
-  border: 0 !important;
-  background: var(--hz-gradient) !important;
-  color: #fff !important;
+  border-color: var(--sl-color-white) !important;
+  background: var(--sl-color-white) !important;
+  color: var(--sl-color-black) !important;
 }
 
 /* Search box, shaped like a pill. */
 site-search button[data-open-modal] {
   border-radius: 999px;
-  background: var(--hz-pill);
+  background: transparent;
   border-color: var(--sl-color-hairline-light);
 }
 @media (min-width: 50rem) {
   site-search button[data-open-modal] {
-    min-width: 16rem;
+    min-width: 15rem;
   }
 }
 
-/* Pagination. */
-.pagination-links a {
-  border-radius: 1rem !important;
-  border-color: var(--sl-color-hairline-light) !important;
-  box-shadow: none !important;
+/* A link whose underline draws in on hover, as on hezaerd.com. */
+.hz-link {
+  padding-bottom: 2px;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0% 1px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  color: var(--sl-color-white);
+  text-decoration: none;
+  transition:
+    background-size 400ms var(--hz-ease),
+    color 200ms;
 }
-.pagination-links a:hover {
-  border-color: var(--sl-color-accent) !important;
+.hz-link.muted {
+  color: var(--sl-color-gray-3);
 }
-
-/* Site title: a fixed-size mark, whatever the header height. */
-.site-title {
-  gap: 0.65rem;
-  font-size: var(--sl-text-lg);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--sl-color-white) !important;
-}
-.site-title img {
-  height: 2rem !important;
-  width: auto;
-}
-
-/* No rule between the title block and the body. */
-.content-panel + .content-panel {
-  border-top: 0 !important;
-}
-
-/* Asides, softer. */
-.starlight-aside {
-  border-radius: 0.75rem;
-  border-inline-start-width: 1px;
-  border-width: 1px;
-  border-style: solid;
+.hz-link:hover,
+.hz-link:focus-visible {
+  background-size: 100% 1px;
+  color: var(--sl-color-white);
 }
