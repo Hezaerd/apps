@@ -1,0 +1,28 @@
+ls -la /var/log | grep -v "debug" | tail -n 20
+tar -x -z -f backup.tar.gz -C /opt/data && echo "done"
+if (a < b) { swap(&a, &b); } else { return -1; }
+{ "id": 7, "tags": [ "a", "b" ], "ok": false }
+kubectl get pods -n prod -o wide | sort -k 3 -r
+x = y ? z : w; // pick one
+robocopy C:\src D:\bak /E /Z /R:2 /W:5 > NUL
+let v = m [ i ] [ j ] * 2 - k ;
+npm run build -- --mode production > build.log 2>&1
+ls -la /var/log | grep -v "debug" | tail -n 20
+tar -x -z -f backup.tar.gz -C /opt/data && echo "done"
+if (a < b) { swap(&a, &b); } else { return -1; }
+{ "id": 7, "tags": [ "a", "b" ], "ok": false }
+kubectl get pods -n prod -o wide | sort -k 3 -r
+x = y ? z : w; // pick one
+robocopy C:\src D:\bak /E /Z /R:2 /W:5 > NUL
+let v = m [ i ] [ j ] * 2 - k ;
+npm run build -- --mode production > build.log 2>&1
+ls -la /var/log | grep -v "debug" | tail -n 20
+tar -x -z -f backup.tar.gz -C /opt/data && echo "done"
+if (a < b) { swap(&a, &b); } else { return -1; }
+{ "id": 7, "tags": [ "a", "b" ], "ok": false }
+kubectl get pods -n prod -o wide | sort -k 3 -r
+x = y ? z : w; // pick one
+robocopy C:\src D:\bak /E /Z /R:2 /W:5 > NUL
+let v = m [ i ] [ j ] * 2 - k ;
+npm run build -- --mode production > build.log 2>&1
+ls -la /var/log | grep -v "debug" | tail -n 20

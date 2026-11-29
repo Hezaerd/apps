@@ -1,0 +1,16 @@
+Name Size Modified Kind
+report-final.pdf 2.4 MB 2026-11-03 09:14 PDF document
+notes.txt 812 B 2026-10-28 17:40 Text file
+build.log 48 KB 2026-11-27 23:02 Log file
+a.rs 3 KB 2026-11-12 08:55 Rust source
+photo_0042.jpg 5.1 MB 2026-09-01 12:30 JPEG image
+x 0 B 2026-01-01 00:00 -
+OK Cancel Apply Help + Save as...
+Name Size Modified Kind
+report-final.pdf 2.4 MB 2026-11-03 09:14 PDF document
+notes.txt 812 B 2026-10-28 17:40 Text file
+build.log 48 KB 2026-11-27 23:02 Log file
+a.rs 3 KB 2026-11-12 08:55 Rust source
+photo_0042.jpg 5.1 MB 2026-09-01 12:30 JPEG image
+x 0 B 2026-01-01 00:00 -
+OK Cancel Apply Help + Save as...
