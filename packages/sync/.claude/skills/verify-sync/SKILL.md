@@ -42,10 +42,10 @@ Each operator in `Sync.tla` has a `code:` comment that names what it stands for.
 
 Not covered, so a change only there does not need the check: `metaStore.ts` (persistence), `status.ts`, the engine's `socketUrl`, `currentUser` and `database` options, `disconnect` and `live`, push notifications and alarms, auth. Refusals (`refusalOf`, Colibri's `rowPolicy.ts`) are not modeled, but `clean` (Colibri's `cleaned()`) is, through the assumption below. The `onStore` and `afterCommit` hooks are not modeled either; the model is sound for them only while they keep the rules in "Assumptions" below.
 
-**Sync commit: `cf84df8`.** At that commit the model was confirmed to describe the code above. Colibri's own commits after it changed `src/worker/home.ts`, `src/shared/records.ts` (the chore schema), `src/worker/homeSchema.ts` and `src/app/data/household.ts` without a recorded check against the model: replay them against it before moving this commit. The move of the engine and server into this package was checked line by line and changes no operator. To see what changed since, run from the root of the apps repository:
+**Sync commit: `4d5caa1`.** At that commit the model was confirmed to describe the code above. Colibri's own commits after it changed `src/worker/home.ts`, `src/shared/records.ts` (the chore schema), `src/worker/homeSchema.ts` and `src/app/data/household.ts` without a recorded check against the model: replay them against it before moving this commit. The move of the engine and server into this package was checked line by line and changes no operator. To see what changed since, run from the root of the apps repository:
 
 ```sh
-git diff -M cf84df8 -- packages/sync apps/colibri/src/app/sync apps/colibri/src/shared/protocol.ts apps/colibri/verification apps/colibri/src/app/account/session.ts apps/colibri/src/worker/rowPolicy.ts apps/colibri/src/shared/records.ts apps/colibri/src/worker/home.ts apps/colibri/src/worker/homeSchema.ts apps/colibri/src/app/data/household.ts apps/colibri/src/app/data/groceries.ts
+git diff -M 4d5caa1 -- packages/sync apps/colibri/src/app/sync apps/colibri/src/shared/protocol.ts apps/colibri/verification apps/colibri/src/app/account/session.ts apps/colibri/src/worker/rowPolicy.ts apps/colibri/src/shared/records.ts apps/colibri/src/worker/home.ts apps/colibri/src/worker/homeSchema.ts apps/colibri/src/app/data/household.ts apps/colibri/src/app/data/groceries.ts
 ```
 
 ## Run it
@@ -94,7 +94,7 @@ Replay the trace against the code, one step for each action. Point at the line o
 
 ## Fixed: an edit back to the server's contents keeps its time
 
-Before `cf84df8`, sync compared contents, not edits. An edit back to the contents the server already held got no time of its own, and was never sent. TLC's shortest trace: Alice renames a chore A, then B, then back to A, and Alice's connection drops before B's ack arrives. The server still stores B, and every device, theirs too, ends on B. With two members, an older edit that reached the server later beat such an edit. Moving a grocery to the cart and back is the same pattern.
+Before `4d5caa1`, sync compared contents, not edits. An edit back to the contents the server already held got no time of its own, and was never sent. TLC's shortest trace: Alice renames a chore A, then B, then back to A, and Alice's connection drops before B's ack arrives. The server still stores B, and every device, theirs too, ends on B. With two members, an older edit that reached the server later beat such an edit. Moving a grocery to the cart and back is the same pattern.
 
 The fix gives `RowMeta` a `serverAt`, the time of the version the server holds. A row is dirty when its contents differ from the server's or its time is newer (`isDirty`). `onLocalChanges` stamps every change, and recognizes the echo of `applyRemote`'s own write by the `applying` marker, not by its hash. `mergeRemote` keeps a newer unsent edit even when its contents match. The ack records the hash and the time it sent. Meta saved before `serverAt` existed reads it as `updatedAt`, which keeps the old behaviour for those rows until they change.
 
