@@ -3621,6 +3621,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tide"
+version = "0.2.0"
+dependencies = [
+ "image",
+ "rune",
+ "rune-kit",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "winresource",
+ "winshell",
+]
+
+[[package]]
 name = "tiff"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4614,13 +4627,13 @@ version = "0.1.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
 dependencies = [
+ "toml",
  "version_check",
 ]
 
 [[package]]
 name = "winshell"
 version = "0.1.0"
-source = "git+https://github.com/Hezaerd/winshell?rev=7e065cfbe83e9fddfcf8bab651fbd58b96ef0de9#7e065cfbe83e9fddfcf8bab651fbd58b96ef0de9"
 dependencies = [
  "windows-registry",
  "windows-sys 0.61.2",

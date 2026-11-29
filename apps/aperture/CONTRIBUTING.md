@@ -6,7 +6,7 @@ Everyone taking part must follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Report a bug
 
-Search the [open issues](https://github.com/Hezaerd/aperture/issues) first. If nobody has reported it, open a new issue with:
+Search the [open issues](https://github.com/Hezaerd/apps/issues?q=is%3Aissue+label%3Aaperture) first. If nobody has reported it, open a new issue with:
 
 - Your Aperture version and whether you use the Store or the portable build.
 - Your Windows version and your display setup, such as monitor count, scaling, and HDR.
@@ -34,21 +34,21 @@ By contributing, you agree that your work is released under the [MIT License](LI
 
 ## Build Aperture
 
-Aperture builds on Windows only. You need the MSVC Rust toolchain. `rust-toolchain.toml` pins the version, and `rustup` installs it on the first build. The text recognition models are not in the repository. `scripts/fetch-models.ps1` downloads them into `models/` and checks their hashes. The build fails without them.
+Aperture builds on Windows only. You need the MSVC Rust toolchain. `rust-toolchain.toml` at the root of the repository pins the version, and `rustup` installs it on the first build. The text recognition models are not in the repository. `scripts/fetch-models.ps1` downloads them into `models/` and checks their hashes. The build fails without them. Run the commands in this guide from `apps/aperture`.
 
 ```powershell
 .\scripts\fetch-models.ps1
-cargo build --release
+cargo build --release -p aperture
 ```
 
-The release binary is `target/release/aperture.exe`.
+The release binary is `target/release/aperture.exe` at the root of the repository.
 
 ## Run the checks
 
 ```powershell
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo fmt --check -p aperture
+cargo clippy -p aperture --all-targets -- -D warnings
+cargo test -p aperture
 ```
 
 ### Check it on the desktop
@@ -66,23 +66,23 @@ The script moves your mouse and replaces your clipboard while it runs.
 A build with the `tooling` feature renders the picker scenes to PNG files:
 
 ```powershell
-cargo build --release --features tooling
-target/release/aperture.exe --scene selected --snap target/selected.png
+cargo build --release -p aperture --features tooling
+..\..\target\release\aperture.exe --scene selected --snap ..\..\target\selected.png
 ```
 
 The scenes are `picking`, `selected`, `selected-bottom`, `annotated`, `recording`, `recorded`, `text`, `text-reading`, and `text-copied`. The `selected-bottom` scene shows the toolbar above the selection. The `annotated` scene shows all four marks with Pen active. The `recording` scene shows the border and controls, and `recorded` shows the **Copied** pill. The `text` scene shows the Text mode toolbar. The `text-reading` and `text-copied` scenes show the **Reading text** and **Copied 3 lines** pills.
 
 ## Build the MSIX package
 
-Install the Windows SDK with the packaging tools and use the x64 MSVC Rust toolchain. Run these commands from the repository root.
+Install the Windows SDK with the packaging tools and use the x64 MSVC Rust toolchain. Run these commands from `apps/aperture`.
 
 ```powershell
 .\scripts\fetch-models.ps1
-cargo build --release
+cargo build --release -p aperture
 .\scripts\package-msix.ps1
 ```
 
-The MSIX is `dist/aperture-<version>-x64.msix`.
+The MSIX is `apps/aperture/dist/aperture-<version>-x64.msix`.
 
 To test the package locally, enable Windows Developer Mode. Local registration requires the x64 `Microsoft.VCLibs.140.00.UWPDesktop` framework, version `14.0.27323.0` or later. The Store installs that dependency for Store users.
 
@@ -99,13 +99,13 @@ To regenerate the package logos with resvg, run `uv run scripts/generate-msix-lo
 
 This section is for maintainers.
 
-Bump `version` in `Cargo.toml`. Use a numeric `x.y.z` version with a nonzero major version. Run `cargo build --release` to update `Cargo.lock`, then commit both files. Replace `<version>` with the new version and push the tag.
+Bump `version` in `apps/aperture/Cargo.toml`. Use a numeric `x.y.z` version with a nonzero major version. Run `cargo build --release` to update `Cargo.lock`, then commit both files (`Cargo.lock` is at the repository root). Replace `<version>` with the new version and push the tag.
 
 ```powershell
-git tag v<version>
-git push origin v<version>
+git tag aperture-v<version>
+git push origin aperture-v<version>
 ```
 
 GitHub Actions publishes the portable exe and an unsigned `aperture-<version>-x64.msix` to the release. The Microsoft Store signs the package.
 
-The `store` job submits each tagged build to the Microsoft Store for certification. It runs when the repository variable `STORE_PUBLISH` is `true` and needs the secrets `PARTNER_CENTER_TENANT_ID`, `PARTNER_CENTER_SELLER_ID`, `PARTNER_CENTER_CLIENT_ID`, and `PARTNER_CENTER_CLIENT_SECRET`. They come from a Microsoft Entra application that has the Manager role in Partner Center.
+The `store` job in `.github/workflows/aperture-release.yml` submits each tagged build to the Microsoft Store for certification. It runs when the repository variable `STORE_PUBLISH` is `true` and needs the secrets `PARTNER_CENTER_TENANT_ID`, `PARTNER_CENTER_SELLER_ID`, `PARTNER_CENTER_CLIENT_ID`, and `PARTNER_CENTER_CLIENT_SECRET`. They come from a Microsoft Entra application that has the Manager role in Partner Center.

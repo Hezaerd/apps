@@ -24,7 +24,7 @@ Aperture runs in the system tray. Press `Print Screen` or `Ctrl+Shift+S` and eve
 
 Get **Aperture Screenshot** from the [Microsoft Store](https://apps.microsoft.com/detail/9PGSC4JFQMQS). It requires Windows 11 version 24H2 or later on x64.
 
-For a portable build, download `aperture-<version>.exe` from the [Releases page](https://github.com/Hezaerd/aperture/releases).
+For a portable build, download `aperture-<version>.exe` from the [Releases page](https://github.com/Hezaerd/apps/releases?q=aperture&expanded=true).
 
 See the [usage guide](docs/usage.md) for every shortcut, setting, and file location.
 

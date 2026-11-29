@@ -3,7 +3,7 @@ AppId={{EC1761A5-E5FA-4E24-9216-E147D070C7D3}
 AppName=Tide
 AppVersion={#Version}
 AppPublisher=Hezaerd
-AppPublisherURL=https://github.com/Hezaerd/tide
+AppPublisherURL=https://github.com/Hezaerd/apps/tree/main/apps/tide
 DefaultDirName={autopf}\Tide
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -16,7 +16,7 @@ OutputDir=..\dist
 OutputBaseFilename=Tide-{#Version}-setup
 
 [Files]
-Source: "..\target\release\tide.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\..\target\release\tide.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Tide"; Filename: "{app}\tide.exe"

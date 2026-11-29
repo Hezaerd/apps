@@ -1,0 +1,55 @@
+name: Aperture
+
+on:
+  pull_request:
+    paths: &paths
+      - 'apps/aperture/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/aperture*.yml'
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/aperture
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aperture
+      - run: ./scripts/fetch-models.ps1
+      - run: cargo fmt --check -p aperture
+      - run: cargo clippy -p aperture --all-targets -- -D warnings
+      - run: cargo test -p aperture
+      - run: cargo build --release --locked -p aperture
+      - name: Package Aperture
+        run: |
+          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = ($metadata.packages | Where-Object name -eq 'aperture').version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "aperture-v$version") {
+            throw "Tag '$env:GITHUB_REF_NAME' must match apps/aperture/Cargo.toml version aperture-v$version."
+          }
+
+          ./scripts/package-msix.ps1
+          Copy-Item -LiteralPath (Join-Path $metadata.target_directory 'release/aperture.exe') -Destination "dist/aperture-$version.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aperture-windows
+          path: |
+            apps/aperture/dist/*.exe
+            apps/aperture/dist/*.msix
+          if-no-files-found: error

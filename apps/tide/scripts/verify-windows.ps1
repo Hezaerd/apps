@@ -1,6 +1,6 @@
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '../target/release/tide.exe'),
-    [string]$Out = (Join-Path $PSScriptRoot '../target/verify')
+    [string]$Exe = (Join-Path $PSScriptRoot '../../../target/release/tide.exe'),
+    [string]$Out = (Join-Path $PSScriptRoot '../../../target/verify')
 )
 
 $ErrorActionPreference = 'Stop'

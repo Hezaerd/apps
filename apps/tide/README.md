@@ -14,7 +14,7 @@ Tide is a small volume mixer for Windows. Click its tray icon to set the volume 
 
 ## Install
 
-Download `Tide-<version>-setup.exe` from the [latest release](https://github.com/Hezaerd/tide/releases/latest). The installer sets up Tide for your Windows account without administrator rights. You can also run `Tide-<version>-portable.exe` directly.
+Download `Tide-<version>-setup.exe` from the [Releases page](https://github.com/Hezaerd/apps/releases?q=tide&expanded=true). The installer sets up Tide for your Windows account without administrator rights. You can also run `Tide-<version>-portable.exe` directly.
 
 Windows SmartScreen may warn because the builds are unsigned. Choose **More info > Run anyway** to continue.
 
@@ -25,10 +25,10 @@ Windows 11 hides new tray icons. To keep Tide on the taskbar, open **Settings > 
 Tide needs Windows 10 or 11 and a stable Rust toolchain.
 
 ```sh
-cargo build --release
+cargo build --release -p tide
 ```
 
-The executable is `target/release/tide.exe`.
+The executable is `target/release/tide.exe` at the root of the [apps](https://github.com/Hezaerd/apps) repository.
 
 ## License
 

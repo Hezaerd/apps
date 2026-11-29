@@ -2,8 +2,16 @@
 
 `winshell` is a Windows-only Rust crate for start-at-sign-in settings and taskbar icon selection. It reads the taskbar theme and DPI and respects changes to startup settings made in Task Manager. It depends on no UI toolkit.
 
+Apps in this repository depend on it through the workspace:
+
 ```toml
-winshell = { git = "https://github.com/Hezaerd/winshell", rev = "b3dbed442f99b918887c2967effacd9c9b688b64" }
+winshell = { workspace = true }
+```
+
+From outside the repository:
+
+```toml
+winshell = { git = "https://github.com/Hezaerd/apps", rev = "<commit>" }
 ```
 
 ## Autostart

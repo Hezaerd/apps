@@ -1,0 +1,29 @@
+name: winshell
+
+on:
+  pull_request:
+    paths: &paths
+      - 'crates/winshell/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/winshell.yml'
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: winshell
+      - run: cargo fmt --check -p winshell
+      - run: cargo clippy -p winshell --all-targets -- -D warnings
+      - run: cargo test -p winshell

@@ -1,67 +1,41 @@
-name: Release
+name: Aperture Release
 
 on:
-  pull_request:
   push:
-    branches:
-      - main
-    tags:
-      - 'v*'
+    tags: ['aperture-v*']
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install --no-self-update
-      - uses: Swatinem/rust-cache@v2
-      - run: ./scripts/fetch-models.ps1
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo build --release
-      - name: Package Aperture
-        run: |
-          $metadata = cargo metadata --no-deps --format-version 1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = ($metadata | ConvertFrom-Json).packages[0].version
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
-            throw "Tag '$env:GITHUB_REF_NAME' must match Cargo.toml version v$version."
-          }
-
-          ./scripts/package-msix.ps1
-          Copy-Item -LiteralPath 'target/release/aperture.exe' -Destination "dist/aperture-$version.exe"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aperture-windows
-          path: |
-            dist/*.exe
-            dist/*.msix
-          if-no-files-found: error
+    uses: ./.github/workflows/aperture.yml
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: aperture-windows
           path: dist/
       - name: Publish release
         env:
-          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        run: |
+          version="${GITHUB_REF_NAME#aperture-v}"
+          previous=$(git tag --list 'aperture-v*' --sort=-v:refname | grep -vx "$GITHUB_REF_NAME" | head -n1)
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Aperture $version" \
+            --generate-notes ${previous:+--notes-start-tag "$previous"}
 
   store:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && vars.STORE_PUBLISH == 'true'
+    if: vars.STORE_PUBLISH == 'true'
     runs-on: windows-latest
     environment: microsoft-store
     env:

@@ -1,5 +1,5 @@
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '../target/release/aperture.exe'),
+    [string]$Exe = (Join-Path $PSScriptRoot '../../../target/release/aperture.exe'),
     [switch]$KeepPng
 )
 
