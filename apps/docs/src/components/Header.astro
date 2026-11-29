@@ -13,7 +13,7 @@ const links = [
 ];
 ---
 
-<div class:list={['header-stack', { 'with-tabs': hasSidebar }]}>
+<div class="header-stack">
   <div class="top-row">
     <div class="title-wrapper sl-flex"><SiteTitle /></div>
     <span class="divider sl-hidden md:sl-flex" aria-hidden="true"></span>
@@ -54,18 +54,12 @@ const links = [
     display: grid;
     grid-template-columns: auto auto auto minmax(0, 1fr) auto;
     align-items: center;
-    height: 100%;
-    min-height: 0;
+    flex: none;
+    height: var(--hz-bar-height);
   }
   /* One row: the search box comes last in the source but sits in column 4. */
   .top-row > * {
     grid-row: 1;
-  }
-  @media (min-width: 50rem) {
-    .with-tabs .top-row {
-      flex: none;
-      height: calc(var(--sl-nav-height) - var(--hz-tabs-height));
-    }
   }
   .title-wrapper {
     grid-column: 1;
@@ -113,7 +107,8 @@ const links = [
     align-items: center;
   }
   .tab-row {
-    height: var(--hz-tabs-height);
+    flex: 1;
+    min-height: 0;
     margin-inline: calc(-1 * var(--sl-nav-pad-x));
     padding-inline: var(--sl-nav-pad-x);
     border-top: 1px solid var(--sl-color-hairline-shade);

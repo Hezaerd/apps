@@ -30,6 +30,8 @@
   --hz-pill: #121212;
   --hz-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --hz-tabs-height: 3rem;
+  /* The site bar's row: Starlight's nav height before the tab row is added. */
+  --hz-bar-height: 3.5rem;
 
   --sl-sidebar-width: 19rem;
   --sl-content-width: 48rem;
@@ -72,11 +74,26 @@ html {
 
 /* Two header rows on desktop doc pages: the site bar and the section tabs. */
 @media (min-width: 50rem) {
+  :root {
+    --hz-bar-height: 4rem;
+  }
   :root[data-has-sidebar] {
     --sl-nav-height: calc(4rem + var(--hz-tabs-height));
   }
-  :root[data-has-sidebar] .page > .header {
-    padding-block: 0;
+}
+
+/*
+ * The site bar sits at the same pixels on every page, with or without the tab row and the mobile
+ * menu button, so nothing in it moves when you change pages.
+ */
+.page > .header {
+  padding-block: 0;
+}
+@media (max-width: 49.99rem) {
+  .page > .header {
+    padding-inline-end: calc(
+      var(--sl-nav-gap) + var(--sl-nav-pad-x) + var(--sl-menu-button-size)
+    ) !important;
   }
 }
 
@@ -239,14 +256,4 @@ site-search button[data-open-modal] {
 .hz-link:focus-visible {
   background-size: 100% 1px;
   color: var(--sl-color-white);
-}
-
-/* Cross-fade between pages instead of a blank flash, where the browser supports it. */
-@view-transition {
-  navigation: auto;
-}
-@media (prefers-reduced-motion: reduce) {
-  @view-transition {
-    navigation: none;
-  }
 }
