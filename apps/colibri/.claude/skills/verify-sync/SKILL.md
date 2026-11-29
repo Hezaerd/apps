@@ -14,33 +14,34 @@ Colibri promises two things about sync. A change that breaks either one goes unn
 
 ## Does my change touch it?
 
-The model covers this code. If your diff touches any of it, the check applies. It also applies if your diff changes what these functions read or write, even from elsewhere: the `rows` table, the `SocketState` attachment, `RowMeta`, the sync cursor, or the record schemas in `src/shared/records.ts` and the write helpers in `src/app/data/household.ts` and `src/app/data/groceries.ts` (see "The server stores what was sent" below).
+The model covers this code. The engine lives in `packages/sync` at the root of the apps repository; the other paths are in `apps/colibri`. If your diff touches any of it, the check applies. It also applies if your diff changes what these functions read or write, even from elsewhere: the `rows` table, the `SocketState` attachment, `RowMeta`, the sync cursor, or the record schemas in `src/shared/records.ts` and the write helpers in `src/app/data/household.ts` and `src/app/data/groceries.ts` (see "The server stores what was sent" below).
 
 TLC reads `Sync.tla`, not the TypeScript. Running the check on a changed file without changing the model checks the old code. So first mirror your diff into `Sync.tla`: find the operators in the table below, and make them do what the code now does. A refactor you believe changes nothing is still mirrored, or checked line by line against its operator. Then run the check.
 
-| Code                                                                                                           | In the model                                                                 |
-| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `src/shared/protocol.ts`: messages, `ServerRow`, `PUSH_BATCH`, `PULL_PAGE`                                     | message records in `DevicePushes`, `ServerHandlesHello`, `ServerHandlesPush` |
-| `src/app/sync/rows.ts`: `RowMeta`, `isDirty`, `mergeRemote`, `hashRow`                                         | `Meta`, `IsDirty`, `Merge`; a row's contents stand for its hash              |
-| `src/app/sync/engine.ts`: `clock`, `onLocalChanges`                                                            | `DeviceEdits`                                                                |
-| `engine.ts`: `applyRemote` (incl. the `applying` marker)                                                       | `ApplyOne`, `ApplyRemote`                                                    |
-| `engine.ts`: `push`                                                                                            | `CanPush`, `PushMsg`, `AfterPush`, `DevicePushes`                            |
-| `engine.ts`: `onMessage` (rows, ack, cursor skip)                                                              | `OnRows`, `AckMeta`, `AckCursor`, `OnAck`, `DeviceReceives`                  |
-| `engine.ts`: `connect` and its open/close handlers                                                             | `DeviceConnects`, `DeviceLosesSocket`                                        |
-| `src/worker/home.ts`: `fetch`, `webSocketMessage` (hello), `sendSince`                                         | `ServerHandlesHello`                                                         |
-| `home.ts`: `webSocketMessage` (push), `acceptPush`, `commit` (incl. `MAX_CLOCK_LEAD_MS`, the live update loop) | `ServerHandlesPush`, `Commit`, `CommitFrom`, `Broadcast`, `LiveTo`           |
-| `home.ts`: `webSocketClose`                                                                                    | `ServerDropsSocket`                                                          |
-| `home.ts`: `upsertMember`, `nudge` (their `commit` call)                                                       | `ServerWrites`                                                               |
-| `home.ts`: `removeMember` (its `commit` of chores, its socket closes)                                          | `ServerEditsRow`, `DeviceLosesSocket`                                        |
+| Code                                                                                                                     | In the model                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `packages/sync/src/protocol.ts`: messages, `ServerRow`, `PUSH_BATCH`, `PULL_PAGE`                                        | message records in `DevicePushes`, `ServerHandlesHello`, `ServerHandlesPush` |
+| `packages/sync/src/rows.ts`: `RowMeta`, `isDirty`, `mergeRemote`, `hashRow`                                              | `Meta`, `IsDirty`, `Merge`; a row's contents stand for its hash              |
+| `packages/sync/src/engine.ts`: `clock`, `onLocalChanges`                                                                 | `DeviceEdits`                                                                |
+| `engine.ts`: `applyRemote` (incl. the `applying` marker)                                                                 | `ApplyOne`, `ApplyRemote`                                                    |
+| `engine.ts`: `push`                                                                                                      | `CanPush`, `PushMsg`, `AfterPush`, `DevicePushes`                            |
+| `engine.ts`: `onMessage` (rows, ack, cursor skip)                                                                        | `OnRows`, `AckMeta`, `AckCursor`, `OnAck`, `DeviceReceives`                  |
+| `engine.ts`: `connect` and its open/close handlers                                                                       | `DeviceConnects`, `DeviceLosesSocket`                                        |
+| `src/app/account/session.ts`: the `receiveOnly` list it passes to `startSync` (collections whose `writer` is `'server'`) | `ServerKeys`, and `DeviceKeys` for the rest                                  |
+| `src/worker/home.ts`: `fetch`, `webSocketMessage` (hello), `sendSince`                                                   | `ServerHandlesHello`                                                         |
+| `home.ts`: `webSocketMessage` (push), `acceptPush`, `commit` (incl. `MAX_CLOCK_LEAD_MS`, the live update loop)           | `ServerHandlesPush`, `Commit`, `CommitFrom`, `Broadcast`, `LiveTo`           |
+| `home.ts`: `webSocketClose`                                                                                              | `ServerDropsSocket`                                                          |
+| `home.ts`: `upsertMember`, `nudge` (their `commit` call)                                                                 | `ServerWrites`                                                               |
+| `home.ts`: `removeMember` (its `commit` of chores, its socket closes)                                                    | `ServerEditsRow`, `DeviceLosesSocket`                                        |
 
 Each operator in `Sync.tla` has a `code:` comment that names what it stands for.
 
-Not covered, so a change only there does not need the check: `metaStore.ts` (persistence), `status.ts`, push notifications and alarms, auth. `rowPolicy.ts` refusals are not modeled, but `cleaned()` is, through the assumption below.
+Not covered, so a change only there does not need the check: `metaStore.ts` (persistence), `status.ts`, the `socketUrl`, `currentUser` and `database` options, push notifications and alarms, auth. `rowPolicy.ts` refusals are not modeled, but `cleaned()` is, through the assumption below.
 
-**Sync commit: `c4c139a`.** At that commit the model was confirmed to describe the code above. To see what changed since, run:
+**Sync commit: `cf84df8`.** At that commit the model was confirmed to describe the code above. To see what changed since, run from the root of the apps repository:
 
 ```sh
-git diff c4c139a -- src/app/sync src/shared/protocol.ts src/shared/records.ts src/worker/home.ts src/worker/homeSchema.ts src/app/data/household.ts src/app/data/groceries.ts
+git diff -M cf84df8 -- packages/sync apps/colibri/src/app/sync apps/colibri/src/shared/protocol.ts apps/colibri/src/app/account/session.ts apps/colibri/src/shared/records.ts apps/colibri/src/worker/home.ts apps/colibri/src/worker/homeSchema.ts apps/colibri/src/app/data/household.ts apps/colibri/src/app/data/groceries.ts
 ```
 
 ## Run it
@@ -86,7 +87,7 @@ Replay the trace against the code, one step for each action. Point at the line o
 
 ## Fixed: an edit back to the server's contents keeps its time
 
-Before `c4c139a`, sync compared contents, not edits. An edit back to the contents the server already held got no time of its own, and was never sent. TLC's shortest trace: Alice renames a chore A, then B, then back to A, and their connection drops before B's ack arrives. The server still stores B, and every device, theirs too, ends on B. With two members, an older edit that reached the server later beat such an edit. Moving a grocery to the cart and back is the same pattern.
+Before `cf84df8`, sync compared contents, not edits. An edit back to the contents the server already held got no time of its own, and was never sent. TLC's shortest trace: Alice renames a chore A, then B, then back to A, and their connection drops before B's ack arrives. The server still stores B, and every device, theirs too, ends on B. With two members, an older edit that reached the server later beat such an edit. Moving a grocery to the cart and back is the same pattern.
 
 The fix gives `RowMeta` a `serverAt`, the time of the version the server holds. A row is dirty when its contents differ from the server's or its time is newer (`isDirty`). `onLocalChanges` stamps every change, and recognizes the echo of `applyRemote`'s own write by the `applying` marker, not by its hash. `mergeRemote` keeps a newer unsent edit even when its contents match. The ack records the hash and the time it sent. Meta saved before `serverAt` existed reads it as `updatedAt`, which keeps the old behaviour for those rows until they change.
 

@@ -14,8 +14,8 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-function open(userId: string): Promise<IDBDatabase> {
-  const req = indexedDB.open(`colibri-sync-${userId}`, 1);
+function open(name: string): Promise<IDBDatabase> {
+  const req = indexedDB.open(name, 1);
   req.addEventListener('upgradeneeded', () => {
     req.result.createObjectStore(META);
     req.result.createObjectStore(STATE);
@@ -34,8 +34,9 @@ export class MetaStore {
 
   private constructor(private readonly db: IDBDatabase) {}
 
-  static async open(userId: string): Promise<MetaStore> {
-    return new MetaStore(await open(userId));
+  /** Opens the bookkeeping kept in the IndexedDB database `name`. Use one database per account. */
+  static async open(name: string): Promise<MetaStore> {
+    return new MetaStore(await open(name));
   }
 
   async load(): Promise<SyncSnapshot> {

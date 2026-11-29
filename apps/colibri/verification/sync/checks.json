@@ -72,7 +72,7 @@
     "config": "Newest.cfg",
     "expect": "NewestEditWins",
     "why": "Without keep-local, an older remote version overwrites a newer change that has not reached the server.",
-    "code": "src/app/sync/rows.ts mergeRemote(): the `keep-local` line removed",
+    "code": "packages/sync/src/rows.ts mergeRemote(): the `keep-local` line removed",
     "edits": [
       {
         "find": "IF IsDirty(m, lh) /\\ Upd(m) > ru THEN \"keep-local\"",
@@ -85,7 +85,7 @@
     "config": "Agreement.cfg",
     "expect": "Agreement",
     "why": "If an ack records the row as it is now (its contents and its time) rather than as it was sent, an edit made while the push was in flight is never sent.",
-    "code": "src/app/sync/engine.ts onMessage() ack: `setMeta(key, { hash: localHash(key), updatedAt, serverAt: updatedAt })` instead of the sent hash and time",
+    "code": "packages/sync/src/engine.ts onMessage() ack: `setMeta(key, { hash: localHash(key), updatedAt, serverAt: updatedAt })` instead of the sent hash and time",
     "edits": [
       {
         "find": "Meta(sent[k].h, Upd(D.meta[k]), sent[k].u)",
@@ -98,7 +98,7 @@
     "config": "SameContent.cfg",
     "expect": "NewestEditWins",
     "why": "The bug this guards: an edit back to the contents the server holds, left unstamped, loses to an older edit that arrives later.",
-    "code": "src/app/sync/engine.ts onLocalChanges(): the old `if (known?.hash === hash) { dirty.delete(key); continue; }` before stamping",
+    "code": "packages/sync/src/engine.ts onLocalChanges(): the old `if (known?.hash === hash) { dirty.delete(key); continue; }` before stamping",
     "edits": [
       {
         "find": "  /\\ LET m == Meta(known.hash, t, known.at) IN",
@@ -111,7 +111,7 @@
     "config": "SameContent.cfg",
     "expect": "NewestEditWins",
     "why": "If a remote version with the same contents counts as `same` before a newer unsent edit is kept, that edit takes the remote's older time and is never sent.",
-    "code": "src/app/sync/rows.ts mergeRemote(): `if (localHash === remoteHash) return 'same';` moved first",
+    "code": "packages/sync/src/rows.ts mergeRemote(): `if (localHash === remoteHash) return 'same';` moved first",
     "edits": [
       {
         "find": "  IF IsDirty(m, lh) /\\ Upd(m) > ru THEN \"keep-local\"\n  ELSE IF lh = rh THEN \"same\"",
@@ -124,7 +124,7 @@
     "config": "CatchUp.cfg",
     "expect": "pass",
     "why": "Not a guard in this model: with FIFO sockets, every commit before an ack reaches the device first, so `cursor === range.from - 1` always holds. The guard is defence in depth. If this check ever breaks, the guard has started to matter.",
-    "code": "src/app/sync/engine.ts onMessage() ack: `if (message.range && cursor === message.range.from - 1)` without the cursor test",
+    "code": "packages/sync/src/engine.ts onMessage() ack: `if (message.range && cursor === message.range.from - 1)` without the cursor test",
     "edits": [
       {
         "find": "IF m.range.has /\\ D.cursor = m.range.from - 1",

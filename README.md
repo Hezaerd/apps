@@ -13,7 +13,9 @@ Everything I build, in one place: small, fast Windows tools written in Rust with
 Shared code:
 
 - [`winshell`](crates/winshell) (Rust): start with Windows, and taskbar theme and DPI, for tray apps.
-- `packages/` (TypeScript): code shared between the web apps. Empty for now.
+- [`@hezaerd/sync`](packages/sync) (TypeScript): last-write-wins sync between on-device collections and a
+  Durable Object, model-checked with TLA+. Used by Colibri.
+- [`@hezaerd/workers-test`](packages/workers-test) (TypeScript): lets `bun test` import Worker modules.
 
 ## Layout
 

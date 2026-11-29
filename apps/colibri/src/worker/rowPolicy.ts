@@ -1,4 +1,4 @@
-import type { ServerRow, SyncRow } from '../shared/protocol.ts';
+import type { ServerRow, SyncRow } from '@hezaerd/sync/protocol';
 import { COLLECTIONS } from '../shared/records.ts';
 import type { CollectionName, MemberId } from '../shared/records.ts';
 

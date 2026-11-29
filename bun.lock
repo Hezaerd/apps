@@ -12,6 +12,7 @@
         "@base-ui/react": "^1.9.0",
         "@block65/webcrypto-web-push": "2.0.0",
         "@fontsource-variable/instrument-sans": "^5.3.0",
+        "@hezaerd/sync": "workspace:*",
         "@simplewebauthn/browser": "^14.0.0",
         "@simplewebauthn/server": "^14.1.0",
         "@tanstack/react-db": "1.0.0-rc.1.4",
@@ -73,6 +74,22 @@
         "vite": "^8.3.7",
         "vite-plugin-pwa": "^2.0.0",
         "workbox-window": "^7.4.1",
+      },
+    },
+    "packages/sync": {
+      "name": "@hezaerd/sync",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "oxlint": "^1.93.0",
+        "react": "^19.3.1",
+        "typescript": "^7.0.2",
+      },
+      "peerDependencies": {
+        "react": "^19.3.1",
       },
     },
     "packages/workers-test": {
@@ -380,6 +397,8 @@
     "@fontsource/opendyslexic": ["@fontsource/opendyslexic@5.3.0", "", {}, "sha512-BVYIW/ghc1U2iAghhYTN+GFWiZ3lnCy8Jf2KkZC23aHQHBNcMqKT718zckfqVxRx4qsXJmIMPWvczirRuhmtsg=="],
 
     "@hexagon/base64": ["@hexagon/base64@1.1.28", "", {}, "sha512-lhqDEAvWixy3bZ+UOYbPwUbBkwBq5C1LAJ/xPC8Oi+lL54oyakv/npbA0aU2hgCsx/1NUd4IBvV03+aUBWxerw=="],
+
+    "@hezaerd/sync": ["@hezaerd/sync@workspace:packages/sync"],
 
     "@hezaerd/workers-test": ["@hezaerd/workers-test@workspace:packages/workers-test"],
 

@@ -20,8 +20,8 @@ import type { Delivery, Notifier } from '../shared/notificationChange.ts';
 import { decideNudge } from '../shared/nudges.ts';
 import type { NudgeRefusal } from '../shared/nudges.ts';
 import { byKey } from '../shared/plan.ts';
-import { PULL_PAGE, clientMessageSchema } from '../shared/protocol.ts';
-import type { ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
+import { PULL_PAGE, clientMessageSchema } from '@hezaerd/sync/protocol';
+import type { ServerMessage, ServerRow, SyncRow } from '@hezaerd/sync/protocol';
 import { choreSchema, memberIdSchema } from '../shared/records.ts';
 import type {
   Chore,

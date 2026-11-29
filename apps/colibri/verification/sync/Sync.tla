@@ -7,20 +7,20 @@
 (*  - the server handles one WebSocket message, or one server write, in   *)
 (*    one synchronous call with no await (src/worker/home.ts);             *)
 (*  - a device handles one message, one local edit, one push, or one      *)
-(*    socket event in one synchronous call (src/app/sync/engine.ts).       *)
+(*    socket event in one synchronous call (packages/sync/src/engine.ts).  *)
 (*    TanStack DB delivers the change event of a write synchronously,      *)
 (*    inside insert/update/delete, so `applyRemote` and the                *)
 (*    `onLocalChanges` call it causes are one step.                        *)
 (*                                                                         *)
 (* A row's content stands for its hash: two rows with the same content    *)
-(* have the same hash (`hashRow` in src/app/sync/rows.ts).                 *)
+(* have the same hash (`hashRow` in packages/sync/src/rows.ts).            *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
 CONSTANTS
   Devices,      \* member devices, each with its own engine run
   DeviceKeys,   \* rows that devices write (chores, overrides, completions)
-  ServerKeys,   \* rows only the server writes (members, nudges)
+  ServerKeys,   \* rows only the server writes (members, nudges): `receiveOnly`
   Vals,         \* row contents a write can set
   Del,          \* DELETED: the row does not exist
   Lead,         \* MAX_CLOCK_LEAD_MS in home.ts
@@ -72,7 +72,7 @@ Online == 1..Cardinality(Devices)
 Skew(d) == IF d = Ahead THEN AheadBy ELSE 0
 
 -----------------------------------------------------------------------------
-(* Device side: src/app/sync/rows.ts and src/app/sync/engine.ts            *)
+(* Device side: packages/sync/src/rows.ts and engine.ts                    *)
 
 \* code: RowMeta. `has` is FALSE where `meta.get(key)` is undefined; hash
 \* NoHash is `hash: null`, a row the server never had from this device.

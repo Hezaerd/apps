@@ -1,0 +1,33 @@
+{
+  "name": "@hezaerd/sync",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Last-write-wins sync between on-device TanStack DB collections and a Durable Object.",
+  "type": "module",
+  "exports": {
+    "./engine": "./src/engine.ts",
+    "./protocol": "./src/protocol.ts",
+    "./rows": "./src/rows.ts",
+    "./status": "./src/status.ts"
+  },
+  "scripts": {
+    "lint": "oxlint --deny-warnings .",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "typecheck": "bun check --no-script -p tsconfig.json",
+    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "oxlint": "^1.93.0",
+    "react": "^19.3.1",
+    "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  }
+}

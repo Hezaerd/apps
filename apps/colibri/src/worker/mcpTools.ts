@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { DEFAULT_EMOJI } from '../shared/emoji.ts';
 import { groceryId, guessAisle } from '../shared/groceries.ts';
 import { freeDueDate, occurrenceAt, occurrenceState, occurrencesOn } from '../shared/plan.ts';
-import type { SyncRow } from '../shared/protocol.ts';
+import type { SyncRow } from '@hezaerd/sync/protocol';
 import {
   choreSchema,
   clockSchema,

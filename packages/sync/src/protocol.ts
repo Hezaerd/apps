@@ -1,5 +1,5 @@
 /**
- * The sync wire format between a device and the household's `Home`, as JSON over a WebSocket.
+ * The sync wire format between a device and its Durable Object, as JSON over a WebSocket.
  *
  * Sync is last-write-wins per row: each row carries the time of its latest change, and the newer
  * change replaces the older one. The server numbers every accepted change with a growing `seq`, so

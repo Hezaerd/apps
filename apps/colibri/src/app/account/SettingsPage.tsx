@@ -6,7 +6,7 @@ import type { FormEvent } from 'react';
 import { MEMBER_COLORS } from '../../shared/records.ts';
 import type { Member } from '../../shared/records.ts';
 import type { HomeData } from '../data/db.ts';
-import { useSyncStatus } from '../sync/status.ts';
+import { useSyncStatus } from '@hezaerd/sync/status';
 import { toneOf } from '../ui/bits.tsx';
 import { AgentsSection } from './AgentsSection.tsx';
 import { ErrorLine, explain, useAttempt } from './actions.tsx';

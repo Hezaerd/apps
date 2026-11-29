@@ -1,15 +1,12 @@
-import { PUSH_BATCH } from '../../shared/protocol.ts';
-import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../../shared/protocol.ts';
-import { COLLECTIONS } from '../../shared/records.ts';
-import type { CollectionName } from '../../shared/records.ts';
-import type { HomeData } from '../data/db.ts';
 import { MetaStore } from './metaStore.ts';
+import { PUSH_BATCH } from './protocol.ts';
+import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from './protocol.ts';
 import { DELETED, hashRow, isDirty, mergeRemote, plainRow } from './rows.ts';
 import type { RowMeta } from './rows.ts';
 import { setSyncStatus } from './status.ts';
 
 /**
- * Keeps one member's on-device collections and the household's `Home` in step.
+ * Keeps one user's on-device collections and their Durable Object on the server in step.
  *
  * The collections stay the source of truth for the UI and work with no network. The engine
  * watches them, remembers for each row which version the server holds, and exchanges whatever
@@ -17,7 +14,7 @@ import { setSyncStatus } from './status.ts';
  */
 
 /** The slice of a TanStack DB collection the engine needs, without each collection's row type. */
-interface Syncable {
+export interface Syncable {
   preload(): Promise<void>;
   entries(): IterableIterator<[string | number, object]>;
   get(key: string): object | undefined;
@@ -40,20 +37,37 @@ function splitKey(key: string): [collection: string, id: string] {
 }
 
 export interface Sync {
-  /** Stops syncing. The member's data stays on the device. */
+  /** Stops syncing. The user's data stays on the device. */
   stop(): void;
 }
 
+export interface SyncOptions {
+  /** The signed-in user. A run syncs this user's rows and no one else's. */
+  userId: string;
+  /** The on-device collections, under the collection names the server uses. */
+  collections: Record<string, Syncable>;
+  /** Collections only the server writes. Devices receive them and never push them. */
+  receiveOnly?: readonly string[];
+  /** The IndexedDB database that keeps this user's sync bookkeeping. */
+  database: string;
+  /** The sync socket's address. Asked again for every connection. */
+  socketUrl(): URL;
+  /** Who the session belongs to now, or null when signed out. May throw when offline. */
+  currentUser(): Promise<string | null>;
+  /** Called when the session no longer belongs to `userId`. */
+  sessionChanged(): void;
+}
+
 /**
- * Starts syncing `data` for the signed-in member. Every piece of state lives in this one run, so
- * a run that was stopped can never touch the next account's rows.
+ * Starts syncing `collections` for the signed-in user. Every piece of state lives in this one
+ * run, so a run that was stopped can never touch the next account's rows.
  */
-export function startSync(userId: string, data: HomeData, sessionChanged: () => void): Sync {
-  const all = data as unknown as Record<CollectionName, Syncable>;
+export function startSync(options: SyncOptions): Sync {
+  const { userId, sessionChanged } = options;
+  const all = options.collections;
   // Devices never write the server's collections, so those only receive.
-  const pushed = Object.fromEntries(
-    Object.entries(all).filter(([name]) => COLLECTIONS[name as CollectionName].writer !== 'server'),
-  );
+  const receiveOnly = new Set(options.receiveOnly);
+  const pushed = Object.fromEntries(Object.entries(all).filter(([name]) => !receiveOnly.has(name)));
 
   let store: MetaStore | undefined;
   let meta = new Map<string, RowMeta>();
@@ -81,7 +95,7 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
 
   function localHash(key: string): string {
     const [collection, id] = splitKey(key);
-    const row = Object.hasOwn(all, collection) ? all[collection as CollectionName].get(id) : null;
+    const row = Object.hasOwn(all, collection) ? all[collection]?.get(id) : null;
     return row ? hashRow(row) : DELETED;
   }
 
@@ -141,8 +155,8 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
 
   function applyRemote(rows: ServerRow[]): void {
     for (const row of rows) {
-      if (!Object.hasOwn(all, row.c)) continue;
-      const collection = all[row.c as CollectionName];
+      const collection = all[row.c];
+      if (!Object.hasOwn(all, row.c) || !collection) continue;
       const key = metaKey(row.c, row.k);
       const remoteHash = row.v === null ? DELETED : hashRow(row.v);
       const decision = mergeRemote(meta.get(key), localHash(key), remoteHash, row.u);
@@ -235,11 +249,8 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
     clearTimeout(retryTimer);
     setSyncStatus({ phase: navigator.onLine ? 'connecting' : 'offline' });
 
-    const url = new URL('/api/sync', location.href);
+    const url = options.socketUrl();
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    // The session cookie is shared by every tab. If another tab signed in as someone else, the
-    // server refuses this socket rather than take this member's rows as theirs.
-    url.searchParams.set('member', userId);
     const current = new WebSocket(url);
     socket = current;
     let opened = false;
@@ -268,9 +279,8 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
 
   async function checkSession(): Promise<void> {
     try {
-      const response = await fetch('/api/auth/me');
-      const body = (await response.json()) as { userId: string | null };
-      if (running && body.userId !== userId) sessionChanged();
+      const current = await options.currentUser();
+      if (running && current !== userId) sessionChanged();
     } catch {
       // Offline: keep retrying quietly.
     }
@@ -286,7 +296,7 @@ export function startSync(userId: string, data: HomeData, sessionChanged: () => 
   }
 
   async function begin(): Promise<void> {
-    const opened = await MetaStore.open(userId);
+    const opened = await MetaStore.open(options.database);
     if (!running) {
       opened.close();
       return;
