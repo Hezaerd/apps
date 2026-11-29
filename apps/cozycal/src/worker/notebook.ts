@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { buildPushPayload } from '@block65/webcrypto-web-push';
+import type { SyncRow } from '@hezaerd/sync/protocol';
+import { SyncServer } from '@hezaerd/sync/server';
 import { and, eq, gt, isNotNull, lt, lte, max, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
@@ -11,8 +13,6 @@ import migrations from '../../migrations/notebook/migrations.js';
 import { buildCalendar } from '../shared/calendar.ts';
 import { COLLECTIONS, dayIn, rowKey } from '../shared/records.ts';
 import type { RowOf } from '../shared/records.ts';
-import { PULL_PAGE } from '../shared/protocol.ts';
-import type { ClientMessage, ServerMessage, ServerRow, SyncRow } from '../shared/protocol.ts';
 import { blockReminder, dueReminders, nextReminderAt } from '../shared/reminders.ts';
 import type { PlannedBlock, Reminder } from '../shared/reminders.ts';
 import { inQuietHours, runTool } from './assistant.ts';
@@ -27,12 +27,6 @@ import type {
   Writable,
 } from './assistant.ts';
 import { agents, devices, facts, messages, rows } from './notebookSchema.ts';
-
-/** Kept on each sync socket, so it survives hibernation. */
-interface SocketState {
-  /** Its hello has been answered, so it may receive live updates. */
-  caughtUp: boolean;
-}
 
 /** A device that asked for reminders, as its browser describes it. */
 export type PushDevice = typeof devices.$inferSelect;
@@ -52,10 +46,22 @@ const SENDER = 'https://cozycal.hezaerd.com';
  */
 export class Notebook extends DurableObject<Env> {
   private readonly db: DrizzleSqliteDODatabase;
+  private readonly sync: SyncServer;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.db = drizzle(ctx.storage);
+    this.sync = new SyncServer(ctx, this.db, {
+      // Their own edits are stored with `by` null, which the assistants' change feed calls "propriétaire".
+      write: (user, incoming, sender) => {
+        const { allowed, refused } = this.sync.screen(user, incoming);
+        const { accepted, newer } = this.sync.commit(allowed, sender, null);
+        return { accepted, refused, newer };
+      },
+      afterCommit: (accepted) => {
+        if (accepted.some((row) => REMINDING.has(row.c))) this.ctx.waitUntil(this.planAlarm());
+      },
+    });
     void ctx.blockConcurrencyWhile(() => migrate(this.db, migrations));
   }
 
@@ -269,7 +275,7 @@ export class Notebook extends DurableObject<Env> {
             .run();
       }
       if (book.messageWrites.size > 0) this.ctx.waitUntil(this.planAlarm());
-      if (book.writes.size > 0) this.commit(book.syncRows(), null, agent.id);
+      if (book.writes.size > 0) this.sync.commit(book.syncRows(), null, agent.id);
       if (book.cursor !== undefined) {
         this.db.update(agents).set({ cursor: book.cursor }).where(eq(agents.id, agent.id)).run();
       }
@@ -287,127 +293,20 @@ export class Notebook extends DurableObject<Env> {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket', { status: 426 });
     }
-    const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1]);
-    return new Response(null, { status: 101, webSocket: pair[0] });
+    // Set by the Worker once it has checked their session.
+    const user = request.headers.get('X-User');
+    if (!user) return new Response('Missing user', { status: 400 });
+    return this.sync.accept(user);
   }
 
   override webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): void {
-    if (typeof raw !== 'string') return;
-    let message: ClientMessage;
-    try {
-      message = JSON.parse(raw) as ClientMessage;
-    } catch {
-      socket.close(1003, 'Invalid message');
-      return;
-    }
-
-    if (message.t === 'hello') {
-      this.sendSince(socket, message.cursor);
-      socket.serializeAttachment({ caughtUp: true } satisfies SocketState);
-    } else if (message.t === 'push') {
-      this.acceptPush(socket, message.id, message.rows);
-    }
+    this.sync.message(socket, raw);
   }
 
   override webSocketClose(socket: WebSocket): void {
-    socket.close();
-  }
-
-  private send(socket: WebSocket, message: ServerMessage): void {
-    socket.send(JSON.stringify(message));
-  }
-
-  private sendSince(socket: WebSocket, cursor: number): void {
-    let from = cursor;
-    for (;;) {
-      const page = this.db
-        .select(wireColumns)
-        .from(rows)
-        .where(gt(rows.s, from))
-        .orderBy(rows.s)
-        .limit(PULL_PAGE)
-        .all();
-      const more = page.length === PULL_PAGE;
-      from = page.at(-1)?.s ?? from;
-      this.send(socket, { t: 'rows', rows: page, cursor: from, more });
-      if (!more) return;
-    }
-  }
-
-  private acceptPush(sender: WebSocket, id: number, incoming: SyncRow[]): void {
-    const { accepted, newer } = this.commit(incoming, sender, null);
-    const first = accepted[0];
-    const last = accepted.at(-1);
-    this.send(sender, {
-      t: 'ack',
-      id,
-      range: first && last ? { from: first.s, to: last.s } : null,
-      newer,
-    });
-  }
-
-  /**
-   * The one write path, for device pushes and assistant writes alike. Last write wins by `u`;
-   * every accepted row gets the next seq and goes live to every caught-up socket except
-   * `sender`, which gets an ack instead. `sender` is null for a write made on the server.
-   */
-  private commit(
-    incoming: SyncRow[],
-    sender: WebSocket | null,
-    by: string | null,
-  ): { accepted: ServerRow[]; newer: ServerRow[] } {
-    const accepted: ServerRow[] = [];
-    const newer: ServerRow[] = [];
-
-    this.db.transaction((tx) => {
-      let seq =
-        tx
-          .select({ s: max(rows.s) })
-          .from(rows)
-          .get()?.s ?? 0;
-      for (const row of incoming) {
-        const stored = tx
-          .select(wireColumns)
-          .from(rows)
-          .where(and(eq(rows.c, row.c), eq(rows.k, row.k)))
-          .get();
-        if (stored && stored.u > row.u) {
-          newer.push(stored);
-          continue;
-        }
-        seq += 1;
-        tx.insert(rows)
-          .values({ c: row.c, k: row.k, v: row.v, u: row.u, s: seq, by })
-          .onConflictDoUpdate({ target: [rows.c, rows.k], set: { v: row.v, u: row.u, s: seq, by } })
-          .run();
-        accepted.push({ c: row.c, k: row.k, v: row.v, u: row.u, s: seq });
-      }
-    });
-
-    if (accepted.some((row) => REMINDING.has(row.c))) this.ctx.waitUntil(this.planAlarm());
-
-    const last = accepted.at(-1);
-    if (!last) return { accepted, newer };
-    // A device takes the cursor of a live update as its own. Before its catch-up it lacks rows
-    // below that cursor, and would skip them for good after a reconnect.
-    const update: ServerMessage = { t: 'rows', rows: accepted, cursor: last.s, more: false };
-    for (const socket of this.ctx.getWebSockets()) {
-      const state = socket.deserializeAttachment() as SocketState | null;
-      if (socket === sender || !state?.caughtUp) continue;
-      try {
-        this.send(socket, update);
-      } catch (error) {
-        // A socket that is closing must not keep the change from the others; it catches up on
-        // its next hello.
-        console.error('live update failed', error);
-      }
-    }
-    return { accepted, newer };
+    this.sync.close(socket);
   }
 }
-
-const wireColumns = { c: rows.c, k: rows.k, v: rows.v, u: rows.u, s: rows.s };
 
 type StoredRow = { v: unknown; u: number };
 

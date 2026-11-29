@@ -63,7 +63,9 @@ export default {
     if (!userId) return signedOut();
 
     if (pathname === '/api/sync') {
-      return notebookOf(userId).fetch(request);
+      const forwarded = new Request(request);
+      forwarded.headers.set('X-User', userId);
+      return notebookOf(userId).fetch(forwarded);
     }
 
     if (pathname.startsWith('/api/images/')) {

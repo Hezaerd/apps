@@ -600,7 +600,6 @@ async function revocation(connection) {
 }
 
 const MODERN = '2026-07-28';
-const FUTURE = Date.UTC(2100, 0, 1);
 
 /** The model's view mentions today, which changes every day. */
 function withoutToday(value) {
@@ -777,6 +776,8 @@ async function mcp({ tokens }) {
     title: 'Révision',
   });
 
+  // A device clock a minute ahead of the server's, within the lead the server accepts as is.
+  const aheadAt = Date.now() + 60_000;
   const ahead = {
     c: 'tasks',
     k: 'smoke-task',
@@ -788,13 +789,17 @@ async function mcp({ tokens }) {
       priority: null,
       createdAt: 1,
     },
-    u: FUTURE,
+    u: aheadAt,
   };
   device.send({ t: 'push', id: 1, rows: [ahead] });
   await device.next('mcp.device.clock-ahead.ack');
   await tool('mcp.get_changes.device', token, 'get_changes', {});
   await tool('mcp.update_task', token, 'update_task', { id: 'smoke-task', done: true });
-  await device.next('mcp.update_task.live');
+  // The assistant's write must still win: one millisecond after the device's version.
+  await device.next('mcp.update_task.live', (message) => ({
+    ...message,
+    rows: message.rows.map((row) => ({ ...row, u: row.u === aheadAt + 1 ? '<ahead + 1>' : row.u })),
+  }));
   await tool('mcp.get_changes.own', token, 'get_changes', {});
 
   const blocks = [
