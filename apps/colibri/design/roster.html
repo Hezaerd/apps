@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; }
+.bar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; font-family: var(--font-sans); }
+.bar .label { font-size: 12px; color: var(--muted-foreground); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; background: var(--card); }
+.seg button { border: 0; background: transparent; color: var(--muted-foreground); padding: 5px 12px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; }
+.seg button.on { background: var(--primary); color: var(--primary-foreground); }
+.stage { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.cap { font-family: var(--font-sans); font-size: 11px; color: var(--muted-foreground); text-align: center; margin-top: 8px; }
+
+.app { font-family: "Instrument Sans", -apple-system, system-ui, sans-serif; font-feature-settings: "tnum"; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; user-select: none; }
+.app[data-mode="light"] { --bg: #fff; --ink: #16181b; --ink2: #6b7076; --ink3: #a9adb2; --rule: #ebebed; --fill: #f3f3f4; --toi: #0b7a55; --jules: #2456c9; --laura: #c2452a; --late: #d9302a; --glass: rgba(255,255,255,.78); --glass-edge: rgba(0,0,0,.08); }
+.app[data-mode="dark"] { --bg: #0e0f10; --ink: #f2f3f4; --ink2: #9a9fa5; --ink3: #5a5e63; --rule: #222426; --fill: #1a1b1d; --toi: #3ecf9a; --jules: #7aa2ff; --laura: #ff8a6b; --late: #ff453a; --glass: rgba(34,35,37,.78); --glass-edge: rgba(255,255,255,.1); }
+
+.phone { width: 352px; height: 744px; border-radius: 50px; padding: 9px; background: #0a0a0a; box-shadow: 0 22px 50px rgba(0,0,0,.35); }
+.phone .app { position: relative; width: 100%; height: 100%; border-radius: 41px; overflow: hidden; }
+.island { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); width: 98px; height: 28px; border-radius: 16px; background: #000; z-index: 5; }
+.status { display: flex; justify-content: space-between; padding: 15px 30px 0; font-size: 14px; font-weight: 600; }
+.body { position: absolute; inset: 46px 0 0; overflow: auto; padding: 10px 20px 110px; scrollbar-width: none; }
+.body::-webkit-scrollbar { display: none; }
+
+.title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.title h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.025em; }
+.title h1 span { color: var(--ink3); font-weight: 600; }
+.me { width: 30px; height: 30px; border-radius: 50%; background: var(--toi); color: var(--bg); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+
+.strip { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; margin: 0 -6px 22px; }
+.strip small { display: block; font-size: 11px; color: var(--ink3); font-weight: 500; margin-bottom: 5px; }
+.strip b { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-size: 15px; font-weight: 500; }
+.strip .past b { color: var(--ink3); }
+.strip .today b { background: var(--ink); color: var(--bg); font-weight: 600; }
+
+.lbl { font-size: 13px; color: var(--ink2); font-weight: 500; margin-bottom: 4px; }
+.line { display: grid; grid-template-columns: 46px 1fr auto; column-gap: 10px; align-items: center; min-height: 52px; border-bottom: 1px solid var(--rule); cursor: pointer; }
+.time { font-size: 13px; color: var(--ink2); font-weight: 500; }
+.what { font-size: 16px; font-weight: 500; letter-spacing: -.005em; }
+.sub { font-size: 12.5px; color: var(--ink2); margin-top: 1px; }
+.line.other .what { color: var(--ink2); font-weight: 400; }
+.line.done .what { color: var(--ink3); text-decoration: line-through; text-decoration-thickness: 1px; }
+.line.done .time { color: var(--ink3); }
+.cards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 26px; }
+.card { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 12px 16px 12px 14px; border-radius: 16px; background: var(--fill); cursor: pointer; }
+.card .what { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.card .sub { font-size: 14px; margin-top: 2px; }
+.card.done .what { color: var(--ink3); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.overdue { color: var(--late); font-weight: 600; }
+.box { flex: none; width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--toi); display: grid; place-items: center; transition: background 140ms, box-shadow 140ms; }
+.box svg { opacity: 0; transform: scale(.5); transition: all 180ms cubic-bezier(.3,1.4,.6,1); }
+.card.done .box { background: var(--toi); box-shadow: none; }
+.card.done .box svg { opacity: 1; transform: none; }
+.link { border: 0; background: none; padding: 6px 0 6px 10px; font: inherit; font-size: 14px; font-weight: 600; color: var(--jules); cursor: pointer; }
+.okay { font-size: 12.5px; color: var(--ink3); }
+.dock { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; padding: 4px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 0 0 1px var(--glass-edge), 0 10px 30px rgba(0,0,0,.14); font-size: 14px; font-weight: 600; }
+.dock span { padding: 10px 16px; border-radius: 999px; color: var(--ink2); }
+.dock span.on { background: var(--ink); color: var(--bg); }
+.homebar { position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%); width: 120px; height: 4.5px; border-radius: 3px; background: var(--ink); opacity: .9; }
+
+</style>
+</head>
+<body>
+<div class="bar">
+  <span class="label">Apparence</span>
+  <span class="seg" id="mode"><button data-mode="light" class="on">Clair</button><button data-mode="dark">Sombre</button></span>
+</div>
+<div class="stage">
+  <div>
+    <div class="phone"><div class="app" data-mode="light">
+      <div class="island"></div>
+      <div class="status"><span>14:20</span><span></span></div>
+      <div class="body">
+        <div class="title"><h1>Mardi <span>17 nov.</span></h1><div class="me">T</div></div>
+        <div class="strip">
+          <div class="past"><small>L</small><b>16</b></div><div class="today"><small>M</small><b>17</b></div><div><small>M</small><b>18</b></div><div><small>J</small><b>19</b></div><div><small>V</small><b>20</b></div><div><small>S</small><b>21</b></div><div><small>D</small><b>22</b></div>
+        </div>
+
+        <div class="lbl">À toi aujourd'hui · <span id="count">1</span> sur 3</div>
+        <div class="cards">
+          <div class="card done" data-tick><span class="box"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><div class="what">Nourrir le chat</div><div class="sub">08:00 · fait à 08:10</div></div></div>
+          <div class="card" data-tick><span class="box"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><div class="what">Arroser les plantes</div><div class="sub"><span class="overdue">12:00</span></div></div></div>
+          <div class="card" data-tick><span class="box"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><div class="what">Vaisselle</div><div class="sub">20:00 · Ta semaine, jour 2 sur 7</div></div></div>
+        </div>
+
+        <div class="lbl">Les autres</div>
+        <div style="border-top:1px solid var(--rule)">
+          <div class="line other done"><span class="time">10:00</span><div><div class="what">Lancer une machine</div><div class="sub"><b style="color:var(--laura);font-weight:600">Laura</b></div></div><span class="okay">fait 10:05</span></div>
+          <div class="line other"><span class="time">20:00</span><div><div class="what">Sortir les poubelles</div><div class="sub"><b style="color:var(--jules);font-weight:600">Jules</b> · sa semaine</div></div><button class="link">Relancer</button></div>
+        </div>
+      </div>
+      <div class="dock"><span class="on">Aujourd'hui</span><span>Corvées</span></div>
+      <div class="homebar"></div>
+    </div></div>
+    <div class="cap">iPhone · Aujourd'hui</div>
+  </div>
+
+
+</div>
+<script>
+const apps = document.querySelectorAll('.app');
+document.getElementById('mode').addEventListener('click', (e) => {
+  const v = e.target.dataset.mode; if (!v) return;
+  document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b === e.target));
+  apps.forEach((a) => a.setAttribute('data-mode', v));
+});
+document.querySelectorAll('[data-tick]').forEach((card) => card.addEventListener('click', () => {
+  card.classList.toggle('done');
+  document.getElementById('count').textContent = document.querySelectorAll('.card.done').length;
+}));
+</script>
+</body>
+</html>
