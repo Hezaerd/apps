@@ -5,7 +5,7 @@
 
 /* Dark, the default. */
 :root {
-  --sl-font: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --sl-font: 'Mona Sans Variable', 'Mona Sans Fallback', ui-sans-serif, system-ui, sans-serif;
 
   --sl-color-accent-low: #1a1a1a;
   --sl-color-accent: #ececec;

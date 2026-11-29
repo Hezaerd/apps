@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
-    "@fontsource-variable/mona-sans": "^5.3.0",
     "astro": "^7.4.13"
   },
   "devDependencies": {

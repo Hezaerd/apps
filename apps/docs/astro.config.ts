@@ -18,7 +18,7 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Hezaerd/apps' }],
       editLink: { baseUrl: 'https://github.com/Hezaerd/apps/edit/main/apps/docs/' },
       lastUpdated: true,
-      customCss: ['@fontsource-variable/mona-sans/wdth.css', './src/styles/theme.css'],
+      customCss: ['./src/styles/fonts.css', './src/styles/theme.css'],
       sidebar,
       expressiveCode: {
         themes: ['min-dark', 'min-light'],

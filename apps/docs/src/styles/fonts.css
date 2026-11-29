@@ -1,0 +1,45 @@
+/*
+ * Mona Sans (OFL-1.1, see ../assets/fonts/OFL.txt), latin and latin-ext only.
+ *
+ * font-display: optional with a preload means the page never swaps fonts once it has painted, so
+ * text can't shift. If the font misses the first paint on a slow first visit, that page keeps the
+ * fallback, which is Arial scaled to Mona Sans's width and line metrics, and the next page has it
+ * from the cache.
+ */
+@font-face {
+  font-family: 'Mona Sans Variable';
+  font-style: normal;
+  font-display: optional;
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  src: url(../assets/fonts/mona-sans-latin-ext-wdth-normal.woff2) format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Mona Sans Variable';
+  font-style: normal;
+  font-display: optional;
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  src: url(../assets/fonts/mona-sans-latin-wdth-normal.woff2) format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/*
+ * Mona Sans: 1000 units per em, ascent 1090, descent 320, no line gap, and an average letter
+ * 2.8% wider than Arial's. Liberation Sans has Arial's metrics.
+ */
+@font-face {
+  font-family: 'Mona Sans Fallback';
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('LiberationSans');
+  size-adjust: 102.8%;
+  ascent-override: 106%;
+  descent-override: 31.1%;
+  line-gap-override: 0%;
+}
