@@ -1,0 +1,15 @@
+[package]
+name = "winshell"
+version = "0.1.0"
+edition = "2024"
+description = "Windows shell helpers for tray apps: start with Windows, and taskbar theme and DPI"
+license = "MIT"
+repository = "https://github.com/Hezaerd/winshell"
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
