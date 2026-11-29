@@ -42,6 +42,12 @@
     "why": "Edits may write contents the row held before, and the newest still wins: an edit back to the server's contents carries its own time."
   },
   {
+    "name": "assistant",
+    "config": "Assistant.cfg",
+    "expect": "pass",
+    "why": "Devices agree and the newest edit wins when the server creates, deletes or rewrites a row they edit, as a Cozycal assistant does."
+  },
+  {
     "name": "mutant-live-before-catch-up",
     "config": "CatchUp.cfg",
     "expect": "Agreement",

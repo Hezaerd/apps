@@ -1,7 +1,8 @@
 -------------------------------- MODULE Sync --------------------------------
 (***************************************************************************)
 (* The sync protocol of @hezaerd/sync: devices and their Durable Object.  *)
-(* Server writes are modeled on Colibri's household (`Home`).             *)
+(* Server writes are modeled on Colibri's household (`Home`) and on      *)
+(* Cozycal's assistant writes (`Notebook.callTool`).                       *)
 (*                                                                         *)
 (* Each comment `code:` names the code a step or a value stands for. One   *)
 (* TLA+ step is one indivisible piece of the code:                         *)
@@ -31,7 +32,9 @@ CONSTANTS
   MaxEdits,     \* bound: local edits, all devices together
   MaxConnects,  \* bound: sockets opened, all devices together
   MaxServerWrites, \* bound: server writes (Colibri: upsertMember, nudge)
-  MaxServerEdits, \* bound: server edits of rows devices write (Colibri: removeMember)
+  MaxServerEdits, \* bound: server edits of rows devices write (Colibri: removeMember,
+                  \* Cozycal: callTool)
+  AnyServerEdit, \* TRUE: a server edit may also create, delete or rewrite a row (Cozycal)
   FreshEdits,   \* TRUE: every edit writes contents no edit of that row wrote before
   StartOnline   \* TRUE: every device starts connected and caught up
 
@@ -366,13 +369,19 @@ ServerWrites(k, val) ==
   /\ hist' = [hist EXCEPT !.swrites = @ + 1]
   /\ UNCHANGED <<now, dev, socks, gone, c2s>>
 
-\* code: Colibri's removeMember(): sync.commit(rows, null, null) on live chores, with the
-\* member taken out of their rotation. An edit like any other, at the server's
-\* time; the closed sockets are DeviceLosesSocket.
+\* code: Colibri's removeMember(): sync.commit(rows, null, null) on live chores,
+\* with the member taken out of their rotation; the closed sockets are
+\* DeviceLosesSocket. Cozycal's callTool(): sync.commit(book.syncRows(), null,
+\* agent.id), where an assistant puts or removes a row of theirs. A put may
+\* create the row, or write the contents it holds; a remove needs a live row.
+\* ToolBook.syncRows gives `now`, or max(now, stored.u + 1) when a version is
+\* stored. Colibri's edits, with AnyServerEdit FALSE, are a subset: a live
+\* row, new contents. An edit like any other, at the server's time.
 ServerEditsRow(k, val) ==
-  LET u == Max(now, srv[k].u + 1) IN
+  LET u == IF srv[k].has THEN Max(now, srv[k].u + 1) ELSE now IN
   /\ hist.sedits < MaxServerEdits
-  /\ srv[k].has /\ srv[k].v # Del /\ srv[k].v # val
+  /\ IF AnyServerEdit THEN val = Del => SrvVal(k) # Del
+     ELSE srv[k].has /\ srv[k].v # Del /\ srv[k].v # val /\ val # Del
   /\ LET st == Commit(k :> [v |-> val, u |-> u]) IN
      /\ srv' = st.srv
      /\ seq' = st.seq
@@ -399,7 +408,7 @@ Next ==
   \/ \E n \in Sockets : ServerHandlesPush(n)
   \/ \E n \in Sockets : ServerDropsSocket(n)
   \/ \E k \in ServerKeys, val \in Vals : ServerWrites(k, val)
-  \/ \E k \in DeviceKeys, val \in Vals : ServerEditsRow(k, val)
+  \/ \E k \in DeviceKeys, val \in Contents : ServerEditsRow(k, val)
 
 Spec == Init /\ [][Next]_vars
 

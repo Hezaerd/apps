@@ -139,7 +139,7 @@ a row the device already parsed leaves that device with a version no one else ha
 
 ## Verification
 
-`verification/sync/Sync.tla` models the engine and `SyncServer`, with Colibri's server writes. The
+`verification/sync/Sync.tla` models the engine and `SyncServer`, with Colibri's server writes and Cozycal's assistant writes. The
 [`verify-sync`](.claude/skills/verify-sync/SKILL.md) skill says which code each part of the model
 stands for, and how to mirror a change into it. Then run:
 
