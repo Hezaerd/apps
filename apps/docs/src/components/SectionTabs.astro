@@ -1,0 +1,67 @@
+---
+import { firstLink, hasCurrent, sections } from '../lib/nav';
+
+const tabs = sections(Astro.locals.starlightRoute.sidebar).map((section) => ({
+  label: section.label,
+  href: firstLink(section)?.href ?? '/',
+  current: hasCurrent(section),
+}));
+---
+
+<nav class="section-tabs" aria-label="Sections">
+  <ul>
+    {
+      tabs.map((tab) => (
+        <li>
+          <a href={tab.href} aria-current={tab.current ? 'true' : undefined}>
+            {tab.label}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+
+<style>
+  .section-tabs {
+    height: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  ul {
+    display: flex;
+    gap: 2rem;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 100%;
+    white-space: nowrap;
+    font-size: var(--sl-text-sm);
+    font-weight: 500;
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  a:hover {
+    color: var(--sl-color-white);
+  }
+  a[aria-current] {
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+  a[aria-current]::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--hz-gradient);
+  }
+</style>

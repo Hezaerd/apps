@@ -13,7 +13,9 @@ Everything I build, in one place: small, fast Windows tools written in Rust with
 Shared code:
 
 - [`winshell`](crates/winshell) (Rust): start with Windows, and taskbar theme and DPI, for tray apps.
-- `packages/` (TypeScript): code shared between the web apps. Empty for now.
+- `packages/` (TypeScript): code shared between the web apps.
+
+The documentation site for every app is in [`apps/docs`](apps/docs), built with Astro and Starlight.
 
 ## Layout
 

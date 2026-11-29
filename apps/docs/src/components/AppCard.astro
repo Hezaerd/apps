@@ -1,0 +1,95 @@
+---
+import type { ImageMetadata } from 'astro';
+
+interface Props {
+  name: string;
+  href: string;
+  icon: ImageMetadata;
+  kind: string;
+}
+
+const { name, href, icon, kind } = Astro.props;
+---
+
+<a class="app-card not-content" href={href}>
+  <span class="top">
+    <img src={icon.src} width="40" height="40" alt="" loading="lazy" />
+    <span class="kind">{kind}</span>
+  </span>
+  <span class="name">{name}</span>
+  <span class="body"><slot /></span>
+  <span class="more">Read the docs →</span>
+</a>
+
+<style>
+  .app-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 1.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 1rem;
+    background: var(--hz-card);
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+    transition:
+      transform 0.2s ease,
+      border-color 0.2s ease;
+  }
+  /* The gradient border shows on hover. */
+  .app-card::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    padding: 1px;
+    border-radius: inherit;
+    background: var(--hz-gradient);
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .app-card:hover {
+    transform: translateY(-2px);
+  }
+  .app-card:hover::before {
+    opacity: 1;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+  }
+  img {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.6rem;
+  }
+  .kind {
+    padding: 0.15rem 0.6rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 999px;
+    font-size: var(--sl-text-2xs);
+    color: var(--sl-color-gray-3);
+  }
+  .name {
+    font-size: var(--sl-text-lg);
+    font-weight: 600;
+    color: var(--sl-color-white);
+  }
+  .body {
+    flex: 1;
+    font-size: var(--sl-text-sm);
+    line-height: 1.6;
+  }
+  .more {
+    margin-top: 0.5rem;
+    font-size: var(--sl-text-sm);
+    font-weight: 500;
+    color: var(--sl-color-text-accent);
+  }
+</style>

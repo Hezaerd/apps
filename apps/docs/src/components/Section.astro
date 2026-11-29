@@ -1,0 +1,44 @@
+---
+interface Props {
+  title: string;
+  subtitle?: string;
+  description?: string;
+}
+
+const { title, subtitle, description } = Astro.props;
+---
+
+<section class="landing-section not-content">
+  <h2>
+    {title}
+    {subtitle && <span>{subtitle}</span>}
+  </h2>
+  {description && <p>{description}</p>}
+  <div class="content"><slot /></div>
+</section>
+
+<style>
+  .landing-section {
+    padding-block: 3rem 1rem;
+  }
+  h2 {
+    max-width: 22ch;
+    font-size: clamp(2rem, 1rem + 3vw, 3rem);
+    line-height: 1.05;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    color: var(--sl-color-white);
+  }
+  h2 span {
+    display: block;
+    color: var(--sl-color-gray-3);
+  }
+  p {
+    max-width: 40rem;
+    margin-top: 1rem;
+    color: var(--sl-color-gray-3);
+  }
+  .content {
+    margin-top: 2rem;
+  }
+</style>

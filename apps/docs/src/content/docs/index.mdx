@@ -1,0 +1,71 @@
+---
+title: Hezaerd Apps
+description: Guides for Aperture, Tide, Cozycal and Colibri, and for the repository they live in.
+template: splash
+hero:
+  title: Small apps, <span class="muted">clear docs</span>
+  tagline: Fast Windows tools written in Rust and installable web apps on Cloudflare Workers, all built in one repository. Here is how to use them and how to work on them.
+  actions:
+    - text: Read the docs
+      link: /repository/introduction/
+      icon: right-arrow
+      variant: primary
+    - text: View on GitHub
+      link: https://github.com/Hezaerd/apps
+      icon: github
+      variant: minimal
+---
+
+import AppCard from '../../components/AppCard.astro';
+import Grid from '../../components/Grid.astro';
+import Section from '../../components/Section.astro';
+import { LinkCard } from '@astrojs/starlight/components';
+import aperture from '../../assets/apps/aperture.svg';
+import tide from '../../assets/apps/tide.svg';
+import cozycal from '../../assets/apps/cozycal.png';
+import colibri from '../../assets/apps/colibri.png';
+
+<Section
+  title="Four apps"
+  subtitle="each with its own guide"
+  description="Two tray tools for Windows and two web apps you can install on a phone or tablet."
+>
+  <Grid columns={4}>
+    <AppCard name="Aperture" kind="Windows" icon={aperture} href="/aperture/introduction/">
+      Screenshots, annotations, GIF and MP4 recording, and text copying from the screen.
+    </AppCard>
+    <AppCard name="Tide" kind="Windows" icon={tide} href="/tide/introduction/">
+      A tray volume mixer with one slider per app.
+    </AppCard>
+    <AppCard name="Cozycal" kind="Web app" icon={cozycal} href="/cozycal/introduction/">
+      A cozy, local-first study agenda that syncs across devices.
+    </AppCard>
+    <AppCard name="Colibri" kind="Web app" icon={colibri} href="/colibri/introduction/">
+      A shared chore planner for the family.
+    </AppCard>
+  </Grid>
+</Section>
+
+<Section
+  title="One repository"
+  subtitle="for everything"
+  description="Rust and TypeScript live side by side, with one toolchain pin and one lockfile each."
+>
+  <Grid columns={3}>
+    <LinkCard
+      title="How it's laid out"
+      description="Where apps, shared crates and shared packages go."
+      href="/repository/layout/"
+    />
+    <LinkCard
+      title="Build and check"
+      description="Cargo for the Windows apps, Bun for the web apps."
+      href="/repository/build/"
+    />
+    <LinkCard
+      title="Releases and deploys"
+      description="Tags per app, and deploys from main."
+      href="/repository/releases/"
+    />
+  </Grid>
+</Section>
