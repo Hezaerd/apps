@@ -1,0 +1,86 @@
+---
+/** The landing page's trailers: one row per entry in `src/trailers.ts`, text beside the film. */
+import Section from './Section.astro';
+import Trailer from './Trailer.astro';
+import { trailers } from '../trailers';
+---
+
+{
+  trailers.length > 0 && (
+    <Section label="Trailers" description="Short films of the apps at work.">
+      {trailers.map((trailer) => (
+        <article class="feature">
+          <div class="text">
+            <h3>
+              {trailer.icon && (
+                <img src={trailer.icon.src} width="32" height="32" alt="" loading="lazy" />
+              )}
+              {trailer.app}
+              <span class="meta">{trailer.duration}</span>
+            </h3>
+            <p>{trailer.description}</p>
+            <a class="hz-link" href={trailer.href}>
+              Read the docs →
+            </a>
+          </div>
+          <Trailer id={trailer.id} />
+        </article>
+      ))}
+    </Section>
+  )
+}
+
+<style>
+  .feature {
+    display: grid;
+    gap: 1.25rem;
+    padding-block: 1.5rem;
+    border-bottom: 1px solid var(--sl-color-hairline-light);
+  }
+  @media (min-width: 50rem) {
+    .feature {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      align-items: start;
+      gap: 2.5rem;
+    }
+  }
+  .text {
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+  }
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0;
+    font-size: var(--sl-text-lg);
+    font-weight: 600;
+    font-stretch: 105%;
+    letter-spacing: -0.02em;
+    color: var(--sl-color-white);
+  }
+  img {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5rem;
+    filter: grayscale(1);
+    opacity: 0.75;
+  }
+  .meta {
+    font-size: var(--sl-text-xs);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--sl-color-gray-4);
+    font-variant-numeric: tabular-nums;
+  }
+  p {
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .hz-link {
+    margin-top: 0.5rem;
+    font-size: var(--sl-text-sm);
+  }
+</style>
