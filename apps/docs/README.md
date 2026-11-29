@@ -22,7 +22,7 @@ rather than `cf` like the other web apps, because `cf` switches Astro projects t
 adapter, which a fully static site doesn't need.
 
 `.github/workflows/docs.yml` checks, builds and dry-runs the deploy on every pull request that
-touches the docs. On a push to `main`, it deploys when the repository variable `DOCS_DEPLOY` is
+touches the docs. On a push to `master`, it deploys when the repository variable `DOCS_DEPLOY` is
 `true`, with the same `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets as the other apps.
 
 ## Where things are

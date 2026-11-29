@@ -17,7 +17,7 @@ Rust with [Rune](https://github.com/anomalyco/rune), and installable web apps on
 
 ## Shared code
 
-- [`winshell`](https://github.com/Hezaerd/apps/tree/main/crates/winshell) (Rust): start with
+- [`winshell`](https://github.com/Hezaerd/apps/tree/master/crates/winshell) (Rust): start with
   Windows, and taskbar theme and DPI, for tray apps.
 - `packages/` (TypeScript): code shared between the web apps.
 

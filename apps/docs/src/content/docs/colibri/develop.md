@@ -21,5 +21,5 @@ bun run build    # production build
 ## Deploys
 
 `.github/workflows/colibri.yml` checks and builds every pull request that touches Colibri or a
-shared package. On a push to `main`, it deploys when the repository variable `COLIBRI_DEPLOY` is
+shared package. On a push to `master`, it deploys when the repository variable `COLIBRI_DEPLOY` is
 `true`.

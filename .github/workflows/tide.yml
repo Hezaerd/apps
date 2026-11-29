@@ -10,7 +10,7 @@ on:
       - 'rust-toolchain.toml'
       - '.github/workflows/tide*.yml'
   push:
-    branches: [main]
+    branches: [master]
     paths: *paths
   workflow_call:
 

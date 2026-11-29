@@ -4,7 +4,7 @@ description: Report a bug, suggest a feature, or send a pull request.
 ---
 
 Bug reports, ideas, and pull requests are welcome. Everyone taking part must follow the
-[Code of Conduct](https://github.com/Hezaerd/apps/blob/main/apps/aperture/CODE_OF_CONDUCT.md).
+[Code of Conduct](https://github.com/Hezaerd/apps/blob/master/apps/aperture/CODE_OF_CONDUCT.md).
 
 ## Report a bug
 
@@ -20,7 +20,7 @@ nobody has reported it, open a new issue with:
 
 ## Send a pull request
 
-1. Fork the repository and create a branch from `main`.
+1. Fork the repository and create a branch from `master`.
 2. Make your change. Keep each pull request focused on one thing.
 3. Run the checks. CI runs the same ones.
 4. Open a pull request that explains what changed and why. Link the issue it fixes.
@@ -43,4 +43,4 @@ cargo build --release -p aperture
 ```
 
 The full guide is
-[CONTRIBUTING.md](https://github.com/Hezaerd/apps/blob/main/apps/aperture/CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/Hezaerd/apps/blob/master/apps/aperture/CONTRIBUTING.md).

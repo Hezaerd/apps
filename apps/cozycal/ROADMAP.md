@@ -102,7 +102,7 @@ Defaults apply unless changed.
 | Calendar feed privacy         | A long secret address, since Apple Calendar cannot log in          |
 | Reminder defaults             | Off; turned on per block                                           |
 | Photo limits                  | Shrunk on the device to about 2000 px before upload                |
-| Repository and deploys        | The apps monorepo; CI deploys every merge to `main`                |
+| Repository and deploys        | The apps monorepo; CI deploys every merge to `master`                |
 
 ## Still blurred: needs an experiment
 

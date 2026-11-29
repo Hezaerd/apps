@@ -21,7 +21,7 @@ Open an issue that describes the problem you want to solve, not only the solutio
 
 ## Send a pull request
 
-1. Fork the repository and create a branch from `main`.
+1. Fork the repository and create a branch from `master`.
 2. Make your change. Keep each pull request focused on one thing.
 3. Run the checks below. CI runs the same ones.
 4. Open a pull request that explains what changed and why. Link the issue it fixes.
