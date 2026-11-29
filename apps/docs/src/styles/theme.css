@@ -181,6 +181,8 @@ starlight-toc a[aria-current='true'] {
   border-radius: 0.35rem;
   background: var(--hz-pill);
   color: var(--sl-color-gray-1);
+  /* Long Windows paths break rather than run past the column. */
+  overflow-wrap: anywhere;
 }
 .sl-markdown-content table {
   font-size: var(--sl-text-sm);

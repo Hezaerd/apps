@@ -3,10 +3,15 @@ title: Files and logs
 description: Where Aperture keeps its preferences and its log.
 ---
 
-| File        | Store build (clean install)                                                                               | Portable build                         |
-| ----------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Preferences | `%LOCALAPPDATA%\Packages\Hezaerd.ApertureScreenshot_s4cv0v618cbgy\LocalCache\Roaming\Aperture\prefs.json` | `%APPDATA%\Aperture\prefs.json`        |
-| Log         | `%LOCALAPPDATA%\Packages\Hezaerd.ApertureScreenshot_s4cv0v618cbgy\LocalCache\Local\Aperture\aperture.log` | `%LOCALAPPDATA%\Aperture\aperture.log` |
+**Store build**, after a clean install:
+
+- Preferences: `%LOCALAPPDATA%\Packages\Hezaerd.ApertureScreenshot_s4cv0v618cbgy\LocalCache\Roaming\Aperture\prefs.json`
+- Log: `%LOCALAPPDATA%\Packages\Hezaerd.ApertureScreenshot_s4cv0v618cbgy\LocalCache\Local\Aperture\aperture.log`
+
+**Portable build**:
+
+- Preferences: `%APPDATA%\Aperture\prefs.json`
+- Log: `%LOCALAPPDATA%\Aperture\aperture.log`
 
 Windows can reuse existing files from the portable paths when you switch to the Store build.
 
