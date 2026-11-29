@@ -9,9 +9,9 @@ export interface Reminder {
   at: number;
   title: string;
   body: string;
-  /** Where the app opens when they taps the notification. */
+  /** Where the app opens when the user taps the notification. */
   url: string;
-  /** Sent by an assistant, so never during their quiet hours, even when the alarm runs late. */
+  /** Sent by an assistant, so never during the user's quiet hours, even when the alarm runs late. */
   fromAgent?: true;
 }
 
@@ -52,7 +52,7 @@ function zoneOffset(instant: number, timeZone: string): number {
 }
 
 /**
- * The instant of a wall-clock time in their time zone. Blocks are stored as a date and minutes
+ * The instant of a wall-clock time in the user's time zone. Blocks are stored as a date and minutes
  * since midnight, with no zone, so that a 9 o'clock block stays at 9 o'clock.
  */
 export function zonedTime(date: string, minutes: number, timeZone: string): number {

@@ -20,7 +20,7 @@ const CHORES = {
     schedule: { kind: 'days', days: [0, 1, 2, 3, 4, 5, 6], every: 1 },
     times: ['20:00'],
     turns: 'week',
-    rotation: ['laura', 'jules', 'moi'],
+    rotation: ['laura', 'jules', 'leo'],
   },
   poubelles: {
     title: 'Poubelles',
@@ -28,7 +28,7 @@ const CHORES = {
     schedule: { kind: 'days', days: [1, 4], every: 1 },
     times: ['20:00'],
     turns: 'week',
-    rotation: ['jules', 'moi'],
+    rotation: ['jules', 'leo'],
   },
   linge: {
     title: 'Linge',
@@ -36,19 +36,19 @@ const CHORES = {
     schedule: { kind: 'days', days: [3, 0], every: 1 },
     times: ['10:00'],
     turns: 'week',
-    rotation: ['laura', 'moi'],
+    rotation: ['laura', 'leo'],
   },
-  chat: { ...SUGGESTIONS[1], rotation: ['jules', 'moi', 'laura'] },
-  table: { ...SUGGESTIONS[2], rotation: ['laura', 'jules', 'moi'] },
-  sdb: { ...SUGGESTIONS[5], rotation: ['moi', 'laura', 'jules'] },
-  aspi: { ...SUGGESTIONS[6], rotation: ['jules', 'moi', 'laura'] },
+  chat: { ...SUGGESTIONS[1], rotation: ['jules', 'leo', 'laura'] },
+  table: { ...SUGGESTIONS[2], rotation: ['laura', 'jules', 'leo'] },
+  sdb: { ...SUGGESTIONS[5], rotation: ['leo', 'laura', 'jules'] },
+  aspi: { ...SUGGESTIONS[6], rotation: ['jules', 'leo', 'laura'] },
   courses: {
     title: 'Faire les courses',
     emoji: '🛒',
     schedule: { kind: 'days', days: [6], every: 1 },
     times: [null],
     turns: 'each',
-    rotation: ['laura', 'moi'],
+    rotation: ['laura', 'leo'],
   },
 };
 
@@ -64,7 +64,7 @@ async function push(member, rows) {
 }
 
 async function main() {
-  // Laura starts the household and invites the others, so they is its owner.
+  // Laura starts the household and invites the others, so Laura is its owner.
   const laura = await signUp('Laura', 'rose', {
     householdName: 'La maison',
     timeZone: 'America/Puerto_Rico',
@@ -73,7 +73,7 @@ async function main() {
   const members = {
     laura,
     jules: await signUp('Jules', 'ciel', { inviteCode: code }),
-    leo: await signUp('Moi', 'menthe', { inviteCode: code }),
+    leo: await signUp('Léo', 'menthe', { inviteCode: code }),
   };
   await Promise.all(
     Object.values(members).map(async (member) => {
@@ -81,7 +81,7 @@ async function main() {
     }),
   );
 
-  // Laura can be nudged and Jules cannot. Their device's host resolves nowhere, which the dev server
+  // Laura can be nudged and Jules cannot. Laura's device host resolves nowhere, which the dev server
   // allows, so no push leaves the machine.
   const browserKey = createECDH('prime256v1');
   browserKey.generateKeys();
@@ -131,7 +131,7 @@ async function main() {
   }
   for (const [member, rows] of ticks) if (rows.length > 0) await push(member, rows);
 
-  // Tomorrow's Vaisselle goes to Laura, so Léo's week shows one day in their colour.
+  // Tomorrow's Vaisselle goes to Laura, so Léo's week shows one day in Laura's colour.
   const key = occurrenceKey('vaisselle', addDays(today, 1));
   await push(members.leo, [
     { c: 'overrides', k: key, v: { key, assignee: members.laura.id, by: members.leo.id }, u: now },

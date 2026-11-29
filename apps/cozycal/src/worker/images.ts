@@ -2,7 +2,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const IMAGE_ID = /^[0-9a-f]{64}$/;
 
 /**
- * Stores and serves the images they imports. An image is named by the hash of its bytes, so it
+ * Stores and serves the images users import. An image is named by the hash of its bytes, so it
  * never changes once stored and can be cached for good.
  */
 export async function handleImage(

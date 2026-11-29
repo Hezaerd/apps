@@ -77,7 +77,7 @@ test('the row key is the id, or the date for a day note', () => {
   assert.equal(rowKey('tasks', COLLECTIONS.tasks.schema.parse(WRITTEN_BY_THE_APP.tasks)), 't1');
 });
 
-test('the day of an instant follows their time zone, across the autumn clock change', () => {
+test('the day of an instant follows the user’s time zone, across the autumn clock change', () => {
   // 2026-10-25 01:30 UTC is 03:30 in Paris after the change, and still the 24th in New York.
   const instant = Date.UTC(2026, 9, 25, 1, 30);
   assert.equal(dayIn(instant, 'Europe/Paris'), '2026-10-25');

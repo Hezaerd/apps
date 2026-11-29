@@ -1,6 +1,6 @@
 import { IsoDate as IsoDateSchema } from '../../shared/records.ts';
 
-/** Calendar days travel as `YYYY-MM-DD` strings in their local time zone. */
+/** Calendar days travel as `YYYY-MM-DD` strings in the user's local time zone. */
 export type IsoDate = string;
 
 export function isIsoDate(value: string): value is IsoDate {

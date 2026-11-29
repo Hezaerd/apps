@@ -42,7 +42,7 @@ interface PageSwipeOptions {
 }
 
 /**
- * Lets their swipe the page sideways to the previous or next one. Returns the ref for the element
+ * Lets the user swipe the page sideways to the previous or next one. Returns the ref for the element
  * that holds the page content: it follows the finger, then slides off and the new page slides in.
  * Arrow links that change the page id play the same slide.
  */

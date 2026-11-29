@@ -1,8 +1,8 @@
 # Cozycal v1 roadmap
 
-Cozycal is a cozy study agenda for students, made for the iPad
-and iPhone. V1 is done when they can plan a day, decorate their pages and trust
-that both devices show the same thing.
+Cozycal is a cozy study agenda for students, made for the iPad and the iPhone and built to be calm
+and easy to read. V1 is done when someone can plan a day, decorate their pages and trust that both
+devices show the same thing.
 
 ## Decided
 
@@ -10,7 +10,7 @@ that both devices show the same thing.
 | ------------- | --------------------------------------------------------------------------------------- |
 | Home screen   | Today's plan                                                                            |
 | Writing       | Typed text. Apple Pencil is for doodles on top of a page                                |
-| iPad          | A fixed-format paper page that they decorates                                            |
+| iPad          | A fixed-format paper page to decorate                                                   |
 | iPhone        | A reflowed quick view (plan, tasks) plus a zoomable picture of the decorated page       |
 | Decorating    | Stickers, washi tape, photos, colour themes, Pencil doodles. iPad only                  |
 | Stickers      | An original starter set, plus importing any transparent image                           |
@@ -19,7 +19,7 @@ that both devices show the same thing.
 | Address       | A subdomain of a domain already owned, DNS on Cloudflare                                |
 | Language      | French, weeks start on Monday                                                           |
 | Reading       | Lexend for text, Caveat for titles only, cream paper, no italics, no all-caps body text |
-| Test hardware | One iPhone. No iPad or Apple Pencil before they has the app                              |
+| Test hardware | One iPhone. No iPad or Apple Pencil at first                                            |
 | Not in v1     | Habit tracker, quarter page, handwriting as text entry, sharing, Android, dark mode     |
 
 ## Data shape
@@ -44,7 +44,7 @@ local wall-clock values with no time zone.
 
 ## Milestones
 
-Each one ends with a check on the real surface. Device checks marked **iPhone** need the owner.
+Each one ends with a check on the real surface. Device checks marked **iPhone** need a real device.
 
 1. **Paper day page, on-device only.** _Done._ Fixed-format page with schedule blocks, subjects,
    priorities, to-do, mood and journal; the iPhone quick view of the same day.
@@ -57,16 +57,16 @@ Each one ends with a check on the real surface. Device checks marked **iPhone** 
    merged later. The collections stay in IndexedDB; a sync engine beside them sends each changed
    row to one Durable Object per person, newest version of a row wins.
 5. **Decorate.** _Done and deployed; touch gestures on a real iPad are unchecked._ Twenty starter
-   stickers, their own imported images, washi tape, photos kept on the device then sent to R2,
+   stickers, imported images, washi tape, photos kept on the device then sent to R2,
    five colour themes, and on the iPhone a zoomable view of the decorated page.
 6. **Reminders and calendar feed.** _Done and deployed; delivery to a real iPhone is unchecked._
-   A notification five minutes before a block that asks for one. Sent by their Durable Object with
+   A notification five minutes before a block that asks for one. Sent by the account's Durable Object with
    an alarm, so they arrive with the app closed. A secret
-   address feeds their blocks to Apple Calendar.
+   address feeds the blocks to Apple Calendar.
 7. **Pencil doodles.** _Done and deployed; never tried with a real Pencil._ Six inks, three
    widths, an eraser that removes whole strokes, undo.
 8. **Ready for everyday use.** _Mostly done._ Settings (reading font, plain titles, visible hours), "move to
-   today" for unfinished tasks, a copy of them data as a file. Left: the checks below, the final
+   today" for unfinished tasks, a copy of the data as a file. Left: the checks below, the final
    domain, and iOS splash screens.
 
 ## Checks only a person can do
@@ -81,28 +81,28 @@ All on a real iPhone, at the deployed address.
 5. Create the calendar in Réglages and open it in Apple Calendar: the blocks show.
 6. On a borrowed iPad: stickers move, resize and turn; the Pencil draws smoothly.
 
-Passkeys, saved data and the Home Screen icon belong to one address. They should install the app
-only once it is on its final domain, or they would have to start again.
+Passkeys, saved data and the Home Screen icon belong to one address. Install the app only
+once it is on its final domain, or everything has to start again.
 
-Pencil is last on purpose: it cannot be tested on real hardware before launch, so it must be
+Pencil is last on purpose: it cannot be tested on real hardware at first, so it must be
 able to ship a little later without holding the rest back.
 
 ## Still blurred: needs a decision
 
 Defaults apply unless changed.
 
-| Question                      | Default                                                              |
-| ----------------------------- | -------------------------------------------------------------------- |
-| Exact subdomain               | None yet. Needed before milestone 2                                  |
-| Visible hours on the schedule | 7 h to 22 h, changeable in settings                                  |
-| Unfinished tasks              | Stay on their day; a "move to today" button, never automatic         |
-| Which pages can be decorated  | Day, week and month                                                  |
-| Starting subjects             | None; they creates their own on first launch                            |
-| Who has an account            | Only their. Each account keeps a recovery code                          |
-| Calendar feed privacy         | A long secret address, since Apple Calendar cannot log in            |
-| Reminder defaults             | Off; they turns them on per block                                     |
-| Photo limits                  | Shrunk on the device to about 2000 px before upload                  |
-| Repository and deploys        | Private GitHub repository, deploys run by hand with `bun run deploy` |
+| Question                      | Default                                                            |
+| ----------------------------- | ------------------------------------------------------------------ |
+| Exact subdomain               | None yet. Needed before milestone 2                                |
+| Visible hours on the schedule | 7 h to 22 h, changeable in settings                                |
+| Unfinished tasks              | Stay on their day; a "move to today" button, never automatic       |
+| Which pages can be decorated  | Day, week and month                                                |
+| Starting subjects             | None; each person creates their own on first launch                |
+| Who has an account            | Anyone with an invitation code; each account keeps a recovery code |
+| Calendar feed privacy         | A long secret address, since Apple Calendar cannot log in          |
+| Reminder defaults             | Off; turned on per block                                           |
+| Photo limits                  | Shrunk on the device to about 2000 px before upload                |
+| Repository and deploys        | The apps monorepo; CI deploys every merge to `main`                |
 
 ## Still blurred: needs an experiment
 
@@ -120,7 +120,7 @@ These are facts to observe, not choices. Each is settled inside the milestone na
 | Can iPhone photos (HEIC) be shrunk in the browser before upload?                     | 6          |
 | Does Web Push reach a locked iPhone, and how late?                                   | 7          |
 | How often does Apple Calendar refresh a subscribed feed?                             | 7          |
-| Is Pencil drawing smooth enough with pointer events? No hardware to test at first | 8          |
+| Is Pencil drawing smooth enough with pointer events? No hardware to test at first    | 8          |
 
 If the sync experiment fails, the fallback is a hand-written change log between IndexedDB and the
 Durable Object, which leaves the collections and the UI unchanged.

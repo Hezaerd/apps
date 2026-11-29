@@ -4,7 +4,7 @@ import { assets } from '../data/db.ts';
 import type { Asset } from '../data/db.ts';
 
 /**
- * The bytes of the images they imports. They are kept on the device first, so a photo shows at
+ * The bytes of the images the user imports. They are kept on the device first, so a photo shows at
  * once and offline; a queue then sends each one to the server, and another device fetches the
  * ones it is missing.
  */
@@ -128,7 +128,7 @@ async function sha256(blob: Blob): Promise<string> {
 }
 
 /**
- * Shrinks an image picked from them library and keeps it on the device.
+ * Shrinks an image picked from the photo library and keeps it on the device.
  * Stickers stay PNG to keep their transparent background; photos become JPEG.
  */
 export async function importImage(file: Blob, kind: Asset['kind']): Promise<Asset> {

@@ -12,7 +12,7 @@ const date = parseIsoDate;
 const [laura, jules, leo] = [
   { id: 'laura', name: 'Laura', color: 'rose' },
   { id: 'jules', name: 'Jules', color: 'ciel' },
-  { id: 'moi', name: 'Moi', color: 'menthe' },
+  { id: 'leo', name: 'Léo', color: 'menthe' },
 ].map((member) => memberSchema.parse(member).id);
 
 const chore = (fields: Record<string, unknown>) =>
@@ -115,9 +115,9 @@ test('the local clock reads the device time', () => {
 test('members who share an initial get two letters, the others one', () => {
   const members = [
     { id: 'a', name: 'Laura', color: 'rose' },
-    { id: 'b', name: 'Moi', color: 'ciel' },
+    { id: 'b', name: 'Léo', color: 'ciel' },
     { id: 'c', name: 'élodie', color: 'menthe' },
   ].map((member) => memberSchema.parse(member));
-  assert.deepEqual([...memberMarks(members).values()], ['Ma', 'Mo', 'É']);
-  assert.deepEqual([...memberMarks(members.slice(1)).values()], ['M', 'É']);
+  assert.deepEqual([...memberMarks(members).values()], ['La', 'Lé', 'É']);
+  assert.deepEqual([...memberMarks(members.slice(1)).values()], ['L', 'É']);
 });

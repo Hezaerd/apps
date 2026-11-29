@@ -3,7 +3,7 @@ import { useLiveQuery } from '@tanstack/react-db';
 import { settings } from './db.ts';
 import type { Settings } from './db.ts';
 
-/** Their settings, with a value for everything. The stored row only holds what they changed. */
+/** The user's settings, with a value for everything. The stored row only holds what they changed. */
 export type Prefs = Required<Omit<Settings, 'id'>>;
 
 export const DEFAULT_PREFS: Prefs = {

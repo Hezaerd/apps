@@ -7,7 +7,7 @@ export type ReminderState =
   | 'unsupported'
   /** An iPhone or iPad where the app is still open in Safari. */
   | 'needs-install'
-  /** They refused notifications; only the system settings can undo that. */
+  /** The user refused notifications; only the system settings can undo that. */
   | 'blocked'
   | 'off'
   | 'on';

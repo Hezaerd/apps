@@ -89,7 +89,7 @@ export interface ResolvedClient {
 
 /**
  * What https://chatgpt.com/oauth/client.json listed on 2026-11-14. chatgpt.com has refused that
- * fetch from a Worker, and without a copy their first connection would stop at the consent page.
+ * fetch from a Worker, and without a copy the first connection would stop at the consent page.
  */
 const PINNED_REDIRECTS: Readonly<Record<string, readonly string[]>> = {
   'https://chatgpt.com/oauth/client.json': [

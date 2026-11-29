@@ -11,7 +11,7 @@ import type { Home as HomeClass } from './home.ts';
 
 const laura = memberIdSchema.parse('laura');
 const jules = memberIdSchema.parse('jules');
-const leo = memberIdSchema.parse('moi');
+const leo = memberIdSchema.parse('leo');
 
 const table: Chore = {
   id: 'table',
@@ -147,7 +147,7 @@ async function household(t: TestContext, start: number) {
   for (const [id, name, color] of [
     [laura, 'Laura', 'rose'],
     [jules, 'Jules', 'ciel'],
-    [leo, 'Moi', 'menthe'],
+    [leo, 'Léo', 'menthe'],
   ] as const)
     home.upsertMember({ id, name, color });
 
@@ -218,7 +218,7 @@ test('a due reminder goes only to the assignee’s devices, and only once', asyn
   await h.subscribe(laura, 'https://push.test/laura-phone');
   await h.subscribe(laura, 'https://push.test/laura-ipad');
   await h.subscribe(jules, 'https://push.test/jules-phone');
-  assert.equal(h.alarm(), reminderAt, 'the alarm waits for 19:30 utc-4');
+  assert.equal(h.alarm(), reminderAt, 'the alarm waits for 19:30 UTC-4');
 
   h.at(reminderAt);
   await h.home.alarm();
@@ -359,10 +359,10 @@ test('a later edit moves the household digest and one alarm sends each member th
   const h = await household(t, start);
   const lauraEndpoint = 'https://push.test/laura-phone';
   const julesEndpoint = 'https://push.test/jules-phone';
-  const moiEndpoint = 'https://push.test/leo-phone';
+  const leoEndpoint = 'https://push.test/leo-phone';
   await h.subscribe(laura, lauraEndpoint);
   await h.subscribe(jules, julesEndpoint);
-  await h.subscribe(leo, moiEndpoint);
+  await h.subscribe(leo, leoEndpoint);
   await h.sync(laura, [grocery({ ...milk, id: 'oeufs', name: 'Œufs' })]);
   assert.equal(h.alarm(), start + 5 * minute);
 
@@ -381,7 +381,7 @@ test('a later edit moves the household digest and one alarm sends each member th
     [
       { endpoint: julesEndpoint, payload: digest('Laura a ajouté Œufs') },
       { endpoint: lauraEndpoint, payload: digest('Jules a ajouté Lait') },
-      { endpoint: moiEndpoint, payload: digest('Laura et Jules ont ajouté Œufs et Lait') },
+      { endpoint: leoEndpoint, payload: digest('Laura et Jules ont ajouté Œufs et Lait') },
     ],
   );
   assert.equal(h.alarm(), reminderAt);
@@ -445,9 +445,9 @@ test('co-edited groceries use the earliest snapshot even for its author’s dige
   const start = Date.parse('2026-11-16T22:00:00Z');
   const h = await household(t, start);
   const lauraEndpoint = 'https://push.test/laura-phone';
-  const moiEndpoint = 'https://push.test/leo-phone';
+  const leoEndpoint = 'https://push.test/leo-phone';
   await h.subscribe(laura, lauraEndpoint);
-  await h.subscribe(leo, moiEndpoint);
+  await h.subscribe(leo, leoEndpoint);
   await h.sync(laura, [grocery(milk)]);
   await h.sync(jules, [grocery({ ...milk, qty: '2 L' })]);
   await h.sync(leo, [grocery(butter), { c: 'groceries', k: butter.id, v: null }]);
@@ -458,7 +458,7 @@ test('co-edited groceries use the earliest snapshot even for its author’s dige
     h.received.toSorted((a, b) => a.endpoint.localeCompare(b.endpoint)),
     [
       { endpoint: lauraEndpoint, payload: digest('Jules a ajouté Lait') },
-      { endpoint: moiEndpoint, payload: digest('Laura et Jules ont ajouté Lait') },
+      { endpoint: leoEndpoint, payload: digest('Laura et Jules ont ajouté Lait') },
     ],
   );
 });
@@ -611,7 +611,7 @@ test('the alarm sends a reminder and a digest due together before the next diges
   assert.equal(h.alarm(), next);
   h.at(next);
   await h.home.alarm();
-  assert.deepEqual(h.received.at(-1), { endpoint, payload: digest('Moi a modifié Beurre') });
+  assert.deepEqual(h.received.at(-1), { endpoint, payload: digest('Léo a modifié Beurre') });
   assert.equal(h.alarm(), tomorrowAt);
 });
 
@@ -700,12 +700,12 @@ test('each refused nudge says why', async (t) => {
 
   const quiet = { ok: false, code: 'quiet_hours' };
   h.at(Date.parse('2026-11-17T02:00:00Z'));
-  assert.deepEqual(await h.home.nudge(today, jules), quiet, '22:00 utc-4 is quiet');
+  assert.deepEqual(await h.home.nudge(today, jules), quiet, '22:00 UTC-4 is quiet');
   h.at(Date.parse('2026-11-17T10:59:00Z'));
-  assert.deepEqual(await h.home.nudge(today, jules), quiet, '06:59 utc-4 is quiet');
+  assert.deepEqual(await h.home.nudge(today, jules), quiet, '06:59 UTC-4 is quiet');
   const sent = Date.parse('2026-11-16T11:00:00Z');
   h.at(sent);
-  assert.equal((await h.home.nudge(today, jules)).ok, true, '07:00 utc-4 is allowed');
+  assert.equal((await h.home.nudge(today, jules)).ok, true, '07:00 UTC-4 is allowed');
   h.at(sent + 59 * 60_000);
   assert.deepEqual(await h.home.nudge(today, leo), {
     ok: false,

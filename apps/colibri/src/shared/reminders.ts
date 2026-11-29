@@ -4,8 +4,11 @@ import { parseIsoDate } from './records.ts';
 import type { IsoDate, Member, MemberId, OccurrenceKey } from './records.ts';
 import { addDays, occursOn } from './rotation.ts';
 
-/** The household's clock until someone sets another zone. */
-export const DEFAULT_ZONE = 'America/Puerto_Rico';
+/**
+ * The household's clock when it has no zone of its own. Households store the zone of the device
+ * that created them; ones created before that kept UTC-4, with no daylight saving time.
+ */
+export const DEFAULT_ZONE = 'Etc/GMT+4';
 
 /** A reminder that could not go out on time is dropped once it is this late. */
 export const STALE_MS = 15 * 60_000;

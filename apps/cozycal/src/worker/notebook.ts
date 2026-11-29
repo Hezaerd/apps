@@ -15,7 +15,7 @@ import { COLLECTIONS, dayIn, rowKey } from '../shared/records.ts';
 import type { RowOf } from '../shared/records.ts';
 import { blockReminder, dueReminders, nextReminderAt } from '../shared/reminders.ts';
 import type { PlannedBlock, Reminder } from '../shared/reminders.ts';
-import { inQuietHours, runTool } from './assistant.ts';
+import { OWNER, inQuietHours, runTool } from './assistant.ts';
 import type {
   Agent,
   AgentMessage,
@@ -34,14 +34,14 @@ export type PushDevice = typeof devices.$inferSelect;
 /** Collections whose changes can move a reminder. */
 const REMINDING = new Set(['blocks', 'subjects']);
 
-/** Their zone for "today" until a device or the consent page tells the Notebook theirs. */
+/** The zone for "today" until a device or the consent page tells the Notebook the owner's. */
 const DEFAULT_ZONE = 'Europe/Paris';
 
 /** Push services ask who is sending. A web address is enough; no personal contact is shared. */
 const SENDER = 'https://cozycal.hezaerd.com';
 
 /**
- * One notebook per person: the server-side source of truth their devices sync against.
+ * One notebook per person: the server-side source of truth that person's devices sync against.
  * Rows are opaque JSON; the notebook only orders changes and keeps the newest version of each row.
  */
 export class Notebook extends DurableObject<Env> {
@@ -52,7 +52,7 @@ export class Notebook extends DurableObject<Env> {
     super(ctx, env);
     this.db = drizzle(ctx.storage);
     this.sync = new SyncServer(ctx, this.db, {
-      // Their own edits are stored with `by` null, which the assistants' change feed calls "propriétaire".
+      // The owner's own edits are stored with `by` null, which the assistants' change feed calls OWNER.
       write: (user, incoming, sender) => {
         const { allowed, refused } = this.sync.screen(user, incoming);
         const { accepted, newer } = this.sync.commit(allowed, sender, null);
@@ -93,7 +93,7 @@ export class Notebook extends DurableObject<Env> {
     await this.planAlarm();
   }
 
-  /** Their planned blocks as a calendar file. */
+  /** The planned blocks as a calendar file. */
   calendar(): string {
     return buildCalendar(this.stored<PlannedBlock>('blocks'), this.subjectNames(), Date.now());
   }
@@ -229,7 +229,7 @@ export class Notebook extends DurableObject<Env> {
 
   // ---------- Assistant ----------
 
-  /** Their zone from the consent page, kept only until a device gives one: reminders use that. */
+  /** The owner's zone from the consent page, kept only until a device gives one: reminders use that. */
   noteTimeZone(timeZone: string): void {
     if (this.fact('timeZone') === null) this.setFact('timeZone', timeZone);
   }
@@ -293,7 +293,7 @@ export class Notebook extends DurableObject<Env> {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket', { status: 426 });
     }
-    // Set by the Worker once it has checked their session.
+    // Set by the Worker once it has checked the owner's session.
     const user = request.headers.get('X-User');
     if (!user) return new Response('Missing user', { status: 400 });
     return this.sync.accept(user);
@@ -411,7 +411,7 @@ class ToolBook implements Book {
         if (stored.v !== null && row === null) continue;
         const by =
           stored.by === null
-            ? 'propriétaire'
+            ? OWNER
             : (this.db.select().from(agents).where(eq(agents.id, stored.by)).get()?.name ??
               'un assistant');
         changes.push({ collection: stored.c, id: stored.k, deleted: stored.v === null, by, row });

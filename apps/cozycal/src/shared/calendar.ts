@@ -29,7 +29,7 @@ function fold(line: string): string {
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-/** A "floating" time: no zone, so the calendar shows the same hour they planned. */
+/** A "floating" time: no zone, so the calendar shows the same hour that was planned. */
 function floating(date: string, minutes: number): string {
   return `${date.replaceAll('-', '')}T${pad(Math.floor(minutes / 60))}${pad(minutes % 60)}00`;
 }
@@ -38,7 +38,7 @@ function stamp(instant: number): string {
   return `${new Date(instant).toISOString().replaceAll(/[-:]/g, '').slice(0, 15)}Z`;
 }
 
-/** Their planned blocks as an iCalendar file, for a read-only subscription in Apple Calendar. */
+/** The planned blocks as an iCalendar file, for a read-only subscription in Apple Calendar. */
 export function buildCalendar(
   blocks: PlannedBlock[],
   subjectNames: Map<string, string>,

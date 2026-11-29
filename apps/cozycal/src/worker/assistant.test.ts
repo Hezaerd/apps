@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { COLLECTIONS, rowKey } from '../shared/records.ts';
 import type { Block, DayNote, RowOf, Subject, Task } from '../shared/records.ts';
-import { runTool } from './assistant.ts';
+import { OWNER, runTool } from './assistant.ts';
 import type {
   AgentMessage,
   Book,
@@ -24,7 +24,7 @@ const inDay = (row: { date?: string }, on?: DateFilter) =>
   ('until' in on && (row.date ?? '') <= on.until) ||
   ('from' in on && (row.date ?? '') >= on.from && (row.date ?? '') <= on.to);
 
-/** Their notebook in memory. A call's writes land only when the call succeeds, as in the Notebook. */
+/** A notebook in memory. A call's writes land only when the call succeeds, as in the Notebook. */
 function notebook(initial: Rows, today = '2026-11-14', now = 1000, hasReminderDevice = true) {
   const stored = new Map<string, Map<string, unknown>>();
   for (const [collection, rows] of Object.entries(initial)) {
@@ -127,7 +127,7 @@ const task = (fields: Partial<Task>): Task => ({
   ...fields,
 });
 
-test('a day shows them blocks in order with clock times, priorities first, the note and today', () => {
+test('a day shows the blocks in order with clock times, priorities first, the note and today', () => {
   const { call } = notebook({
     subjects: [maths],
     blocks: [
@@ -226,7 +226,7 @@ test('open tasks are the unticked ones up to today, oldest first, with the late 
   );
 });
 
-test('adding a block stores minutes and finds their subject whatever the case or accents', () => {
+test('adding a block stores minutes and finds the subject whatever the case or accents', () => {
   const { call, all } = notebook({ subjects: [maths, french] });
   const added = data(
     call('add_block', { date: '2026-11-15', start: '14:00', end: '15:30', subject: 'francais' }),
@@ -370,7 +370,7 @@ test('deleting a task removes it', () => {
   assert.deepEqual(all('tasks'), []);
 });
 
-test('the day note grows on a new line, never loses their words, and a retry adds nothing', () => {
+test('the day note grows on a new line, never loses what was written, and a retry adds nothing', () => {
   const note: DayNote = {
     date: '2026-11-14',
     mood: null,
@@ -489,7 +489,7 @@ test('two new tasks in one call cannot share a priority place', () => {
 test('plain tasks added together keep the order given, whatever order the rows come back in', () => {
   const { call, all } = notebook({});
   data(call('add_tasks', { tasks: [{ title: 'C' }, { title: 'A' }, { title: 'B' }] }));
-  // Their app and get_day order plain tasks by createdAt; stored rows come back in key order.
+  // The app and get_day order plain tasks by createdAt; stored rows come back in key order.
   assert.deepEqual(
     all('tasks')
       .toSorted((a, b) => a.createdAt - b.createdAt || b.id.localeCompare(a.id))
@@ -498,7 +498,7 @@ test('plain tasks added together keep the order given, whatever order the rows c
   );
 });
 
-test('a block off the quarter hour, which their editor cannot show, is refused', () => {
+test('a block off the quarter hour, which the editor cannot show, is refused', () => {
   const { call, all } = notebook({});
   assert.match(
     refused(call('add_block', { date: '2026-11-15', start: '09:07', end: '09:08' })),
@@ -526,7 +526,7 @@ test('a range shows only occupied days in order and refuses reversed or excessiv
   );
 });
 
-test('free slots honor their visible hours, merge overlaps and skip past dates and time today', () => {
+test('free slots honor the visible hours, merge overlaps and skip past dates and time today', () => {
   const { call } = notebook(
     {
       settings: [{ id: 'me', dayStart: 540, dayEnd: 1080 }],
@@ -812,7 +812,7 @@ test('get_changes starts here, remembers the cursor and attributes edits and del
     { cursor: 1, more: false, changes: [], note: undefined },
   );
   assert.match(String(first.note), /get_day.*get_week.*get_range/);
-  edit('tasks', 'theirs', task({ id: 'theirs' }));
+  edit('tasks', 'mine', task({ id: 'mine' }));
   data(call('add_task', { title: 'My own write' }));
   edit('tasks', 'other', task({ id: 'other' }), 'other');
   edit('tasks', 'gone', null);
@@ -825,13 +825,13 @@ test('get_changes starts here, remembers the cursor and attributes edits and del
   assert.deepEqual(
     page.changes.map(({ id, by, deleted }) => ({ id, by, deleted })),
     [
-      { id: 'theirs', by: 'propriétaire', deleted: false },
+      { id: 'mine', by: OWNER, deleted: false },
       { id: 'other', by: 'ChatGPT', deleted: false },
-      { id: 'gone', by: 'propriétaire', deleted: true },
+      { id: 'gone', by: OWNER, deleted: true },
       { id: 'unknown', by: 'un assistant', deleted: false },
     ],
   );
-  assert.deepEqual(page.changes[0]?.row, task({ id: 'theirs' }));
+  assert.deepEqual(page.changes[0]?.row, task({ id: 'mine' }));
   assert.equal(page.changes[2]?.row, null);
   assert.deepEqual(data(call('get_changes')), { cursor: 8, more: false, changes: [] });
   assert.equal((data(call('get_changes', { since: 1 })).changes as unknown[]).length, 4);
@@ -874,11 +874,11 @@ test('get_changes scans excluded pages, finishes exactly 200, and resets a forgo
   close();
 });
 
-test('a push from them device lands as their own edit in the change feed', async () => {
+test('a push from a device lands as an edit by the owner in the change feed', async () => {
   const { call, book, close } = await changeNotebook();
   data(call('get_changes'));
   const sent: unknown[] = [];
-  let attachment: unknown = { caughtUp: true, user: 'their' };
+  let attachment: unknown = { caughtUp: true, user: 'owner' };
   const socket = {
     send: (message: string) => sent.push(JSON.parse(message)),
     serializeAttachment: (next: unknown) => (attachment = next),
@@ -894,7 +894,7 @@ test('a push from them device lands as their own edit in the change feed', async
   const page = data(call('get_changes')) as unknown as ChangePage;
   assert.deepEqual(
     page.changes.map(({ id, by }) => ({ id, by })),
-    [{ id: 'pushed', by: 'propriétaire' }],
+    [{ id: 'pushed', by: OWNER }],
   );
   close();
 });
@@ -1069,7 +1069,7 @@ test('the next alarm sends a message due now once with the agent name, and forge
   assert.equal(received.length, 1);
 });
 
-test('the cap follows their local day across UTC midnight and a refused batch leaves no messages', async (t) => {
+test('the cap follows the user’s local day across UTC midnight and a refused batch leaves no messages', async (t) => {
   const now = Date.parse('2026-11-14T21:00:00Z');
   t.mock.method(Date, 'now', () => now);
   const h = await changeNotebook();
@@ -1113,7 +1113,7 @@ test('the cap follows their local day across UTC midnight and a refused batch le
   assert.equal(h.db.prepare('select count(*) as n from messages').get()?.n, 0);
 });
 
-test('a late alarm never brings an assistant message into their quiet hours, but block reminders still go', async (t) => {
+test('a late alarm never brings an assistant message into the user’s quiet hours, but block reminders still go', async (t) => {
   let now = Date.parse('2026-11-14T20:00:00Z');
   t.mock.method(Date, 'now', () => now);
   const h = await changeNotebook();

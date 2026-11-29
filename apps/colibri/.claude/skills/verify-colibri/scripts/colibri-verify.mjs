@@ -23,7 +23,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../..');
 const verifyRoot = path.join(repo, '.cloudflare', 'verify');
 const currentFile = path.join(verifyRoot, 'current.json');
-const MEMBERS = { laura: 'Laura', jules: 'Jules', leo: 'Moi' };
+const MEMBERS = { laura: 'Laura', jules: 'Jules', leo: 'Léo' };
 
 const [command, ...args] = process.argv.slice(2);
 const fail = (message) => {

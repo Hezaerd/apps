@@ -22,7 +22,7 @@ export type Account = 'unknown' | 'signed-out' | 'signed-in';
 // Remembers the account across launches, so sync can resume while offline.
 const USER_KEY = 'cozycal.user';
 
-/** Every collection syncs both ways: their devices and the assistants all write each one. */
+/** Every collection syncs both ways: the user's devices and the assistants all write each one. */
 const COLLECTIONS = {
   tasks,
   subjects,
@@ -79,7 +79,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
 
 /**
  * The database that keeps `userId`'s sync bookkeeping. The account that owned the old shared one
- * keeps it, so edits they made offline before this version still reach the server with their time.
+ * keeps it, so edits made offline before this version still reach the server with their time.
  */
 async function syncDatabase(userId: string): Promise<string> {
   const owner = await legacyOwner().catch(() => null);
@@ -170,8 +170,8 @@ export async function register(
 }
 
 /**
- * Signs in with them passkey without starting sync. The /connect page often runs in a browser they
- * only uses for that, which should not download their whole notebook.
+ * Signs in with the passkey without starting sync. The /connect page often runs in a browser the user
+ * only opens for that, which should not download the whole notebook.
  */
 export async function proveIdentity(): Promise<void> {
   const optionsJSON = await post<Authentication>('/login/options');

@@ -6,7 +6,7 @@ import { choreSchema, memberSchema, parseIsoDate, parseOccurrenceKey } from './r
 import { occurrenceKey, turnOf, weekOf } from './rotation.ts';
 import { planReminders } from './reminders.ts';
 
-const members = ['Laura', 'Jules', 'Moi'].map((name, i) =>
+const members = ['Laura', 'Jules', 'Léo'].map((name, i) =>
   memberSchema.parse({ id: String(i), name, color: 'rose' }),
 );
 const day = parseIsoDate('2026-11-17');

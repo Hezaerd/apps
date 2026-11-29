@@ -23,12 +23,13 @@ const SERVER_INFO = { name: 'cozycal', title: 'Cozycal', version: '1.0.0' };
 
 /** Read by the model when it connects. */
 const INSTRUCTIONS =
-  'Cozycal est l’agenda d’études de la personne qui t’a connecté. Les dates sont au format AAAA-MM-JJ et les heures HH:MM, ' +
-  'dans son fuseau horaire ; get_day renvoie « today ». Avant de modifier ou de supprimer, ' +
-  'retrouve l’identifiant avec get_day, get_week, get_range, search ou list_open_tasks. ' +
-  'Avant de placer un nouveau créneau, utilise find_free_slots. Réponds simplement et ' +
-  'gentiment, avec des phrases courtes. Utilise get_changes pour suivre ses changements entre tes appels. ' +
-  'Utilise notify_user seulement pour quelque chose d’utile, jamais plus que nécessaire.';
+  'Cozycal est l’agenda d’études de la personne qui t’a connecté. Les dates sont au format ' +
+  'AAAA-MM-JJ et les heures HH:MM, dans son fuseau horaire ; get_day renvoie « today ». Avant de ' +
+  'modifier ou de supprimer, retrouve l’identifiant avec get_day, get_week, get_range, search ou ' +
+  'list_open_tasks. Avant de placer un nouveau créneau, utilise find_free_slots. Réponds ' +
+  'simplement et gentiment, avec des phrases courtes. Utilise get_changes pour suivre ses ' +
+  'changements entre tes appels. Utilise notify_user seulement pour quelque chose d’utile, ' +
+  'jamais plus que nécessaire.';
 
 function annotations(effect: Effect, title: string) {
   return {
