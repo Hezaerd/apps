@@ -1,0 +1,5 @@
+# Vite fingerprints everything in /assets/, so browsers can keep it for good instead of
+# revalidating scripts, styles and fonts on every launch. index.html, sw.js and the icons stay
+# revalidated, so a deploy still reaches everyone.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
