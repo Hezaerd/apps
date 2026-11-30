@@ -40,11 +40,11 @@ interface ToolResult {
 
 export class ToolError extends Error {}
 
-function parseToolValue<Schema extends z.ZodType>(
+function parseToolValue<Schema extends z.core.$ZodType>(
   schema: Schema,
   value: unknown,
 ): z.output<Schema> {
-  const parsed = schema.safeParse(value);
+  const parsed = z.safeParse(schema, value);
   if (!parsed.success) {
     throw new ToolError(
       parsed.error.issues
@@ -81,7 +81,7 @@ const createChoreInput = z.strictObject({
   title: z.string().trim().min(1),
   emoji: z.string().min(1).optional(),
   schedule: scheduleSchema,
-  times: z.array(clockSchema.nullable()).optional(),
+  times: z.array(z.nullable(clockSchema)).optional(),
   rotation: z.array(memberIdSchema).optional(),
   turns: z.enum(['each', 'week']).optional(),
   remind: z.boolean().optional(),
@@ -164,7 +164,7 @@ export const mcpTools = {
   ),
   get_day: tool(
     'Read chore occurrences for a date, or today in the household time zone.',
-    z.strictObject({ date: isoDateSchema.optional() }),
+    z.strictObject({ date: z.optional(isoDateSchema) }),
     true,
     ({ me, snapshot, now }, { date }) => {
       const today = dayIn(now, snapshot.timeZone);
@@ -280,7 +280,12 @@ export const mcpTools = {
       items: z
         .array(
           z.strictObject({
-            name: grocerySchema.shape.name.trim().refine((name) => groceryId(name).length > 0),
+            name: z
+              .string()
+              .trim()
+              .min(1)
+              .max(80)
+              .refine((name) => groceryId(name).length > 0),
             qty: z.string().trim().min(1).max(30).optional(),
           }),
         )
