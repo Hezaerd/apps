@@ -5,24 +5,24 @@
  * read-modify-write never strips a field that a newer app version added. They describe what the
  * app accepts today, older shapes included.
  */
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 export const SUBJECT_COLORS = ['pink', 'lilac', 'mint', 'butter', 'sky', 'peach'] as const;
 export const THEMES = ['rose', 'lavande', 'menthe', 'peche', 'ciel'] as const;
 export const PRIORITY_SLOTS = [1, 2, 3] as const;
 
 /** `YYYY-MM-DD`, a day that exists on the calendar. */
+export const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const IsoDate = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine(isRealDay, 'not a calendar day');
+  .check(z.regex(ISO_DATE_PATTERN), z.refine(isRealDay, 'not a calendar day'));
 export type IsoDate = z.infer<typeof IsoDate>;
 
 /** Minutes since local midnight. A block may end at 24:00. */
-const Minute = z.int().min(0).max(1440);
+const Minute = z.int().check(z.minimum(0), z.maximum(1440));
 
 export const Subject = z.looseObject({
-  id: z.string().min(1),
+  id: z.string().check(z.minLength(1)),
   name: z.string(),
   color: z.enum(SUBJECT_COLORS),
   createdAt: z.number(),
@@ -31,31 +31,31 @@ export const Subject = z.looseObject({
 /** A planned slot. `start` and `end` are minutes since local midnight. */
 export const Block = z
   .looseObject({
-    id: z.string().min(1),
+    id: z.string().check(z.minLength(1)),
     date: IsoDate,
     start: Minute,
     end: Minute,
     title: z.string(),
-    subjectId: z.string().nullable(),
+    subjectId: z.nullable(z.string()),
     /** Send a reminder a few minutes before the start. Absent on older blocks, meaning no. */
-    remind: z.boolean().optional(),
+    remind: z.optional(z.boolean()),
     /** Where it happens, as the user wrote it (`B204`, `amphi A`). Absent or empty on a block with no room. */
-    room: z.string().optional(),
+    room: z.optional(z.string()),
   })
-  .refine((block) => block.start < block.end, 'a block ends after it starts');
+  .check(z.refine((block) => block.start < block.end, 'a block ends after it starts'));
 
 export const Task = z.looseObject({
-  id: z.string().min(1),
+  id: z.string().check(z.minLength(1)),
   date: IsoDate,
   title: z.string(),
   done: z.boolean(),
-  priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable(),
+  priority: z.nullable(z.union([z.literal(1), z.literal(2), z.literal(3)])),
   createdAt: z.number(),
 });
 
 export const DayNote = z.looseObject({
   date: IsoDate,
-  mood: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).nullable(),
+  mood: z.nullable(z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)])),
   proud: z.string(),
   grateful: z.string(),
   brainDump: z.string(),
@@ -66,7 +66,7 @@ export const DayNote = z.looseObject({
  * so a decoration keeps its place whatever the screen size.
  */
 export const Decoration = z.looseObject({
-  id: z.string().min(1),
+  id: z.string().check(z.minLength(1)),
   /** The page it is stuck on, such as `day:2026-11-10`, `week:2026-W46` or `month:2026-11`. */
   page: z.string(),
   kind: z.enum(['sticker', 'photo', 'washi']),
@@ -85,7 +85,7 @@ export const Decoration = z.looseObject({
 
 /** An image the user imported. The id is the SHA-256 of its bytes, which live outside this database. */
 export const Asset = z.looseObject({
-  id: z.string().min(1),
+  id: z.string().check(z.minLength(1)),
   kind: z.enum(['sticker', 'photo']),
   width: z.number(),
   height: z.number(),
@@ -94,7 +94,7 @@ export const Asset = z.looseObject({
 
 /** One line drawn on a page. Erasing replaces a row with its remaining pieces, never edits it. */
 export const Stroke = z.looseObject({
-  id: z.string().min(1),
+  id: z.string().check(z.minLength(1)),
   page: z.string(),
   /** The line as a flat list of page coordinates: `[x0, y0, x1, y1, …]`. */
   points: z.array(z.number()),
@@ -106,13 +106,13 @@ export const Stroke = z.looseObject({
 /** One row, with the id `me`. */
 export const Settings = z.looseObject({
   id: z.literal('me'),
-  theme: z.enum(THEMES).optional(),
-  font: z.enum(['lexend', 'opendyslexic']).optional(),
+  theme: z.optional(z.enum(THEMES)),
+  font: z.optional(z.enum(['lexend', 'opendyslexic'])),
   /** Titles in the handwritten face. Some readers prefer them plain. */
-  handTitles: z.boolean().optional(),
+  handTitles: z.optional(z.boolean()),
   /** First and last minute shown on the schedule. */
-  dayStart: z.number().optional(),
-  dayEnd: z.number().optional(),
+  dayStart: z.optional(z.number()),
+  dayEnd: z.optional(z.number()),
 });
 
 /**
@@ -167,7 +167,7 @@ export function dayIn(instant: number, timeZone: string): IsoDate {
   }).format(instant);
 }
 
-function isRealDay(value: string): boolean {
+export function isRealDay(value: string): boolean {
   const [year = Number.NaN, month = Number.NaN, day = Number.NaN] = value.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return (

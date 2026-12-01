@@ -5,7 +5,7 @@
  * change replaces the older one. The server numbers every accepted change with a growing `seq`, so
  * a device asks for "everything after the last seq I saw".
  */
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /** One row of one collection. A null value means the row was deleted. */
 export const syncRowSchema = z.object({
@@ -14,9 +14,9 @@ export const syncRowSchema = z.object({
   /** Row key. */
   k: z.string(),
   /** Row content. */
-  v: z.record(z.string(), z.unknown()).nullable(),
+  v: z.nullable(z.record(z.string(), z.unknown())),
   /** When the row last changed on the device that changed it, in epoch milliseconds. */
-  u: z.number().finite(),
+  u: z.number(),
 });
 export type SyncRow = z.infer<typeof syncRowSchema>;
 
@@ -29,8 +29,12 @@ export const PUSH_BATCH = 200;
 export const PULL_PAGE = 500;
 
 export const clientMessageSchema = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('hello'), cursor: z.number().int().nonnegative() }),
-  z.object({ t: z.literal('push'), id: z.number(), rows: z.array(syncRowSchema).max(PUSH_BATCH) }),
+  z.object({ t: z.literal('hello'), cursor: z.int().check(z.nonnegative()) }),
+  z.object({
+    t: z.literal('push'),
+    id: z.number(),
+    rows: z.array(syncRowSchema).check(z.maxLength(PUSH_BATCH)),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 

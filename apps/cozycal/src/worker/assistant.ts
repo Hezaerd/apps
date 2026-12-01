@@ -10,7 +10,8 @@
 import { z } from 'zod';
 
 import {
-  IsoDate as IsoDateSchema,
+  ISO_DATE_PATTERN,
+  isRealDay,
   PRIORITY_SLOTS,
   SUBJECT_COLORS,
   dayIn,
@@ -403,7 +404,12 @@ function addAll<I, O extends JsonObject>(
 
 // ---------- Input pieces ----------
 
-const isoDate = IsoDateSchema.describe('Jour au format AAAA-MM-JJ.');
+// The shared IsoDate is a zod/mini schema, kept small for the app; the tools want classic zod.
+const isoDate = z
+  .string()
+  .regex(ISO_DATE_PATTERN)
+  .refine(isRealDay, 'not a calendar day')
+  .describe('Jour au format AAAA-MM-JJ.');
 const dayOrToday = isoDate
   .optional()
   .describe('Jour au format AAAA-MM-JJ. Sans date : aujourd’hui (« today »).');
